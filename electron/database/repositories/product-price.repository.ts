@@ -6,18 +6,30 @@ import { RepositoryError } from './repository-errors';
 
 export class ProductPriceRepository {
   /** Find active price for a product+priceBook combo effective at a given date */
-  public findActivePrice(productId: string, priceBookId: string, asOfDate?: string): ProductPrice | null {
+  public findActivePrice(productId: string, priceBookId: string, asOfDate?: string, uomId?: string | null): ProductPrice | null {
     try {
       const db = getDatabaseConnection();
       const date = asOfDate ?? new Date().toISOString().split('T')[0];
-      const row = db.prepare(`
-        SELECT * FROM ProductPrice
-        WHERE productId = ? AND priceBookId = ? AND isActive = 1
-          AND effectiveFrom <= ?
-          AND (effectiveTo IS NULL OR effectiveTo >= ?)
-        ORDER BY effectiveFrom DESC
-        LIMIT 1
-      `).get(productId, priceBookId, date, date);
+      let row;
+      if (uomId) {
+        row = db.prepare(`
+          SELECT * FROM ProductPrice
+          WHERE productId = ? AND priceBookId = ? AND uomId = ? AND isActive = 1
+            AND effectiveFrom <= ?
+            AND (effectiveTo IS NULL OR effectiveTo >= ?)
+          ORDER BY effectiveFrom DESC
+          LIMIT 1
+        `).get(productId, priceBookId, uomId, date, date);
+      } else {
+        row = db.prepare(`
+          SELECT * FROM ProductPrice
+          WHERE productId = ? AND priceBookId = ? AND (uomId IS NULL OR uomId = (SELECT primaryUnitId FROM Product WHERE id = ?)) AND isActive = 1
+            AND effectiveFrom <= ?
+            AND (effectiveTo IS NULL OR effectiveTo >= ?)
+          ORDER BY effectiveFrom DESC
+          LIMIT 1
+        `).get(productId, priceBookId, productId, date, date);
+      }
       return row ? mapRowToProductPrice(row) : null;
     } catch (err: any) {
       throw new RepositoryError(`Failed to find active price: ${err.message}`);
@@ -25,18 +37,16 @@ export class ProductPriceRepository {
   }
 
   /** Detect any overlapping active price records for the same product+priceBook */
-  public hasOverlap(productId: string, priceBookId: string, effectiveFrom: string, effectiveTo: string | null, excludeId?: string): boolean {
+  public hasOverlap(productId: string, priceBookId: string, effectiveFrom: string, effectiveTo: string | null, excludeId?: string, uomId?: string | null): boolean {
     try {
       const db = getDatabaseConnection();
-      // Overlap exists when two ranges [A,B] and [C,D] satisfy: A <= D and C <= B
-      // (NULL effectiveTo means "open end" = far future)
       let sql = `
         SELECT count(*) as c FROM ProductPrice
-        WHERE productId = ? AND priceBookId = ? AND isActive = 1
+        WHERE productId = ? AND priceBookId = ? AND COALESCE(uomId, '') = COALESCE(?, '') AND isActive = 1
           AND effectiveFrom <= COALESCE(?, '9999-12-31')
           AND COALESCE(effectiveTo, '9999-12-31') >= ?
       `;
-      const params: any[] = [productId, priceBookId, effectiveTo, effectiveFrom];
+      const params: any[] = [productId, priceBookId, uomId || '', effectiveTo, effectiveFrom];
       if (excludeId) {
         sql += ' AND id != ?';
         params.push(excludeId);
@@ -65,11 +75,11 @@ export class ProductPriceRepository {
       const now = new Date().toISOString();
       db.prepare(`
         INSERT INTO ProductPrice
-          (id, productId, priceBookId, purchasePrice, sellingPrice, mrp, wholesalePrice,
+          (id, productId, priceBookId, uomId, purchasePrice, sellingPrice, mrp, wholesalePrice,
            effectiveFrom, effectiveTo, isActive, createdAt, updatedAt)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `).run(
-        id, input.productId, input.priceBookId,
+        id, input.productId, input.priceBookId, input.uomId || null,
         input.purchasePrice, input.sellingPrice, input.mrp,
         input.wholesalePrice ?? null,
         input.effectiveFrom, input.effectiveTo ?? null,
@@ -93,6 +103,7 @@ export class ProductPriceRepository {
       if (input.wholesalePrice !== undefined) { fields.push('wholesalePrice=?'); values.push(input.wholesalePrice); }
       if (input.effectiveTo !== undefined)    { fields.push('effectiveTo=?');    values.push(input.effectiveTo); }
       if (input.isActive !== undefined)       { fields.push('isActive=?');       values.push(input.isActive ? 1 : 0); }
+      if (input.uomId !== undefined)          { fields.push('uomId=?');          values.push(input.uomId); }
       fields.push('updatedAt=?'); values.push(now);
       values.push(id);
       db.prepare(`UPDATE ProductPrice SET ${fields.join(',')} WHERE id=?`).run(...values);
@@ -103,14 +114,21 @@ export class ProductPriceRepository {
   }
 
   /** Deactivate all active prices for a product (used during full price replacement) */
-  public deactivateByProduct(productId: string, priceBookId: string): void {
+  public deactivateByProduct(productId: string, priceBookId: string, uomId?: string | null): void {
     try {
       const db = getDatabaseConnection();
       const now = new Date().toISOString();
-      db.prepare(`
-        UPDATE ProductPrice SET isActive=0, updatedAt=?
-        WHERE productId=? AND priceBookId=? AND isActive=1
-      `).run(now, productId, priceBookId);
+      if (uomId !== undefined) {
+        db.prepare(`
+          UPDATE ProductPrice SET isActive=0, updatedAt=?
+          WHERE productId=? AND priceBookId=? AND COALESCE(uomId, '')=COALESCE(?, '') AND isActive=1
+        `).run(now, productId, priceBookId, uomId || '');
+      } else {
+        db.prepare(`
+          UPDATE ProductPrice SET isActive=0, updatedAt=?
+          WHERE productId=? AND priceBookId=? AND isActive=1
+        `).run(now, productId, priceBookId);
+      }
     } catch (err: any) {
       throw new RepositoryError(`Failed to deactivate prices: ${err.message}`);
     }

@@ -24,6 +24,8 @@ export function mapRowToProduct(row: any): Product {
     maximumStockLevel: row.maximumStockLevel ?? null,
     sku: row.sku || null,
     normalizedSku: row.normalizedSku || null,
+    defaultSalesUomId: row.defaultSalesUomId || null,
+    defaultPurchaseUomId: row.defaultPurchaseUomId || null,
     cachedPurchasePrice: row.cachedPurchasePrice ?? null,
     cachedSellingPrice: row.cachedSellingPrice ?? null,
     cachedMrp: row.cachedMrp ?? null,

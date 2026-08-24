@@ -27,6 +27,21 @@ export interface POSResolvedPrice {
   effectiveTo: string | null;
   resolvedAt: string;
   warnings: POSWarning[];
+  priceType?: 'EXPLICIT' | 'DERIVED';
+}
+
+export interface POSProductUOMResult {
+  productUomId: string;
+  uomId: string;
+  code: string;
+  name: string;
+  conversionFactor: number;
+  decimalAllowed: boolean;
+  decimalPlaces: number;
+  resolvedSellingPrice: number;
+  mrp: number;
+  priceSource: string;
+  isDefault: boolean;
 }
 
 export interface POSProductResult {
@@ -53,6 +68,9 @@ export interface POSProductResult {
   trackInventory: boolean;
   allowNegativeStock: boolean;
   warnings: POSWarning[];
+  allowedUoms: POSProductUOMResult[];
+  defaultSalesUomId: string | null;
+  defaultPurchaseUomId: string | null;
 }
 
 export interface POSProductSearchInput {
@@ -78,6 +96,8 @@ export interface POSCartLineInput {
   provisionalUnitPrice: number;
   provisionalDiscountType: 'NONE' | 'PERCENT' | 'AMOUNT';
   provisionalDiscountValue: number;
+  productUomId?: string;
+  unitId?: string;
 }
 
 export interface POSCartLine {
@@ -108,6 +128,9 @@ export interface POSCartLine {
   priceSource: POSPriceSource;
   advisoryStock: number;
   warnings: POSWarning[];
+  productUomId: string | null;
+  conversionFactor: number;
+  baseQuantity: number;
 }
 
 export interface POSCart {

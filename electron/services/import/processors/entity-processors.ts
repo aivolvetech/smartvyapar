@@ -386,7 +386,7 @@ export class OpeningStockImportProcessor {
   public process(data: Record<string, any>, context: ProcessorContext): string {
     const productCodeNorm = String(data.productCode || '').trim().toLowerCase();
     const db = getDatabaseConnection();
-    const prodRow = db.prepare('SELECT id, productType, trackInventory FROM Product WHERE normalizedProductCode = ?').get(productCodeNorm) as { id: string; productType: string; trackInventory: number } | undefined;
+    const prodRow = db.prepare('SELECT id, productType, trackInventory, primaryUnitId FROM Product WHERE normalizedProductCode = ?').get(productCodeNorm) as { id: string; productType: string; trackInventory: number; primaryUnitId: string } | undefined;
     if (!prodRow) throw new Error(`Product Code "${data.productCode}" does not exist.`);
 
     // ── Shared domain rule: only GOODS with tracking enabled may receive opening stock ─
@@ -407,13 +407,14 @@ export class OpeningStockImportProcessor {
       quantity: qty,
       unitCost,
       recordedAt: openingDate,
-      reference
+      reference,
+      transactionQuantity: qty,
+      transactionUomId: prodRow.primaryUnitId,
+      conversionFactor: 1.0,
+      baseQuantity: qty
     });
 
     // 2. Post inventory ledger transaction through InventoryService.
-    // InventoryService.postOpeningStock → postInbound wraps in db.transaction().
-    // better-sqlite3 supports nested transactions via SQLite savepoints, so this
-    // participates safely inside the outer import transaction without independent commit.
     const tx = this.inventoryService.postOpeningStock({
       productId: prodRow.id,
       quantity: qty,

@@ -52,6 +52,27 @@ export class ProductService {
     const shop = this._shopRepo.getShop() || { allowNegativeStockGlobally: false };
     const effectiveNeg = resolveEffectiveNegativeStock(product, shop);
 
+    const db = getDatabaseConnection();
+    const puoms = db.prepare(`
+      SELECT pu.*, u.shortName, u.name as uomName, u.decimalAllowed, u.decimalPlaces
+      FROM ProductUOM pu
+      JOIN UnitOfMeasure u ON u.id = pu.uomId
+      WHERE pu.productId = ?
+    `).all(product.id) as any[];
+
+    const allowedUoms = puoms.map(pu => ({
+      id: pu.id,
+      productId: pu.productId,
+      uomId: pu.uomId,
+      uomCode: pu.shortName,
+      uomName: pu.uomName,
+      conversionFactor: Number(pu.conversionFactor),
+      isBaseUOM: Boolean(pu.isBaseUOM),
+      purchaseAllowed: Boolean(pu.purchaseAllowed),
+      salesAllowed: Boolean(pu.salesAllowed),
+      isActive: Boolean(pu.isActive)
+    }));
+
     return {
       id: product.id,
       productCode: product.productCode,
@@ -86,6 +107,9 @@ export class ProductService {
       version: product.version,
       createdAt: product.createdAt,
       updatedAt: product.updatedAt,
+      allowedUoms,
+      defaultSalesUomId: product.defaultSalesUomId,
+      defaultPurchaseUomId: product.defaultPurchaseUomId,
     };
   }
 
@@ -205,17 +229,73 @@ export class ProductService {
         productType,
       });
 
+      // 1.1 Create Base ProductUOM row
+      const baseProductUomId = crypto.randomUUID();
+      const nowStr = new Date().toISOString();
+      db.prepare(`
+        INSERT INTO ProductUOM (id, productId, uomId, conversionFactor, isBaseUOM, purchaseAllowed, salesAllowed, isActive, createdAt, updatedAt)
+        VALUES (?, ?, ?, 1.0, 1, 1, 1, 1, ?, ?)
+      `).run(baseProductUomId, productId, prodInput.primaryUnitId, nowStr, nowStr);
+
+      // Store mapping from uomId to ProductUOM.id
+      const uomIdToProductUomId = new Map<string, string>();
+      uomIdToProductUomId.set(prodInput.primaryUnitId, baseProductUomId);
+
+      // Create alternate ProductUOM rows if provided
+      if (request.allowedUoms) {
+        for (const item of request.allowedUoms) {
+          if (item.uomId === prodInput.primaryUnitId) continue;
+          const puomId = crypto.randomUUID();
+          db.prepare(`
+            INSERT INTO ProductUOM (id, productId, uomId, conversionFactor, isBaseUOM, purchaseAllowed, salesAllowed, isActive, createdAt, updatedAt)
+            VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
+          `).run(
+            puomId, productId, item.uomId, item.conversionFactor,
+            item.purchaseAllowed ? 1 : 0, item.salesAllowed ? 1 : 0,
+            item.isActive !== false ? 1 : 0, nowStr, nowStr
+          );
+          uomIdToProductUomId.set(item.uomId, puomId);
+        }
+      }
+
+      // Update product default sales/purchase UOMs
+      let finalSalesUomId = baseProductUomId;
+      let finalPurchaseUomId = baseProductUomId;
+
+      if (prodInput.defaultSalesUomId) {
+        finalSalesUomId = (uomIdToProductUomId.get(prodInput.defaultSalesUomId) || prodInput.defaultSalesUomId) as any;
+      }
+      if (prodInput.defaultPurchaseUomId) {
+        finalPurchaseUomId = (uomIdToProductUomId.get(prodInput.defaultPurchaseUomId) || prodInput.defaultPurchaseUomId) as any;
+      }
+
+      db.prepare(`
+        UPDATE Product
+        SET defaultSalesUomId = ?, defaultPurchaseUomId = ?
+        WHERE id = ?
+      `).run(finalSalesUomId, finalPurchaseUomId, productId);
+
       // 2. Create Barcodes — clear primary before setting new one
       const hasPrimary = barcodes.some(b => b.isPrimary);
       for (const b of barcodes) {
         if (b.isPrimary && hasPrimary) {
           this._barcodeRepo.clearPrimaryForProduct(productId);
         }
-        this._barcodeRepo.create(productId, { ...b, barcode: b.barcode.trim() });
+        let bUomId = null;
+        if (b.productUomId) {
+          bUomId = uomIdToProductUomId.get(b.productUomId) || b.productUomId;
+        } else {
+          bUomId = baseProductUomId;
+        }
+        this._barcodeRepo.create(productId, { ...b, barcode: b.barcode.trim(), productUomId: bUomId });
       }
 
       // 3. Create Default ProductPrice + update cache (PricingService)
-      this._pricingService.createDefaultPrice(productId, defaultPrice);
+      const priceInput = {
+        ...defaultPrice,
+        uomId: defaultPrice.uomId || prodInput.primaryUnitId
+      };
+      this._pricingService.createDefaultPrice(productId, priceInput);
 
       // 4. Optional Opening Balance
       if (openingBalance && openingBalance.quantity > 0 && shop) {
@@ -300,38 +380,138 @@ export class ProductService {
 
     const db = getDatabaseConnection();
     db.transaction(() => {
-      // 1. Update product core fields
+      // 1. UOM Updates
+      const existingPuoms = db.prepare('SELECT * FROM ProductUOM WHERE productId = ?').all(id) as any[];
+      const primaryUnitId = prodInput.primaryUnitId || existing.primaryUnitId;
+
+
+      // Update base ProductUOM if primaryUnitId changed
+      if (prodInput.primaryUnitId && prodInput.primaryUnitId !== existing.primaryUnitId) {
+        if (this._productRepo.hasHistory(id)) {
+          throw new Error('PRODUCT_BASE_UOM_LOCKED');
+        }
+        const basePu = existingPuoms.find(pu => pu.isBaseUOM);
+        if (basePu) {
+          db.prepare('UPDATE ProductUOM SET uomId = ? WHERE id = ?').run(prodInput.primaryUnitId, basePu.id);
+        }
+      }
+
+      const incomingUomIds = new Set((request.allowedUoms || []).map(u => u.uomId));
+      const nowStr = new Date().toISOString();
+
+      if (request.allowedUoms) {
+        for (const incoming of request.allowedUoms) {
+          if (incoming.uomId === primaryUnitId) continue;
+          const match = existingPuoms.find(ex => ex.uomId === incoming.uomId);
+          if (match) {
+            db.prepare(`
+              UPDATE ProductUOM
+              SET conversionFactor = ?, purchaseAllowed = ?, salesAllowed = ?, isActive = ?, updatedAt = ?
+              WHERE id = ?
+            `).run(
+              incoming.conversionFactor,
+              incoming.purchaseAllowed ? 1 : 0,
+              incoming.salesAllowed ? 1 : 0,
+              incoming.isActive !== false ? 1 : 0,
+              nowStr,
+              match.id
+            );
+          } else {
+            const newPuomId = crypto.randomUUID();
+            db.prepare(`
+              INSERT INTO ProductUOM (id, productId, uomId, conversionFactor, isBaseUOM, purchaseAllowed, salesAllowed, isActive, createdAt, updatedAt)
+              VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
+            `).run(
+              newPuomId, id, incoming.uomId, incoming.conversionFactor,
+              incoming.purchaseAllowed ? 1 : 0, incoming.salesAllowed ? 1 : 0,
+              incoming.isActive !== false ? 1 : 0, nowStr, nowStr
+            );
+          }
+        }
+      }
+
+      if (request.allowedUoms !== undefined) {
+        for (const old of existingPuoms) {
+          if (old.isBaseUOM) continue;
+          if (!incomingUomIds.has(old.uomId)) {
+            const checkOpening = db.prepare('SELECT count(*) as c FROM InventoryOpeningBalance WHERE productId = ? AND transactionUomId = ?').get(id, old.uomId) as any;
+            const checkPurchase = db.prepare('SELECT count(*) as c FROM PurchaseInvoiceLine WHERE productId = ? AND unitId = ?').get(id, old.uomId) as any;
+            const checkSales = db.prepare('SELECT count(*) as c FROM SalesInvoiceLine WHERE productId = ? AND unitId = ?').get(id, old.uomId) as any;
+            const checkAdjust = db.prepare('SELECT count(*) as c FROM InventoryAdjustmentLine WHERE productId = ? AND transactionUomId = ?').get(id, old.uomId) as any;
+            const hasUomHistory = (checkOpening?.c > 0) || (checkPurchase?.c > 0) || (checkSales?.c > 0) || (checkAdjust?.c > 0);
+            if (hasUomHistory) {
+              db.prepare('UPDATE ProductUOM SET isActive = 0, updatedAt = ? WHERE id = ?').run(nowStr, old.id);
+            } else {
+              db.prepare('DELETE FROM ProductUOM WHERE id = ?').run(old.id);
+            }
+          }
+        }
+      }
+
+      // Fetch updated ProductUOM list to build the mapping map
+      const updatedPuoms = db.prepare('SELECT * FROM ProductUOM WHERE productId = ?').all(id) as any[];
+      const uomIdToProductUomId = new Map<string, string>();
+      for (const pu of updatedPuoms) {
+        uomIdToProductUomId.set(pu.uomId, pu.id);
+      }
+
+      // Map default UOM fields
+      let defaultSalesUomId = prodInput.defaultSalesUomId !== undefined ? prodInput.defaultSalesUomId : existing.defaultSalesUomId;
+      let defaultPurchaseUomId = prodInput.defaultPurchaseUomId !== undefined ? prodInput.defaultPurchaseUomId : existing.defaultPurchaseUomId;
+
+      if (defaultSalesUomId) {
+        defaultSalesUomId = uomIdToProductUomId.get(defaultSalesUomId) || defaultSalesUomId;
+      } else {
+        defaultSalesUomId = updatedPuoms.find(pu => pu.isBaseUOM)?.id || null;
+      }
+      if (defaultPurchaseUomId) {
+        defaultPurchaseUomId = uomIdToProductUomId.get(defaultPurchaseUomId) || defaultPurchaseUomId;
+      } else {
+        defaultPurchaseUomId = updatedPuoms.find(pu => pu.isBaseUOM)?.id || null;
+      }
+
+      // 2. Update Product row
       this._productRepo.update(id, {
         ...prodInput,
         trackInventory,
         allowNegativeStock,
         negativeStockPolicy: productType === 'SERVICE' ? 'BLOCK' : (prodInput.negativeStockPolicy || 'INHERIT'),
+        defaultSalesUomId,
+        defaultPurchaseUomId
       });
 
-      // 2. Update barcodes (replace strategy — delete active ones, create new)
+      // 3. Re-create barcodes with resolved productUomId
       if (barcodes !== undefined) {
         for (const b of barcodes) {
           if (this._barcodeRepo.barcodeExists(b.barcode.trim(), id)) {
             throw new Error(`Barcode "${b.barcode.trim()}" already assigned to another product.`);
           }
         }
-
-        // Clear all existing barcodes for this product, then re-create
         this._barcodeRepo.deleteByProductId(id);
         const hasPrimary = barcodes.some(b => b.isPrimary);
         for (const b of barcodes) {
           if (b.isPrimary && hasPrimary) {
             this._barcodeRepo.clearPrimaryForProduct(id);
           }
-          this._barcodeRepo.create(id, { ...b, barcode: b.barcode.trim() });
+          let bUomId = null;
+          if (b.productUomId) {
+            bUomId = uomIdToProductUomId.get(b.productUomId) || b.productUomId;
+          } else {
+            bUomId = updatedPuoms.find(pu => pu.isBaseUOM)?.id || null;
+          }
+          this._barcodeRepo.create(id, { ...b, barcode: b.barcode.trim(), productUomId: bUomId });
         }
       }
 
-      // 3. Update price if provided
+      // 4. Update defaultPrice
       if (defaultPrice !== undefined) {
         if (defaultPrice.sellingPrice < 0) throw new Error('Selling price cannot be negative.');
         if (defaultPrice.mrp < 0) throw new Error('MRP cannot be negative.');
-        this._pricingService.updateDefaultPrice(id, defaultPrice);
+        const priceInput = {
+          ...defaultPrice,
+          uomId: defaultPrice.uomId || primaryUnitId
+        };
+        this._pricingService.updateDefaultPrice(id, priceInput);
       }
     })();
 

@@ -13,6 +13,10 @@ function mapRow(row: any): InventoryOpeningBalance {
     recordedAt: row.recordedAt,
     reference: row.reference || null,
     createdAt: new Date(row.createdAt).toISOString(),
+    transactionQuantity: row.transactionQuantity ?? row.quantity ?? 0,
+    transactionUomId: row.transactionUomId || null,
+    conversionFactor: row.conversionFactor ?? 1.0,
+    baseQuantity: row.baseQuantity ?? row.quantity ?? 0,
   };
 }
 
@@ -35,14 +39,22 @@ export class InventoryOpeningBalanceRepository {
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
       const recordedAt = input.recordedAt ?? now;
+      
+      const transactionQuantity = input.transactionQuantity ?? input.quantity;
+      const transactionUomId = input.transactionUomId ?? null;
+      const conversionFactor = input.conversionFactor ?? 1.0;
+      const baseQuantity = input.baseQuantity ?? input.quantity;
+
       db.prepare(`
         INSERT INTO InventoryOpeningBalance
-          (id, productId, shopId, quantity, unitCost, recordedAt, reference, createdAt)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          (id, productId, shopId, quantity, unitCost, recordedAt, reference, createdAt,
+           transactionQuantity, transactionUomId, conversionFactor, baseQuantity)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id, input.productId, input.shopId,
-        input.quantity, input.unitCost ?? 0,
-        recordedAt, input.reference || null, now
+        baseQuantity, input.unitCost ?? 0,
+        recordedAt, input.reference || null, now,
+        transactionQuantity, transactionUomId, conversionFactor, baseQuantity
       );
       return mapRow(db.prepare('SELECT * FROM InventoryOpeningBalance WHERE id = ?').get(id));
     } catch (err: any) {

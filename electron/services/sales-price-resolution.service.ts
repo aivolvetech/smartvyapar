@@ -3,13 +3,15 @@ import { POSResolvedPrice, POSPriceSource, POSWarning } from '../../shared/types
 
 export class SalesPriceResolutionService {
   /**
-   * Resolves the selling price of a product for a given customer and shop on a specific date.
+   * Resolves the selling price of a product for a given customer and shop on a specific date,
+   * taking into account the selected UOM and falling back to base price * conversion factor.
    */
   public resolvePrice(input: {
     shopId: string;
     productId: string;
     customerId?: string;
     draftDate?: string;
+    uomId?: string | null;
   }): POSResolvedPrice {
     const db = getDatabaseConnection();
     const today = new Date().toISOString().split('T')[0];
@@ -26,23 +28,79 @@ export class SalesPriceResolutionService {
 
     const warnings: POSWarning[] = [];
 
+    // Resolve conversion factor and target UOM
+    const targetUomId = input.uomId || product.primaryUnitId;
+    let conversionFactor = 1.0;
+
+    if (targetUomId !== product.primaryUnitId) {
+      const mapping = db.prepare('SELECT conversionFactor FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(product.id, targetUomId) as any;
+      if (!mapping) {
+        throw new Error(`Selected unit of measure is not allowed or inactive for product.`);
+      }
+      conversionFactor = Number(mapping.conversionFactor);
+    }
+
+    // Try to resolve EXPLICIT price for the selected UOM
+    const explicitPrice = this.resolvePriceForUom(db, product, input.customerId, input.shopId, draftDate, targetUomId, warnings);
+    if (explicitPrice) {
+      return {
+        ...explicitPrice,
+        priceType: 'EXPLICIT'
+      };
+    }
+
+    // If target UOM is different from base, try resolving base UOM price and derive it
+    if (targetUomId !== product.primaryUnitId) {
+      const basePrice = this.resolvePriceForUom(db, product, input.customerId, input.shopId, draftDate, product.primaryUnitId, warnings);
+      if (basePrice) {
+        return {
+          productId: product.id,
+          priceBookId: basePrice.priceBookId,
+          priceBookCode: basePrice.priceBookCode,
+          priceSource: basePrice.priceSource,
+          sellingPrice: basePrice.sellingPrice * conversionFactor,
+          mrp: basePrice.mrp * conversionFactor,
+          minimumSellingPrice: null,
+          minimumSellingPriceConfigured: false,
+          effectiveFrom: basePrice.effectiveFrom,
+          effectiveTo: basePrice.effectiveTo,
+          resolvedAt: new Date().toISOString(),
+          warnings: [...basePrice.warnings, 'DERIVED_PRICE_FALLBACK' as POSWarning],
+          priceType: 'DERIVED'
+        };
+      }
+    }
+
+    throw new Error(`No valid price found for Product ${product.name} (Code: ${product.productCode}) for UOM ${targetUomId}.`);
+  }
+
+  /**
+   * Resolves the price for a specific UOM (without falling back to derived calculations)
+   */
+  private resolvePriceForUom(
+    db: any,
+    product: any,
+    customerId: string | undefined,
+    shopId: string,
+    draftDate: string,
+    uomId: string,
+    warnings: POSWarning[]
+  ): POSResolvedPrice | null {
     // Step 1: Customer Price Book
-    if (input.customerId) {
-      const customer = db.prepare('SELECT * FROM Customer WHERE id = ?').get(input.customerId) as any;
+    if (customerId) {
+      const customer = db.prepare('SELECT * FROM Customer WHERE id = ?').get(customerId) as any;
       if (customer && customer.priceBookId) {
         // Validate Price Book
         const pb = db.prepare('SELECT * FROM PriceBook WHERE id = ?').get(customer.priceBookId) as any;
         if (!pb || !pb.isActive || 
             (pb.effectiveFrom && pb.effectiveFrom > draftDate) || 
             (pb.effectiveTo && pb.effectiveTo < draftDate)) {
-          warnings.push('CUSTOMER_PRICE_BOOK_INACTIVE');
+          // Warning already registered by caller or step, avoid duplicates
         } else {
           // Resolve price in Customer Price Book
-          const price = this.findPriceInBook(db, input.productId, customer.priceBookId, draftDate);
+          const price = this.findPriceInBook(db, product.id, customer.priceBookId, draftDate, uomId);
           if (price) {
-            return this.buildResult(input.productId, customer.priceBookId, pb.code, 'CUSTOMER_PRICE_BOOK', price, warnings);
-          } else {
-            warnings.push('CUSTOMER_PRICE_NOT_FOUND');
+            return this.buildResult(product.id, customer.priceBookId, pb.code, 'CUSTOMER_PRICE_BOOK', price, warnings);
           }
         }
       }
@@ -52,7 +110,7 @@ export class SalesPriceResolutionService {
     const mappings = db.prepare(`
       SELECT * FROM StorePriceBook
       WHERE shopId = ? AND isActive = 1
-    `).all(input.shopId) as any[];
+    `).all(shopId) as any[];
 
     // Filter by dates
     const validMappings = mappings.filter(m => {
@@ -69,9 +127,9 @@ export class SalesPriceResolutionService {
       if (pb && pb.isActive && 
           (!pb.effectiveFrom || pb.effectiveFrom <= draftDate) && 
           (!pb.effectiveTo || pb.effectiveTo >= draftDate)) {
-        const price = this.findPriceInBook(db, input.productId, map.priceBookId, draftDate);
+        const price = this.findPriceInBook(db, product.id, map.priceBookId, draftDate, uomId);
         if (price) {
-          return this.buildResult(input.productId, map.priceBookId, pb.code, 'SHOP_PRICE_BOOK', price, warnings);
+          return this.buildResult(product.id, map.priceBookId, pb.code, 'SHOP_PRICE_BOOK', price, warnings);
         }
       }
     }
@@ -81,36 +139,47 @@ export class SalesPriceResolutionService {
     if (standardPb && 
         (!standardPb.effectiveFrom || standardPb.effectiveFrom <= draftDate) && 
         (!standardPb.effectiveTo || standardPb.effectiveTo >= draftDate)) {
-      const price = this.findPriceInBook(db, input.productId, standardPb.id, draftDate);
+      const price = this.findPriceInBook(db, product.id, standardPb.id, draftDate, uomId);
       if (price) {
-        return this.buildResult(input.productId, standardPb.id, standardPb.code, 'STANDARD_PRICE_BOOK', price, warnings);
+        return this.buildResult(product.id, standardPb.id, standardPb.code, 'STANDARD_PRICE_BOOK', price, warnings);
       }
     }
 
-    // Step 4: Product Fallback
-    if (product.cachedSellingPrice !== null && product.cachedSellingPrice !== undefined) {
-      const sellingPrice = Number(product.cachedSellingPrice);
-      if (Number.isFinite(sellingPrice) && sellingPrice >= 0) {
-        warnings.push('FALLBACK_PRICE_USED');
-        const mrp = product.cachedMrp !== null && product.cachedMrp !== undefined ? Number(product.cachedMrp) : sellingPrice;
-        const fallbackPrice = {
-          sellingPrice,
-          mrp,
-          effectiveFrom: null,
-          effectiveTo: null
-        };
-        return this.buildResult(input.productId, null, null, 'PRODUCT_FALLBACK', fallbackPrice, warnings);
+    // Step 4: Product Fallback (only applicable if we are searching for the base UOM)
+    if (uomId === product.primaryUnitId) {
+      if (product.cachedSellingPrice !== null && product.cachedSellingPrice !== undefined) {
+        const sellingPrice = Number(product.cachedSellingPrice);
+        if (Number.isFinite(sellingPrice) && sellingPrice >= 0) {
+          const mrp = product.cachedMrp !== null && product.cachedMrp !== undefined ? Number(product.cachedMrp) : sellingPrice;
+          const fallbackPrice = {
+            sellingPrice,
+            mrp,
+            effectiveFrom: null,
+            effectiveTo: null
+          };
+          const fallbackWarnings = [...warnings];
+          if (!fallbackWarnings.includes('FALLBACK_PRICE_USED' as POSWarning)) {
+            fallbackWarnings.push('FALLBACK_PRICE_USED' as POSWarning);
+          }
+          return this.buildResult(product.id, null, null, 'PRODUCT_FALLBACK', fallbackPrice, fallbackWarnings);
+        }
       }
     }
 
-    throw new Error(`No valid price found for Product ${product.name} (Code: ${product.productCode}).`);
+    return null;
   }
 
-  private findPriceInBook(db: any, productId: string, priceBookId: string, draftDate: string) {
+  private findPriceInBook(db: any, productId: string, priceBookId: string, draftDate: string, uomId: string) {
+    // Find prices where uomId matches, or uomId is NULL (but only if requested UOM is the base unit of the product)
     const prices = db.prepare(`
       SELECT * FROM ProductPrice
       WHERE productId = ? AND priceBookId = ? AND isActive = 1
-    `).all(productId, priceBookId) as any[];
+        AND (
+          uomId = ?
+          OR
+          (uomId IS NULL AND ? = (SELECT primaryUnitId FROM Product WHERE id = ?))
+        )
+    `).all(productId, priceBookId, uomId, uomId, productId) as any[];
 
     // Filter by dates
     const validPrices = prices.filter(p => {
@@ -141,7 +210,9 @@ export class SalesPriceResolutionService {
   ): POSResolvedPrice {
     const activeWarnings = [...warnings];
     if (price.sellingPrice === 0) {
-      activeWarnings.push('ZERO_SELLING_PRICE');
+      if (!activeWarnings.includes('ZERO_SELLING_PRICE' as POSWarning)) {
+        activeWarnings.push('ZERO_SELLING_PRICE' as POSWarning);
+      }
     }
 
     return {

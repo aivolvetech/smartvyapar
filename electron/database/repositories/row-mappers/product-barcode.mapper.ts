@@ -5,6 +5,7 @@ export function mapRowToBarcode(row: any): ProductBarcode {
   return {
     id: row.id,
     productId: row.productId,
+    productUomId: row.productUomId || null,
     barcode: row.barcode,
     barcodeType: row.barcodeType || 'EAN13',
     isPrimary: Boolean(row.isPrimary),

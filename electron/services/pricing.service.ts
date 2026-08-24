@@ -46,12 +46,13 @@ export class PricingService {
    * Validates no overlapping active price record exists.
    * Called exclusively inside the product creation transaction.
    */
-  public createDefaultPrice(productId: string, input: CreateProductPriceInput): void {
+  public createDefaultPrice(productId: string, input: CreateProductPriceInput & { uomId?: string | null }): void {
     const db = getDatabaseConnection();
     const defaultBook = this.priceBookRepo.getDefault();
     const effectiveFrom = new Date().toISOString().split('T')[0];
+    const uomId = input.uomId || null;
 
-    if (this.priceRepo.hasOverlap(productId, defaultBook.id, effectiveFrom, null)) {
+    if (this.priceRepo.hasOverlap(productId, defaultBook.id, effectiveFrom, null, undefined, uomId)) {
       throw new Error('Overlapping active price record detected for this product and price book.');
     }
 
@@ -63,16 +64,20 @@ export class PricingService {
       mrp: input.mrp,
       wholesalePrice: input.wholesalePrice,
       effectiveFrom,
+      uomId,
     });
 
-    // Update Product price cache columns (only PricingService may do this)
-    this.productRepo.updatePriceCache(
-      productId,
-      input.purchasePrice,
-      input.sellingPrice,
-      input.mrp,
-      input.wholesalePrice ?? null
-    );
+    // Update Product price cache columns only if it is the base UOM price
+    const product = this.productRepo.findById(productId);
+    if (product && (!uomId || uomId === product.primaryUnitId)) {
+      this.productRepo.updatePriceCache(
+        productId,
+        input.purchasePrice,
+        input.sellingPrice,
+        input.mrp,
+        input.wholesalePrice ?? null
+      );
+    }
 
     logInfo(`PricingService: Created default price for product ${productId}`);
   }
@@ -81,12 +86,13 @@ export class PricingService {
    * Update the default price for an existing product.
    * Deactivates the existing active price and creates a new record.
    */
-  public updateDefaultPrice(productId: string, input: CreateProductPriceInput): void {
+  public updateDefaultPrice(productId: string, input: CreateProductPriceInput & { uomId?: string | null }): void {
     const defaultBook = this.priceBookRepo.getDefault();
     const effectiveFrom = new Date().toISOString().split('T')[0];
+    const uomId = input.uomId || null;
 
-    // Close off the current active price
-    this.priceRepo.deactivateByProduct(productId, defaultBook.id);
+    // Close off the current active price for this specific UOM
+    this.priceRepo.deactivateByProduct(productId, defaultBook.id, uomId);
 
     this.priceRepo.create({
       productId,
@@ -96,15 +102,20 @@ export class PricingService {
       mrp: input.mrp,
       wholesalePrice: input.wholesalePrice,
       effectiveFrom,
+      uomId,
     });
 
-    this.productRepo.updatePriceCache(
-      productId,
-      input.purchasePrice,
-      input.sellingPrice,
-      input.mrp,
-      input.wholesalePrice ?? null
-    );
+    // Update Product price cache columns only if it is the base UOM price
+    const product = this.productRepo.findById(productId);
+    if (product && (!uomId || uomId === product.primaryUnitId)) {
+      this.productRepo.updatePriceCache(
+        productId,
+        input.purchasePrice,
+        input.sellingPrice,
+        input.mrp,
+        input.wholesalePrice ?? null
+      );
+    }
 
     logInfo(`PricingService: Updated default price for product ${productId}`);
   }

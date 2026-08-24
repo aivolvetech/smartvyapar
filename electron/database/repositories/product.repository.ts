@@ -30,6 +30,26 @@ export class ProductRepository {
     }
   }
 
+  public hasHistory(productId: string): boolean {
+    try {
+      const db = getDatabaseConnection();
+      const tables = [
+        { table: 'InventoryTransaction', col: 'productId' },
+        { table: 'InventoryOpeningBalance', col: 'productId' },
+        { table: 'PurchaseInvoiceLine', col: 'productId' },
+        { table: 'SalesInvoiceLine', col: 'productId' },
+        { table: 'InventoryAdjustmentLine', col: 'productId' }
+      ];
+      for (const t of tables) {
+        const row = db.prepare(`SELECT count(*) as c FROM ${t.table} WHERE ${t.col} = ?`).get(productId) as { c: number } | undefined;
+        if (row && row.c > 0) return true;
+      }
+      return false;
+    } catch (err: any) {
+      throw new RepositoryError(`Failed to check product history: ${err.message}`);
+    }
+  }
+
   public findByNormalizedCode(normalizedProductCode: string): Product | null {
     try {
       const db = getDatabaseConnection();
@@ -249,13 +269,13 @@ export class ProductRepository {
           printName, description, categoryId, brandId, primaryUnitId,
           hsnSacCode, taxRateId, productType, trackInventory, allowNegativeStock,
           negativeStockPolicy, minimumStockLevel, reorderLevel, maximumStockLevel,
-          sku, normalizedSku, isActive, version, createdAt, updatedAt
+          sku, normalizedSku, defaultSalesUomId, defaultPurchaseUomId, isActive, version, createdAt, updatedAt
         ) VALUES (
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
-          ?, ?, 1, 1, ?, ?
+          ?, ?, ?, ?, 1, 1, ?, ?
         )
       `).run(
         input.id, input.productCode, normCode, input.name, normName,
@@ -270,6 +290,7 @@ export class ProductRepository {
         input.reorderLevel ?? null,
         input.maximumStockLevel ?? null,
         input.sku || null, normSku,
+        input.defaultSalesUomId || null, input.defaultPurchaseUomId || null,
         now, now
       );
       return mapRowToProduct(db.prepare('SELECT * FROM Product WHERE id = ?').get(input.id));
@@ -302,14 +323,23 @@ export class ProductRepository {
       const maximumStockLevel  = input.maximumStockLevel  !== undefined ? input.maximumStockLevel  : existing.maximumStockLevel;
       const sku        = input.sku     !== undefined ? input.sku     : existing.sku;
       const isActive   = input.isActive !== undefined ? input.isActive : existing.isActive;
+      const defaultSalesUomId = input.defaultSalesUomId !== undefined ? input.defaultSalesUomId : existing.defaultSalesUomId;
+      const defaultPurchaseUomId = input.defaultPurchaseUomId !== undefined ? input.defaultPurchaseUomId : existing.defaultPurchaseUomId;
       const normSku = sku ? normalizeStr(sku) : null;
+
+      if (primaryUnitId !== existing.primaryUnitId) {
+        if (this.hasHistory(id)) {
+          throw new Error('PRODUCT_BASE_UOM_LOCKED');
+        }
+      }
+
       db.prepare(`
         UPDATE Product SET
           productCode=?, normalizedProductCode=?, name=?, normalizedName=?,
           printName=?, description=?, categoryId=?, brandId=?, primaryUnitId=?,
           hsnSacCode=?, taxRateId=?, productType=?, trackInventory=?, allowNegativeStock=?,
           negativeStockPolicy=?, minimumStockLevel=?, reorderLevel=?, maximumStockLevel=?,
-          sku=?, normalizedSku=?, isActive=?, version=version+1, updatedAt=?
+          sku=?, normalizedSku=?, defaultSalesUomId=?, defaultPurchaseUomId=?, isActive=?, version=version+1, updatedAt=?
         WHERE id=?
       `).run(
         productCode, normalizeStr(productCode), name, normalizeStr(name),
@@ -319,7 +349,7 @@ export class ProductRepository {
         productType, trackInventory ? 1 : 0, allowNegativeStock ? 1 : 0,
         negativeStockPolicy || 'INHERIT',
         minimumStockLevel ?? null, reorderLevel ?? null, maximumStockLevel ?? null,
-        sku || null, normSku, isActive ? 1 : 0,
+        sku || null, normSku, defaultSalesUomId || null, defaultPurchaseUomId || null, isActive ? 1 : 0,
         now, id
       );
       return mapRowToProduct(db.prepare('SELECT * FROM Product WHERE id = ?').get(id));

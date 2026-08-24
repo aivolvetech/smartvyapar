@@ -128,15 +128,54 @@ export class PurchaseService {
       if (detail.invoice.status !== 'DRAFT') throw new Error('Only draft purchases can be posted.');
       if (detail.lines.length === 0) throw new Error('Purchase must have at least one line.');
 
+      const { ConversionEngineService } = require('./conversion-engine.service');
+      const conversionEngine = new ConversionEngineService();
+
       for (const line of detail.lines) {
         const product = this.productRepo.findById(line.productId);
         if (!product) throw new Error(`Product not found for line ${line.productNameSnapshot}.`);
+
+        // Revalidate Unit of Measure
+        const selectedUnitId = line.unitId || product.primaryUnitId;
+        const unit = db.prepare('SELECT * FROM UnitOfMeasure WHERE id = ?').get(selectedUnitId) as any;
+        if (!unit || !unit.isActive) {
+          throw new Error(`Unit of measure is invalid or inactive for product "${product.name}".`);
+        }
+
+        let conversionFactor = 1.0;
+        if (selectedUnitId !== product.primaryUnitId) {
+          const mapping = db.prepare('SELECT * FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(product.id, selectedUnitId) as any;
+          if (!mapping || !mapping.purchaseAllowed) {
+            throw new Error(`Unit of measure "${unit.shortName}" is not allowed for purchase on product "${product.name}".`);
+          }
+          conversionFactor = Number(mapping.conversionFactor);
+        }
+
+        // Recompute baseQuantity server-side
+        const recomputedBaseQty = conversionEngine.convertToBaseQuantity(
+          line.transactionQuantity ?? line.quantity,
+          conversionFactor,
+          Boolean(unit.decimalAllowed),
+          unit.decimalPlaces ?? 3
+        );
+
+        // Update database row snapshot to ensure authoritative correctness
+        db.prepare(`
+          UPDATE PurchaseInvoiceLine
+          SET conversionFactor = ?, baseQuantity = ?, quantity = ?
+          WHERE id = ?
+        `).run(conversionFactor, recomputedBaseQty, recomputedBaseQty, line.id);
+
+        line.conversionFactor = conversionFactor;
+        line.baseQuantity = recomputedBaseQty;
+        line.quantity = recomputedBaseQty;
+
         if (product.productType === 'GOODS' && product.trackInventory) {
           if (line.inventoryTransactionId) throw new Error('Purchase line is already linked to inventory.');
           const tx = this.inventory.postPurchaseIn({
             productId: product.id,
-            quantity: line.quantity,
-            unitCost: line.unitPrice,
+            quantity: recomputedBaseQty,
+            unitCost: line.unitPrice / conversionFactor,
             referenceType: 'PURCHASE_INVOICE',
             referenceId: detail.invoice.id,
             referenceNumber: detail.invoice.purchaseNumber,
@@ -144,7 +183,7 @@ export class PurchaseService {
           });
           this.lineRepo.setInventoryTransaction(line.id, tx.id);
         }
-        this.updateLastPurchasePrice(product, line.unitPrice, line.mrp);
+        this.updateLastPurchasePrice(product, line.unitPrice, line.mrp, conversionFactor);
       }
 
       const posted = this.invoiceRepo.markPosted(id);
@@ -227,12 +266,14 @@ export class PurchaseService {
     return this.invoiceRepo.findById(id)!;
   }
 
-  private updateLastPurchasePrice(product: NonNullable<ReturnType<ProductRepository['findById']>>, unitPrice: number, mrp: number): void {
+  private updateLastPurchasePrice(product: NonNullable<ReturnType<ProductRepository['findById']>>, unitPrice: number, mrp: number, conversionFactor: number): void {
     const current = this.pricing.resolveDefaultPrice(product.id);
+    const baseUnitPrice = unitPrice / conversionFactor;
+    const baseMrp = mrp / conversionFactor;
     this.pricing.updateDefaultPrice(product.id, {
-      purchasePrice: unitPrice,
+      purchasePrice: baseUnitPrice,
       sellingPrice: current.sellingPrice ?? product.cachedSellingPrice ?? 0,
-      mrp: current.mrp ?? product.cachedMrp ?? mrp ?? 0,
+      mrp: current.mrp ?? product.cachedMrp ?? baseMrp ?? 0,
       wholesalePrice: current.wholesalePrice ?? product.cachedWholesalePrice ?? undefined,
     });
   }

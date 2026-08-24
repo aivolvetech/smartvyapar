@@ -74,6 +74,9 @@ export function mapRowToSalesInvoiceLine(row: any): SalesInvoiceLine {
     inventoryTransactionId: row.inventoryTransactionId || null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    transactionQuantity: row.transactionQuantity ?? row.quantity ?? 0,
+    conversionFactor: row.conversionFactor ?? 1.0,
+    baseQuantity: row.baseQuantity ?? row.quantity ?? 0,
   };
 }
 

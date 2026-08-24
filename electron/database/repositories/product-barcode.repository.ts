@@ -44,10 +44,10 @@ export class ProductBarcodeRepository {
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
       db.prepare(`
-        INSERT INTO ProductBarcode (id, productId, barcode, barcodeType, isPrimary, isActive, createdAt, updatedAt)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+        INSERT INTO ProductBarcode (id, productId, productUomId, barcode, barcodeType, isPrimary, isActive, createdAt, updatedAt)
+        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
       `).run(
-        id, productId, input.barcode,
+        id, productId, input.productUomId || null, input.barcode,
         input.barcodeType || 'EAN13',
         input.isPrimary ? 1 : 0,
         now, now

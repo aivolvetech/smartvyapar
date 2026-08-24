@@ -115,7 +115,7 @@ export class SalesService {
         discountAmount = money(discountValue);
       }
 
-      const quantity = line.quantity;
+      const quantity = line.transactionQuantity ?? line.quantity;
       const baseAmount = money(quantity * unitPrice);
       const lineDiscount = money(quantity * discountAmount);
       const taxableAmount = money(baseAmount - lineDiscount);
@@ -241,7 +241,10 @@ export class SalesService {
         lineTotal,
         priceSource,
         advisoryStock,
-        warnings
+        warnings,
+        productUomId: (db.prepare('SELECT id FROM ProductUOM WHERE productId = ? AND uomId = ?').get(line.productId, line.unitId) as any)?.id || null,
+        conversionFactor: line.conversionFactor || 1,
+        baseQuantity: line.baseQuantity || line.quantity
       };
     });
 
@@ -403,13 +406,31 @@ export class SalesService {
         const barcodes = this.barcodeRepo.listByProduct(product.id);
         const primaryBarcode = barcodes.find(b => b.isPrimary)?.barcode || barcodes[0]?.barcode || null;
 
-        let unitNameSnapshot: string | null = null;
-        if (product.primaryUnitId) {
-          const unit = this.unitRepo.findById(product.primaryUnitId);
-          if (unit) {
-            unitNameSnapshot = unit.shortName;
-          }
+        const selectedUnitId = lineInput.unitId || product.primaryUnitId;
+        const unit = this.unitRepo.findById(selectedUnitId);
+        if (!unit || !unit.isActive) {
+          throw new Error('Selected unit of measure does not exist or is inactive.');
         }
+
+        let conversionFactor = 1.0;
+        if (selectedUnitId !== product.primaryUnitId) {
+          const mapping = db.prepare('SELECT conversionFactor FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(product.id, selectedUnitId) as any;
+          if (!mapping) {
+            throw new Error('Selected unit of measure is not allowed or inactive for product.');
+          }
+          conversionFactor = Number(mapping.conversionFactor);
+        }
+
+        const { ConversionEngineService } = require('./conversion-engine.service');
+        const conversionEngine = new ConversionEngineService();
+        const baseQuantity = conversionEngine.convertToBaseQuantity(
+          lineInput.quantity,
+          conversionFactor,
+          Boolean(unit.decimalAllowed),
+          unit.decimalPlaces ?? 3
+        );
+
+        let unitNameSnapshot: string | null = unit ? unit.shortName : null;
 
         let taxCategorySnapshot = 'EXEMPT';
         let taxRateSnapshot = 0;
@@ -451,12 +472,12 @@ export class SalesService {
           barcodeSnapshot: primaryBarcode,
           hsnSacCodeSnapshot: product.hsnSacCode,
           productTypeSnapshot: product.productType,
-          unitId: product.primaryUnitId,
+          unitId: selectedUnitId,
           unitNameSnapshot,
           taxRateId: product.taxRateId,
           taxCategorySnapshot: taxCategorySnapshot as any,
           taxRateSnapshot,
-          quantity: lineInput.quantity,
+          quantity: baseQuantity,
           unitPrice: lineInput.unitPrice,
           mrp: product.cachedMrp || lineInput.unitPrice || 0,
           minimumSellingPrice: product.cachedSellingPrice || 0,
@@ -476,12 +497,14 @@ export class SalesService {
           lineTotal,
           inventoryTransactionId: null,
           createdAt: now,
-          updatedAt: now
+          updatedAt: now,
+          transactionQuantity: lineInput.quantity,
+          conversionFactor,
+          baseQuantity
         };
 
         this.salesLineRepo.create(line);
       }
-
       let invoiceDiscountTotal = 0;
       if (invoice.invoiceDiscountType === 'PERCENT') {
         invoiceDiscountTotal = money((subtotal * invoice.invoiceDiscountValue) / 100);
@@ -645,25 +668,29 @@ export class SalesService {
           throw new Error(`Product "${product.name}" is inactive.`);
         }
 
-        // Validate quantity decimals based on UOM
-        const unit = product.primaryUnitId ? this.unitRepo.findById(product.primaryUnitId) : null;
-        const decimalAllowed = unit ? Boolean(unit.decimalAllowed) : false;
-        const decimalPlaces = unit ? (unit.decimalPlaces ?? 0) : 0;
-
-        if (lineInput.quantity <= 0 || !Number.isFinite(lineInput.quantity)) {
-          throw new Error('Quantity must be greater than zero.');
+        const selectedUnitId = lineInput.unitId || product.primaryUnitId;
+        const unit = this.unitRepo.findById(selectedUnitId);
+        if (!unit || !unit.isActive) {
+          throw new Error('Selected unit of measure does not exist or is inactive.');
         }
 
-        if (!decimalAllowed && lineInput.quantity % 1 !== 0) {
-          throw new Error(`Product "${product.name}" does not allow decimal quantities.`);
-        }
-
-        if (decimalAllowed) {
-          const roundedQuantity = Number(lineInput.quantity.toFixed(decimalPlaces));
-          if (lineInput.quantity !== roundedQuantity) {
-            throw new Error(`Quantity ${lineInput.quantity} exceeds configured decimal places of ${decimalPlaces} for unit "${unit?.shortName}".`);
+        let conversionFactor = 1.0;
+        if (selectedUnitId !== product.primaryUnitId) {
+          const mapping = db.prepare('SELECT conversionFactor FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(product.id, selectedUnitId) as any;
+          if (!mapping) {
+            throw new Error('Selected unit of measure is not allowed or inactive for product.');
           }
+          conversionFactor = Number(mapping.conversionFactor);
         }
+
+        const { ConversionEngineService } = require('./conversion-engine.service');
+        const conversionEngine = new ConversionEngineService();
+        const baseQuantity = conversionEngine.convertToBaseQuantity(
+          lineInput.quantity,
+          conversionFactor,
+          Boolean(unit.decimalAllowed),
+          unit.decimalPlaces ?? 3
+        );
 
         if (lineInput.provisionalUnitPrice < 0 || !Number.isFinite(lineInput.provisionalUnitPrice)) {
           throw new Error('Provisional unit price cannot be negative.');
@@ -677,10 +704,7 @@ export class SalesService {
         const barcodes = this.barcodeRepo.listByProduct(product.id);
         const primaryBarcode = barcodes.find(b => b.isPrimary)?.barcode || barcodes[0]?.barcode || null;
 
-        let unitNameSnapshot: string | null = null;
-        if (unit) {
-          unitNameSnapshot = unit.shortName;
-        }
+        let unitNameSnapshot: string | null = unit ? unit.shortName : null;
 
         let taxCategorySnapshot = 'EXEMPT';
         let taxRateSnapshot = 0;
@@ -711,12 +735,12 @@ export class SalesService {
           barcodeSnapshot: primaryBarcode,
           hsnSacCodeSnapshot: product.hsnSacCode,
           productTypeSnapshot: product.productType,
-          unitId: product.primaryUnitId,
+          unitId: selectedUnitId,
           unitNameSnapshot,
           taxRateId: product.taxRateId,
           taxCategorySnapshot: taxCategorySnapshot as any,
           taxRateSnapshot,
-          quantity: lineInput.quantity,
+          quantity: baseQuantity,
           unitPrice: lineInput.provisionalUnitPrice,
           mrp: product.cachedMrp || lineInput.provisionalUnitPrice || 0,
           minimumSellingPrice: null,
@@ -736,7 +760,10 @@ export class SalesService {
           lineTotal: 0,
           inventoryTransactionId: null,
           createdAt: now,
-          updatedAt: now
+          updatedAt: now,
+          transactionQuantity: lineInput.quantity,
+          conversionFactor,
+          baseQuantity
         };
 
         linesToInsert.push(line);
@@ -786,16 +813,13 @@ export class SalesService {
 
       if (duplicateLine) {
         // Enforce increment
-        const newQty = duplicateLine.quantity + input.quantity;
-        const product = this.productRepo.findById(input.productId)!;
-        const unit = product.primaryUnitId ? this.unitRepo.findById(product.primaryUnitId) : null;
-        const decimalPlaces = unit ? (unit.decimalPlaces ?? 0) : 0;
+        const transactionQuantity = (duplicateLine.transactionQuantity ?? duplicateLine.quantity) + input.quantity;
+        const conversionFactor = duplicateLine.conversionFactor ?? 1.0;
+        const baseQuantity = Number((transactionQuantity * conversionFactor).toFixed(6));
 
-        if (unit && !unit.decimalAllowed && newQty % 1 !== 0) {
-          throw new Error(`Product "${product.name}" does not allow decimal quantities.`);
-        }
-
-        duplicateLine.quantity = unit && unit.decimalAllowed ? Number(newQty.toFixed(decimalPlaces)) : newQty;
+        duplicateLine.transactionQuantity = transactionQuantity;
+        duplicateLine.baseQuantity = baseQuantity;
+        duplicateLine.quantity = baseQuantity;
         this.salesLineRepo.update(duplicateLine);
       } else {
         // Create new line snapshot
@@ -806,9 +830,28 @@ export class SalesService {
         const barcodes = this.barcodeRepo.listByProduct(product.id);
         const primaryBarcode = barcodes.find(b => b.isPrimary)?.barcode || barcodes[0]?.barcode || null;
 
+        const selectedUnitId = input.unitId || product.primaryUnitId;
+        let conversionFactor = 1.0;
+        let productUomId: string | null = null;
+        if (selectedUnitId !== product.primaryUnitId) {
+          const mapping = db.prepare('SELECT * FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(product.id, selectedUnitId) as any;
+          if (mapping) {
+            conversionFactor = Number(mapping.conversionFactor);
+            productUomId = mapping.id;
+          }
+        } else {
+          const baseMapping = db.prepare('SELECT * FROM ProductUOM WHERE productId = ? AND isBaseUOM = 1').get(product.id) as any;
+          if (baseMapping) {
+            productUomId = baseMapping.id;
+          }
+        }
+
+        const transactionQuantity = input.quantity;
+        const baseQuantity = Number((transactionQuantity * conversionFactor).toFixed(6));
+
         let unitNameSnapshot: string | null = null;
-        if (product.primaryUnitId) {
-          const unit = this.unitRepo.findById(product.primaryUnitId);
+        if (selectedUnitId) {
+          const unit = this.unitRepo.findById(selectedUnitId);
           if (unit) {
             unitNameSnapshot = unit.shortName;
           }
@@ -843,12 +886,12 @@ export class SalesService {
           barcodeSnapshot: primaryBarcode,
           hsnSacCodeSnapshot: product.hsnSacCode,
           productTypeSnapshot: product.productType,
-          unitId: product.primaryUnitId,
+          unitId: selectedUnitId,
           unitNameSnapshot,
           taxRateId: product.taxRateId,
           taxCategorySnapshot: taxCategorySnapshot as any,
           taxRateSnapshot,
-          quantity: input.quantity,
+          quantity: baseQuantity,
           unitPrice: input.provisionalUnitPrice,
           mrp: product.cachedMrp || input.provisionalUnitPrice || 0,
           minimumSellingPrice: null,
@@ -868,7 +911,10 @@ export class SalesService {
           lineTotal: 0,
           inventoryTransactionId: null,
           createdAt: now,
-          updatedAt: now
+          updatedAt: now,
+          transactionQuantity,
+          conversionFactor,
+          baseQuantity
         });
       }
 
@@ -1292,12 +1338,42 @@ export class SalesService {
       let subtotalPaise = 0;
       let lineDiscountTotalPaise = 0;
 
-      const resolvedLines = lines.map(line => {
+      const resolvedLines: SalesInvoiceLine[] = lines.map(line => {
+        const product = this.productRepo.findById(line.productId);
+        if (!product) throw new Error('PRODUCT_NOT_FOUND');
+
+        // Resolve UOM details
+        const selectedUnitId = line.unitId || product.primaryUnitId;
+        const unit = this.unitRepo.findById(selectedUnitId);
+        if (!unit || !unit.isActive) {
+          throw new Error('INVALID_UOM');
+        }
+
+        let conversionFactor = 1.0;
+        if (selectedUnitId !== product.primaryUnitId) {
+          const mapping = db.prepare('SELECT * FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(product.id, selectedUnitId) as any;
+          if (!mapping || !mapping.salesAllowed) {
+            throw new Error('UOM_NOT_ALLOWED_FOR_SALES');
+          }
+          conversionFactor = Number(mapping.conversionFactor);
+        }
+
+        // Recompute baseQuantity server-side
+        const { ConversionEngineService } = require('./conversion-engine.service');
+        const conversionEngine = new ConversionEngineService();
+        const authoritativeBaseQty = conversionEngine.convertToBaseQuantity(
+          line.transactionQuantity ?? line.quantity,
+          conversionFactor,
+          Boolean(unit.decimalAllowed),
+          unit.decimalPlaces ?? 3
+        );
+
         const resolved = this.priceResolutionService.resolvePrice({
           shopId: invoice.shopId,
           productId: line.productId,
           customerId: invoice.customerId,
-          draftDate: invoice.invoiceDate
+          draftDate: invoice.invoiceDate,
+          uomId: selectedUnitId
         });
         if (!resolved || resolved.sellingPrice === undefined) {
           throw new Error('PRODUCT_PRICE_NOT_FOUND');
@@ -1315,7 +1391,7 @@ export class SalesService {
           discountAmountPaise = Math.round(line.discountValue * 100);
         }
 
-        const qty = line.quantity;
+        const qty = line.transactionQuantity ?? line.quantity;
         const baseAmountPaise = Math.round(qty * unitPricePaise);
         const lineDiscountPaise = Math.round(qty * discountAmountPaise);
         const taxableAmountPaise = baseAmountPaise - lineDiscountPaise;
@@ -1347,7 +1423,7 @@ export class SalesService {
       let igstTotalPaise = 0;
       let cessTotalPaise = 0;
 
-      const processedLines = resolvedLines.map((line, idx) => {
+      const processedLines: SalesInvoiceLine[] = resolvedLines.map((line, idx) => {
         let allocationPaise = 0;
         const lineTaxablePaise = Math.round(line.taxableAmount * 100);
 
@@ -1425,7 +1501,7 @@ export class SalesService {
 
             const shop = this.shopRepo.getShop();
             const allowNegativeStock = resolveEffectiveNegativeStock(product, shop || { allowNegativeStockGlobally: false });
-            if (currentStock - line.quantity < 0 && !allowNegativeStock) {
+            if (currentStock - line.baseQuantity < 0 && !allowNegativeStock) {
               throw new Error('INSUFFICIENT_STOCK');
             }
           }
@@ -1597,7 +1673,7 @@ export class SalesService {
       };
     });
 
-    return runTx();
+    return runTx() as SalesInvoiceDetail;
   }
 
   public calculatePOSCartInMem(
@@ -1627,9 +1703,22 @@ export class SalesService {
       const barcodes = this.barcodeRepo.listByProduct(product.id);
       const primaryBarcode = barcodes.find(b => b.isPrimary)?.barcode || barcodes[0]?.barcode || null;
 
+      const selectedUnitId = lineInput.unitId || product.primaryUnitId;
+      const db = getDatabaseConnection();
+      let conversionFactor = 1.0;
+      if (selectedUnitId !== product.primaryUnitId) {
+        const mapping = db.prepare('SELECT * FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(product.id, selectedUnitId) as any;
+        if (mapping) {
+          conversionFactor = Number(mapping.conversionFactor);
+        }
+      }
+
+      const transactionQuantity = lineInput.quantity;
+      const baseQuantity = Number((transactionQuantity * conversionFactor).toFixed(6));
+
       let unitNameSnapshot: string | null = null;
-      if (product.primaryUnitId) {
-        const unit = this.unitRepo.findById(product.primaryUnitId);
+      if (selectedUnitId) {
+        const unit = this.unitRepo.findById(selectedUnitId);
         if (unit) unitNameSnapshot = unit.shortName;
       }
 
@@ -1659,7 +1748,7 @@ export class SalesService {
         productCodeSnapshot: product.productCode,
         productNameSnapshot: product.name,
         barcodeSnapshot: primaryBarcode,
-        unitId: product.primaryUnitId,
+        unitId: selectedUnitId,
         unitNameSnapshot,
         taxRateId: product.taxRateId,
         taxCategorySnapshot: taxCategorySnapshot as any,
@@ -1670,7 +1759,7 @@ export class SalesService {
         cessRate,
         hsnSacCodeSnapshot: product.hsnSacCode,
         productTypeSnapshot: product.productType,
-        quantity: lineInput.quantity,
+        quantity: baseQuantity,
         unitPrice: lineInput.provisionalUnitPrice,
         mrp: product.cachedMrp || 0,
         minimumSellingPrice: null,
@@ -1686,7 +1775,10 @@ export class SalesService {
         lineTotal: 0,
         inventoryTransactionId: null,
         createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        updatedAt: new Date().toISOString(),
+        transactionQuantity,
+        conversionFactor,
+        baseQuantity
       };
     });
 

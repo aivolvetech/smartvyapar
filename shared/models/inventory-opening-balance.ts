@@ -7,6 +7,10 @@ export interface InventoryOpeningBalance {
   recordedAt: string;
   reference: string | null;
   createdAt: string;
+  transactionQuantity: number | null;
+  transactionUomId: string | null;
+  conversionFactor: number | null;
+  baseQuantity: number | null;
 }
 
 export interface CreateInventoryOpeningBalanceInput {
@@ -16,4 +20,8 @@ export interface CreateInventoryOpeningBalanceInput {
   unitCost?: number;
   recordedAt?: string;
   reference?: string;
+  transactionQuantity?: number;
+  transactionUomId?: string | null;
+  conversionFactor?: number;
+  baseQuantity?: number;
 }

@@ -158,11 +158,54 @@ export class POSProductSearchService {
       const currentStock = stockMap.get(p.id) ?? 0;
 
       try {
+        // Load active ProductUOMs for this product
+        const puoms = db.prepare(`
+          SELECT pu.*, u.shortName, u.name as uomName, u.decimalAllowed, u.decimalPlaces
+          FROM ProductUOM pu
+          JOIN UnitOfMeasure u ON u.id = pu.uomId
+          WHERE pu.productId = ? AND pu.isActive = 1
+        `).all(p.id) as any[];
+
+        const allowedUoms: any[] = [];
+        for (const pu of puoms) {
+          if (!pu.salesAllowed) continue;
+          try {
+            const uomPrice = this.priceResolutionService.resolvePrice({
+              shopId: input.shopId,
+              productId: p.id,
+              customerId: input.customerId,
+              draftDate: input.draftDate,
+              uomId: pu.uomId
+            });
+            allowedUoms.push({
+              productUomId: pu.id,
+              uomId: pu.uomId,
+              code: pu.shortName,
+              name: pu.uomName,
+              conversionFactor: Number(pu.conversionFactor),
+              decimalAllowed: Boolean(pu.decimalAllowed),
+              decimalPlaces: pu.decimalPlaces ?? 0,
+              resolvedSellingPrice: uomPrice.sellingPrice,
+              mrp: uomPrice.mrp,
+              priceSource: uomPrice.priceSource,
+              isDefault: pu.id === p.defaultSalesUomId
+            });
+          } catch (e) {
+            // Skip UOM if price resolution fails
+          }
+        }
+
+        // Standard default price resolution (usually for the default/base sales UOM)
+        const defaultUomId = p.defaultSalesUomId 
+          ? (db.prepare('SELECT uomId FROM ProductUOM WHERE id = ?').get(p.defaultSalesUomId) as any)?.uomId 
+          : p.primaryUnitId;
+
         const priceResolution = this.priceResolutionService.resolvePrice({
           shopId: input.shopId,
           productId: p.id,
           customerId: input.customerId,
           draftDate: input.draftDate,
+          uomId: defaultUomId || p.primaryUnitId,
         });
 
         items.push({
@@ -189,12 +232,12 @@ export class POSProductSearchService {
           trackInventory: Boolean(p.trackInventory),
           allowNegativeStock: resolveEffectiveNegativeStock(p, shop || { allowNegativeStockGlobally: 0 }),
           warnings: priceResolution.warnings,
+          allowedUoms,
+          defaultSalesUomId: p.defaultSalesUomId,
+          defaultPurchaseUomId: p.defaultPurchaseUomId
         });
       } catch (err: any) {
-        // Exclude products that fail price resolution from search results (as per rule: "missing-price Products must not be added to Cart" / search filters active pricing only)
-        // Or if we want to search them but return warnings or filter them. The rule says "missing-price Products must not be added to Cart"
-        // Let's filter them out or handle cleanly. Let's log it or bypass it.
-        // We will exclude them so they can't be added to cart.
+        // Exclude products that fail price resolution
       }
     }
 

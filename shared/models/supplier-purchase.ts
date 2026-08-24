@@ -144,6 +144,9 @@ export interface PurchaseInvoiceLine {
   inventoryTransactionId: string | null;
   createdAt: string;
   updatedAt: string;
+  transactionQuantity: number;
+  conversionFactor: number;
+  baseQuantity: number;
 }
 
 export interface PurchaseInvoice {
@@ -187,6 +190,10 @@ export interface PurchaseLineInput {
   discountType?: PurchaseDiscountType;
   discountValue?: number;
   taxRateId?: string | null;
+  unitId?: string | null;
+  transactionQuantity?: number;
+  conversionFactor?: number;
+  baseQuantity?: number;
 }
 
 export interface PurchaseDraftInput {

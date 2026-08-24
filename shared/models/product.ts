@@ -22,6 +22,8 @@ export interface Product {
   maximumStockLevel: number | null;
   sku: string | null;
   normalizedSku: string | null;
+  defaultSalesUomId: string | null;
+  defaultPurchaseUomId: string | null;
   // Derived cache — updated ONLY by PricingService
   cachedPurchasePrice: number | null;
   cachedSellingPrice: number | null;
@@ -51,6 +53,8 @@ export interface CreateProductInput {
   reorderLevel?: number;
   maximumStockLevel?: number;
   sku?: string;
+  defaultSalesUomId?: string;
+  defaultPurchaseUomId?: string;
 }
 
 export interface UpdateProductInput {
@@ -72,4 +76,6 @@ export interface UpdateProductInput {
   maximumStockLevel?: number | null;
   sku?: string | null;
   isActive?: boolean;
+  defaultSalesUomId?: string | null;
+  defaultPurchaseUomId?: string | null;
 }

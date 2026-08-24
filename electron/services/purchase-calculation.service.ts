@@ -1,3 +1,5 @@
+import { getDatabaseConnection } from '../database/database-connection';
+import { ConversionEngineService } from './conversion-engine.service';
 import { ProductRepository } from '../database/repositories/product.repository';
 import { TaxRateRepository } from '../database/repositories/tax-rate.repository';
 import { UnitOfMeasureRepository } from '../database/repositories/unit-of-measure.repository';
@@ -110,9 +112,36 @@ export class PurchaseCalculationService {
     if (quantity <= 0) throw new Error('Quantity must be greater than zero.');
     if (unitPrice < 0) throw new Error('Unit price cannot be negative.');
     if (mrp < 0) throw new Error('MRP cannot be negative.');
+
+    const db = getDatabaseConnection();
+    const selectedUnitId = input.unitId || product.primaryUnitId;
+    const unit = this.unitRepo.findById(selectedUnitId);
+    if (!unit || !unit.isActive) {
+      throw new Error('Selected unit of measure does not exist or is inactive.');
+    }
+
+    // Resolve conversion factor
+    let conversionFactor = 1.0;
+    if (selectedUnitId !== product.primaryUnitId) {
+      const mapping = db.prepare('SELECT conversionFactor FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(product.id, selectedUnitId) as any;
+      if (!mapping) {
+        throw new Error('Selected unit of measure is not allowed or inactive for product.');
+      }
+      conversionFactor = Number(mapping.conversionFactor);
+    }
+
+    // Perform UOM conversion checks
+    const conversionEngine = new ConversionEngineService();
+    const baseQuantity = conversionEngine.convertToBaseQuantity(
+      quantity,
+      conversionFactor,
+      Boolean(unit.decimalAllowed),
+      unit.decimalPlaces ?? 3
+    );
+
     const lookups = this.productRepo.getDetailLookups(product.id);
     const taxRate = input.taxRateId ? this.taxRepo.findById(input.taxRateId) : (product.taxRateId ? this.taxRepo.findById(product.taxRateId) : null);
-    const unit = product.primaryUnitId ? this.unitRepo.findById(product.primaryUnitId) : null;
+    
     const base = money(quantity * unitPrice);
     const type = input.discountType || 'NONE';
     const value = numberOrZero(input.discountValue);
@@ -125,6 +154,7 @@ export class PurchaseCalculationService {
     const sgstRate = taxType === 'GST' && !interState ? (taxRate?.sgstRate ?? taxSnapshot / 2) : 0;
     const igstRate = taxType === 'GST' && interState ? (taxRate?.igstRate ?? taxSnapshot) : 0;
     const cessRate = taxType === 'GST' ? (taxRate?.cessRate ?? 0) : 0;
+    
     return this.recalculateTaxes({
       productId: product.id,
       productCodeSnapshot: product.productCode,
@@ -132,9 +162,9 @@ export class PurchaseCalculationService {
       hsnSacCodeSnapshot: product.hsnSacCode,
       taxRateId: taxRate?.id ?? null,
       taxRateSnapshot: taxSnapshot,
-      quantity,
-      unitId: product.primaryUnitId,
-      unitNameSnapshot: lookups.unitShortName || unit?.shortName || unit?.name || null,
+      quantity: baseQuantity,
+      unitId: selectedUnitId,
+      unitNameSnapshot: unit.shortName || unit.name || null,
       unitPrice,
       mrp,
       discountType: type,
@@ -150,6 +180,9 @@ export class PurchaseCalculationService {
       cessRate,
       cessAmount: 0,
       lineTotal: 0,
+      transactionQuantity: quantity,
+      conversionFactor,
+      baseQuantity,
     });
   }
 

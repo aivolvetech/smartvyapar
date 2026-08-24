@@ -36,6 +36,9 @@ function mapLine(row: any): PurchaseInvoiceLine {
     inventoryTransactionId: row.inventoryTransactionId || null,
     createdAt: new Date(row.createdAt).toISOString(),
     updatedAt: new Date(row.updatedAt).toISOString(),
+    transactionQuantity: row.transactionQuantity ?? row.quantity ?? 0,
+    conversionFactor: row.conversionFactor ?? 1.0,
+    baseQuantity: row.baseQuantity ?? row.quantity ?? 0,
   };
 }
 
@@ -57,14 +60,20 @@ export class PurchaseLineRepository {
     const db = getDatabaseConnection();
     const id = line.id || crypto.randomUUID();
     const now = new Date().toISOString();
+    
+    const transactionQuantity = line.transactionQuantity ?? line.quantity;
+    const conversionFactor = line.conversionFactor ?? 1.0;
+    const baseQuantity = line.baseQuantity ?? line.quantity;
+
     db.prepare(`
       INSERT INTO PurchaseInvoiceLine (
         id, purchaseInvoiceId, productId, productCodeSnapshot, productNameSnapshot,
         hsnSacCodeSnapshot, taxRateId, taxRateSnapshot, quantity, unitId, unitNameSnapshot,
         unitPrice, mrp, discountType, discountValue, discountAmount, taxableAmount,
         cgstRate, cgstAmount, sgstRate, sgstAmount, igstRate, igstAmount, cessRate,
-        cessAmount, lineTotal, inventoryTransactionId, createdAt, updatedAt
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        cessAmount, lineTotal, inventoryTransactionId, createdAt, updatedAt,
+        transactionQuantity, conversionFactor, baseQuantity
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       line.purchaseInvoiceId,
@@ -74,7 +83,7 @@ export class PurchaseLineRepository {
       line.hsnSacCodeSnapshot ?? null,
       line.taxRateId ?? null,
       line.taxRateSnapshot,
-      line.quantity,
+      baseQuantity,
       line.unitId ?? null,
       line.unitNameSnapshot ?? null,
       line.unitPrice,
@@ -94,7 +103,10 @@ export class PurchaseLineRepository {
       line.lineTotal,
       line.inventoryTransactionId ?? null,
       now,
-      now
+      now,
+      transactionQuantity,
+      conversionFactor,
+      baseQuantity
     );
     return this.findById(id)!;
   }

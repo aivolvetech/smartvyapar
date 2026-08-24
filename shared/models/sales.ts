@@ -81,6 +81,9 @@ export interface SalesInvoiceLine {
   inventoryTransactionId: string | null;
   createdAt: string;
   updatedAt: string;
+  transactionQuantity: number;
+  conversionFactor: number;
+  baseQuantity: number;
 }
 
 export interface SalesPayment {
@@ -104,6 +107,10 @@ export interface DraftSalesInvoiceLineInput {
   unitPrice: number; // custom price override if supplied by POS/operator
   discountType: 'NONE' | 'PERCENT' | 'AMOUNT';
   discountValue: number;
+  unitId?: string | null;
+  transactionQuantity?: number;
+  conversionFactor?: number;
+  baseQuantity?: number;
 }
 
 // Editable draft header + lines save payload structure

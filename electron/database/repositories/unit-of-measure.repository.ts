@@ -54,8 +54,20 @@ export class UnitOfMeasureRepository {
   public isUsedByProduct(id: string): boolean {
     try {
       const db = getDatabaseConnection();
-      const row = db.prepare('SELECT count(*) as c FROM Product WHERE primaryUnitId = ?').get(id) as { c: number };
-      return row.c > 0;
+      
+      const row1 = db.prepare('SELECT count(*) as c FROM Product WHERE primaryUnitId = ?').get(id) as { c: number };
+      if (row1.c > 0) return true;
+
+      const row2 = db.prepare('SELECT count(*) as c FROM ProductUOM WHERE uomId = ?').get(id) as { c: number };
+      if (row2.c > 0) return true;
+
+      const row3 = db.prepare('SELECT count(*) as c FROM PurchaseInvoiceLine WHERE unitId = ?').get(id) as { c: number };
+      if (row3.c > 0) return true;
+
+      const row4 = db.prepare('SELECT count(*) as c FROM SalesInvoiceLine WHERE unitId = ?').get(id) as { c: number };
+      if (row4.c > 0) return true;
+
+      return false;
     } catch (err: any) {
       throw new RepositoryError(`Failed to check unit usage: ${err.message}`);
     }

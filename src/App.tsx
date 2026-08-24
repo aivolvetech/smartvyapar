@@ -495,6 +495,34 @@ if (typeof window !== 'undefined' && !window.smartVyapar) {
         wholesalePrice: req.defaultPrice.wholesalePrice ?? null,
         isActive: true,
         version: 1,
+        allowedUoms: [
+          {
+            id: 'puom-base-' + Date.now(),
+            productId: id,
+            uomId: req.product.primaryUnitId,
+            uomCode: mockStorage.units.find(u=>u.id===req.product.primaryUnitId)?.shortName || 'Base',
+            uomName: mockStorage.units.find(u=>u.id===req.product.primaryUnitId)?.name || 'Base',
+            conversionFactor: 1,
+            isBaseUOM: true,
+            purchaseAllowed: true,
+            salesAllowed: true,
+            isActive: true,
+          },
+          ...(req.allowedUoms || []).map((u: any, i: number) => ({
+            id: 'puom-' + i + '-' + Date.now(),
+            productId: id,
+            uomId: u.uomId,
+            uomCode: mockStorage.units.find(item=>item.id===u.uomId)?.shortName || 'Alt',
+            uomName: mockStorage.units.find(item=>item.id===u.uomId)?.name || 'Alt',
+            conversionFactor: u.conversionFactor,
+            isBaseUOM: false,
+            purchaseAllowed: u.purchaseAllowed,
+            salesAllowed: u.salesAllowed,
+            isActive: true,
+          }))
+        ],
+        defaultSalesUomId: req.product.defaultSalesUomId || 'puom-base-' + Date.now(),
+        defaultPurchaseUomId: req.product.defaultPurchaseUomId || 'puom-base-' + Date.now(),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
@@ -542,6 +570,36 @@ if (typeof window !== 'undefined' && !window.smartVyapar) {
         p.mrp = req.defaultPrice.mrp;
         p.wholesalePrice = req.defaultPrice.wholesalePrice ?? null;
       }
+      if (req.allowedUoms !== undefined) {
+        p.allowedUoms = [
+          {
+            id: 'puom-base-' + Date.now(),
+            productId: id,
+            uomId: p.primaryUnitId,
+            uomCode: mockStorage.units.find(u=>u.id===p.primaryUnitId)?.shortName || 'Base',
+            uomName: mockStorage.units.find(u=>u.id===p.primaryUnitId)?.name || 'Base',
+            conversionFactor: 1,
+            isBaseUOM: true,
+            purchaseAllowed: true,
+            salesAllowed: true,
+            isActive: true,
+          },
+          ...req.allowedUoms.map((u: any, i: number) => ({
+            id: 'puom-' + i + '-' + Date.now(),
+            productId: id,
+            uomId: u.uomId,
+            uomCode: mockStorage.units.find(item=>item.id===u.uomId)?.shortName || 'Alt',
+            uomName: mockStorage.units.find(item=>item.id===u.uomId)?.name || 'Alt',
+            conversionFactor: u.conversionFactor,
+            isBaseUOM: false,
+            purchaseAllowed: u.purchaseAllowed,
+            salesAllowed: u.salesAllowed,
+            isActive: true,
+          }))
+        ];
+      }
+      if (req.product.defaultSalesUomId !== undefined) p.defaultSalesUomId = req.product.defaultSalesUomId;
+      if (req.product.defaultPurchaseUomId !== undefined) p.defaultPurchaseUomId = req.product.defaultPurchaseUomId;
       p.version++;
       p.updatedAt = new Date().toISOString();
       return { success: true, data: p };

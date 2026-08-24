@@ -6,6 +6,7 @@ export function mapRowToProductPrice(row: any): ProductPrice {
     id: row.id,
     productId: row.productId,
     priceBookId: row.priceBookId,
+    uomId: row.uomId || null,
     purchasePrice: row.purchasePrice ?? 0,
     sellingPrice: row.sellingPrice ?? 0,
     mrp: row.mrp ?? 0,

@@ -7,6 +7,10 @@ export class SalesLineRepository {
   public create(line: SalesInvoiceLine): void {
     try {
       const db = getDatabaseConnection();
+      const transactionQuantity = line.transactionQuantity ?? line.quantity;
+      const conversionFactor = line.conversionFactor ?? 1.0;
+      const baseQuantity = line.baseQuantity ?? line.quantity;
+
       db.prepare(`
         INSERT INTO SalesInvoiceLine (
           id, salesInvoiceId, productId, productCodeSnapshot, productNameSnapshot,
@@ -15,7 +19,7 @@ export class SalesLineRepository {
           minimumSellingPrice, discountType, discountValue, discountAmount,
           invoiceDiscountAllocation, taxableAmount, cgstRate, cgstAmount, sgstRate, sgstAmount,
           igstRate, igstAmount, cessRate, cessAmount, lineTotal, inventoryTransactionId,
-          createdAt, updatedAt
+          createdAt, updatedAt, transactionQuantity, conversionFactor, baseQuantity
         ) VALUES (
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
@@ -23,7 +27,7 @@ export class SalesLineRepository {
           ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?,
-          ?, ?
+          ?, ?, ?, ?, ?
         )
       `).run(
         line.id,
@@ -39,7 +43,7 @@ export class SalesLineRepository {
         line.taxRateId ?? null,
         line.taxCategorySnapshot,
         line.taxRateSnapshot,
-        line.quantity,
+        baseQuantity,
         line.unitPrice,
         line.mrp,
         line.minimumSellingPrice ?? null,
@@ -59,7 +63,10 @@ export class SalesLineRepository {
         line.lineTotal,
         line.inventoryTransactionId ?? null,
         line.createdAt,
-        line.updatedAt
+        line.updatedAt,
+        transactionQuantity,
+        conversionFactor,
+        baseQuantity
       );
     } catch (err: any) {
       throw new RepositoryError(`Failed to create sales invoice line: ${err.message}`);
@@ -89,6 +96,10 @@ export class SalesLineRepository {
   public update(line: SalesInvoiceLine): void {
     try {
       const db = getDatabaseConnection();
+      const transactionQuantity = line.transactionQuantity ?? line.quantity;
+      const conversionFactor = line.conversionFactor ?? 1.0;
+      const baseQuantity = line.baseQuantity ?? line.quantity;
+
       db.prepare(`
         UPDATE SalesInvoiceLine
         SET 
@@ -110,10 +121,13 @@ export class SalesLineRepository {
           cessAmount = ?,
           lineTotal = ?,
           inventoryTransactionId = ?,
-          updatedAt = ?
+          updatedAt = ?,
+          transactionQuantity = ?,
+          conversionFactor = ?,
+          baseQuantity = ?
         WHERE id = ?
       `).run(
-        line.quantity,
+        baseQuantity,
         line.unitPrice,
         line.mrp,
         line.discountType,
@@ -132,6 +146,9 @@ export class SalesLineRepository {
         line.lineTotal,
         line.inventoryTransactionId ?? null,
         line.updatedAt,
+        transactionQuantity,
+        conversionFactor,
+        baseQuantity,
         line.id
       );
     } catch (err: any) {

@@ -2,6 +2,7 @@ export interface ProductPrice {
   id: string;
   productId: string;
   priceBookId: string;
+  uomId: string | null;
   purchasePrice: number;
   sellingPrice: number;
   mrp: number;
@@ -16,6 +17,7 @@ export interface ProductPrice {
 export interface CreateProductPriceInput {
   productId: string;
   priceBookId: string;
+  uomId?: string | null;
   purchasePrice: number;
   sellingPrice: number;
   mrp: number;
@@ -31,4 +33,5 @@ export interface UpdateProductPriceInput {
   wholesalePrice?: number | null;
   effectiveTo?: string;
   isActive?: boolean;
+  uomId?: string | null;
 }

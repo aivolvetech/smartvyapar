@@ -50,21 +50,22 @@ export class SalesBarcodeResolutionService {
       throw new Error(`Product "${product.name}" is inactive.`);
     }
 
-    // 6. Load primary/default Unit
-    let unitName: string | null = null;
-    let allowsDecimalQuantity = false;
-    let decimalPlaces = 0;
-    if (product.primaryUnitId) {
-      const unit = db.prepare('SELECT * FROM UnitOfMeasure WHERE id = ?').get(product.primaryUnitId) as any;
-      if (unit) {
-        if (!unit.isActive) {
-          throw new Error(`Unit of measure "${unit.name}" is inactive.`);
-        }
-        unitName = unit.shortName;
-        allowsDecimalQuantity = Boolean(unit.decimalAllowed);
-        decimalPlaces = unit.decimalPlaces ?? 0;
-      }
+    // 6. Resolve UOM from barcode
+    let puom = null;
+    if (barcodeRow.productUomId) {
+      puom = db.prepare('SELECT * FROM ProductUOM WHERE id = ? AND isActive = 1').get(barcodeRow.productUomId) as any;
     }
+    if (!puom && product.defaultSalesUomId) {
+      puom = db.prepare('SELECT * FROM ProductUOM WHERE id = ? AND isActive = 1').get(product.defaultSalesUomId) as any;
+    }
+    if (!puom) {
+      puom = db.prepare('SELECT * FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(productId, product.primaryUnitId) as any;
+    }
+
+    const puomUnit = puom ? db.prepare('SELECT * FROM UnitOfMeasure WHERE id = ?').get(puom.uomId) as any : null;
+    const unitName = puomUnit ? puomUnit.shortName : null;
+    const allowsDecimalQuantity = puomUnit ? Boolean(puomUnit.decimalAllowed) : false;
+    const decimalPlaces = puomUnit ? (puomUnit.decimalPlaces ?? 0) : 0;
 
     // 7. Load TaxRate
     let taxCategory: 'EXEMPT' | 'GST' | 'ZERO_RATED' | 'NON_GST' = 'EXEMPT';
@@ -80,21 +81,55 @@ export class SalesBarcodeResolutionService {
       }
     }
 
-    // 8. Resolve Product Price
+    // 8. Resolve Product Price for the scanned/resolved UOM
     const priceResolution = this.priceResolutionService.resolvePrice({
       shopId: input.shopId,
       productId: product.id,
       customerId: input.customerId,
       draftDate: input.draftDate,
+      uomId: puom ? puom.uomId : product.primaryUnitId,
     });
 
-    // 9. Load current stock summary (advisory only)
-    const stockRow = db.prepare(`
-      SELECT COALESCE(SUM(quantity), 0) AS quantityOnHand
-      FROM InventoryTransaction
-      WHERE shopId = ? AND productId = ?
-    `).get(input.shopId, product.id) as { quantityOnHand: number } | undefined;
+    // 9. Load current stock summary (in base UOM)
+    const stockRow = db.prepare('SELECT COALESCE(SUM(quantity), 0) AS quantityOnHand FROM InventoryTransaction WHERE shopId = ? AND productId = ?').get(input.shopId, product.id) as { quantityOnHand: number } | undefined;
     const currentStock = stockRow ? stockRow.quantityOnHand : 0;
+
+    // Build allowedUoms DTO list
+    const puoms = db.prepare(`
+      SELECT pu.*, u.shortName, u.name as uomName, u.decimalAllowed, u.decimalPlaces
+      FROM ProductUOM pu
+      JOIN UnitOfMeasure u ON u.id = pu.uomId
+      WHERE pu.productId = ? AND pu.isActive = 1
+    `).all(product.id) as any[];
+
+    const allowedUoms: any[] = [];
+    for (const item of puoms) {
+      if (!item.salesAllowed) continue;
+      try {
+        const uomPrice = this.priceResolutionService.resolvePrice({
+          shopId: input.shopId,
+          productId: product.id,
+          customerId: input.customerId,
+          draftDate: input.draftDate,
+          uomId: item.uomId
+        });
+        allowedUoms.push({
+          productUomId: item.id,
+          uomId: item.uomId,
+          code: item.shortName,
+          name: item.uomName,
+          conversionFactor: Number(item.conversionFactor),
+          decimalAllowed: Boolean(item.decimalAllowed),
+          decimalPlaces: item.decimalPlaces ?? 0,
+          resolvedSellingPrice: uomPrice.sellingPrice,
+          mrp: uomPrice.mrp,
+          priceSource: uomPrice.priceSource,
+          isDefault: puom ? item.id === puom.id : item.id === product.defaultSalesUomId
+        });
+      } catch (e) {
+        // Skip UOM if pricing fails
+      }
+    }
 
     return {
       productId: product.id,
@@ -102,7 +137,7 @@ export class SalesBarcodeResolutionService {
       productName: product.name,
       productType: product.productType,
       barcode: barcodeRow.barcode,
-      unitId: product.primaryUnitId,
+      unitId: puom ? puom.uomId : product.primaryUnitId,
       unitName,
       allowsDecimalQuantity,
       decimalPlaces,
@@ -120,6 +155,9 @@ export class SalesBarcodeResolutionService {
       trackInventory: Boolean(product.trackInventory),
       allowNegativeStock: resolveEffectiveNegativeStock(product, shop || { allowNegativeStockGlobally: 0 }),
       warnings: priceResolution.warnings,
+      allowedUoms,
+      defaultSalesUomId: puom ? puom.id : product.defaultSalesUomId,
+      defaultPurchaseUomId: product.defaultPurchaseUomId
     };
   }
 }

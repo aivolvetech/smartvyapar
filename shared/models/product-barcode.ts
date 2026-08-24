@@ -1,6 +1,7 @@
 export interface ProductBarcode {
   id: string;
   productId: string;
+  productUomId: string | null;
   barcode: string;
   barcodeType: string;
   isPrimary: boolean;
@@ -13,4 +14,5 @@ export interface CreateProductBarcodeInput {
   barcode: string;
   barcodeType?: string;
   isPrimary?: boolean;
+  productUomId?: string | null;
 }

@@ -165,6 +165,7 @@ export interface CreateBarcodeInput {
   barcode: string;
   barcodeType?: string;
   isPrimary?: boolean;
+  productUomId?: string | null;
 }
 
 // --------------------------------------------------------------------------
@@ -175,6 +176,7 @@ export interface CreateProductPriceInput {
   sellingPrice: number;
   mrp: number;
   wholesalePrice?: number;
+  uomId?: string;
 }
 
 // --------------------------------------------------------------------------
@@ -189,6 +191,19 @@ export interface CreateOpeningBalanceInput {
 // Product
 // --------------------------------------------------------------------------
 export type ProductTypeValue = 'GOODS' | 'SERVICE';
+
+export interface ProductUOMData {
+  id: string;
+  productId: string;
+  uomId: string;
+  uomCode: string; // unit shortName
+  uomName: string;
+  conversionFactor: number;
+  isBaseUOM: boolean;
+  purchaseAllowed: boolean;
+  salesAllowed: boolean;
+  isActive: boolean;
+}
 
 export interface ProductData {
   id: string;
@@ -225,6 +240,9 @@ export interface ProductData {
   version: number;
   createdAt: string;
   updatedAt: string;
+  allowedUoms: ProductUOMData[];
+  defaultSalesUomId: string | null;
+  defaultPurchaseUomId: string | null;
 }
 
 // Lightweight list item — for table display
@@ -269,10 +287,19 @@ export interface CreateProductRequest {
     reorderLevel?: number;
     maximumStockLevel?: number;
     sku?: string;
+    defaultSalesUomId?: string;
+    defaultPurchaseUomId?: string;
   };
   barcodes: CreateBarcodeInput[];
   defaultPrice: CreateProductPriceInput;
   openingBalance?: CreateOpeningBalanceInput;
+  allowedUoms?: {
+    uomId: string;
+    conversionFactor: number;
+    purchaseAllowed: boolean;
+    salesAllowed: boolean;
+    isActive?: boolean;
+  }[];
 }
 
 export interface UpdateProductRequest {
@@ -295,9 +322,18 @@ export interface UpdateProductRequest {
     maximumStockLevel?: number | null;
     sku?: string | null;
     isActive?: boolean;
+    defaultSalesUomId?: string | null;
+    defaultPurchaseUomId?: string | null;
   };
   barcodes?: CreateBarcodeInput[];
   defaultPrice?: CreateProductPriceInput;
+  allowedUoms?: {
+    uomId: string;
+    conversionFactor: number;
+    purchaseAllowed: boolean;
+    salesAllowed: boolean;
+    isActive?: boolean;
+  }[];
 }
 
 // --------------------------------------------------------------------------
