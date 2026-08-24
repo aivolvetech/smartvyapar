@@ -110,6 +110,7 @@ export class ProductService {
       allowedUoms,
       defaultSalesUomId: product.defaultSalesUomId,
       defaultPurchaseUomId: product.defaultPurchaseUomId,
+      hasHistory: this._productRepo.hasHistory(product.id),
     };
   }
 

@@ -37,6 +37,24 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
   const [brandId, setBrandId]         = useState('');
   const [primaryUnitId, setUnitId]    = useState('');
 
+  // Multi-UOM state
+  const [hasHistory, setHasHistory] = useState(false);
+  const [allowedUoms, setAllowedUoms] = useState<{
+    uomId: string;
+    conversionFactor: number;
+    purchaseAllowed: boolean;
+    salesAllowed: boolean;
+    isActive: boolean;
+  }[]>([]);
+  const [defaultSalesUomId, setDefaultSalesUom] = useState('');
+  const [defaultPurchaseUomId, setDefaultPurchaseUom] = useState('');
+
+  // Temp state for adding alternate UOM mapping
+  const [tempAltUomId, setTempAltUomId] = useState('');
+  const [tempFactor, setTempFactor] = useState('');
+  const [tempSalesAllowed, setTempSalesAllowed] = useState(true);
+  const [tempPurchaseAllowed, setTempPurchaseAllowed] = useState(true);
+
   // Section 3: Tax
   const [hsnSacCode, setHsnSac]       = useState('');
   const [taxRateId, setTaxRateId]     = useState('');
@@ -113,6 +131,24 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
         setReorder(p.reorderLevel !== null ? String(p.reorderLevel) : '');
         setMaxStock(p.maximumStockLevel !== null ? String(p.maximumStockLevel) : '');
         setIsActive(p.isActive);
+        setHasHistory(Boolean(p.hasHistory));
+
+        const alternates = (p.allowedUoms || [])
+          .filter(u => !u.isBaseUOM && u.isActive)
+          .map(u => ({
+            uomId: u.uomId,
+            conversionFactor: u.conversionFactor,
+            purchaseAllowed: u.purchaseAllowed,
+            salesAllowed: u.salesAllowed,
+            isActive: u.isActive
+          }));
+        setAllowedUoms(alternates);
+
+        const salesMap = (p.allowedUoms || []).find(u => u.id === p.defaultSalesUomId);
+        setDefaultSalesUom(salesMap ? salesMap.uomId : p.primaryUnitId);
+
+        const purchaseMap = (p.allowedUoms || []).find(u => u.id === p.defaultPurchaseUomId);
+        setDefaultPurchaseUom(purchaseMap ? purchaseMap.uomId : p.primaryUnitId);
       }
       setLoadingData(false);
       setTimeout(() => firstInput.current?.focus(), 100);
@@ -121,6 +157,14 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
       setLoadingData(false);
     });
   }, [productId]);
+
+  // Handle default UOM fallbacks on create mode
+  useEffect(() => {
+    if (!isEdit) {
+      setDefaultSalesUom(primaryUnitId);
+      setDefaultPurchaseUom(primaryUnitId);
+    }
+  }, [primaryUnitId, isEdit]);
 
   const validate = (): boolean => {
     const errs: FormErrors = {};
@@ -203,6 +247,8 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
         reorderLevel: reorderLevel ? Number(reorderLevel) : undefined,
         maximumStockLevel: maxStock ? Number(maxStock) : undefined,
         sku: sku.trim() || undefined,
+        defaultSalesUomId: defaultSalesUomId || primaryUnitId,
+        defaultPurchaseUomId: defaultPurchaseUomId || primaryUnitId,
       };
 
       const barcodesInput: CreateBarcodeInput[] = barcodes.map(b => ({
@@ -215,6 +261,13 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
           product: productInput,
           barcodes: barcodesInput,
           defaultPrice: priceInput,
+          allowedUoms: allowedUoms.map(u => ({
+            uomId: u.uomId,
+            conversionFactor: u.conversionFactor,
+            purchaseAllowed: u.purchaseAllowed,
+            salesAllowed: u.salesAllowed,
+            isActive: u.isActive
+          })),
           openingBalance: (productType === 'GOODS' && trackInventory && openingQty && Number(openingQty) > 0)
             ? { quantity: Number(openingQty), unitCost: openingCost ? Number(openingCost) : undefined }
             : undefined,
@@ -225,6 +278,13 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
           product: { ...productInput, isActive },
           barcodes: barcodesInput,
           defaultPrice: priceInput,
+          allowedUoms: allowedUoms.map(u => ({
+            uomId: u.uomId,
+            conversionFactor: u.conversionFactor,
+            purchaseAllowed: u.purchaseAllowed,
+            salesAllowed: u.salesAllowed,
+            isActive: u.isActive
+          }))
         };
         res = await sv.updateProduct(productId, request);
       }
@@ -299,18 +359,23 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
         </div>
       </div>
 
-      {/* 2. Classification */}
+      {/* 2. Classification & Base UOM */}
       <div className="form-section">
-        <p className="form-section-title">2. Classification</p>
+        <p className="form-section-title">2. Classification & Base UOM</p>
         <div className="form-row-3">
           <div className="form-group">
-            <label htmlFor="pf-unit">Unit of Measure *</label>
+            <label htmlFor="pf-unit">Base UOM *</label>
             <select id="pf-unit" className={`form-select ${errors.primaryUnitId ? 'form-input-error' : ''}`}
-              value={primaryUnitId} onChange={e => setUnitId(e.target.value)} disabled={submitting}>
+              value={primaryUnitId} onChange={e => setUnitId(e.target.value)} disabled={submitting || (isEdit && hasHistory)}>
               <option value="">— Select Unit —</option>
               {units.map(u => <option key={u.id} value={u.id}>{u.name} ({u.shortName})</option>)}
             </select>
             {errors.primaryUnitId && <span className="form-error-msg" role="alert">{errors.primaryUnitId}</span>}
+            {isEdit && hasHistory && (
+              <span className="form-helper-msg" style={{ display: 'block', marginTop: '4px', fontSize: '0.8rem', color: '#ffb300' }}>
+                Base UOM cannot be changed after inventory or transaction history exists.
+              </span>
+            )}
           </div>
           <div className="form-group">
             <label htmlFor="pf-cat">Category</label>
@@ -330,6 +395,182 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
               value={brandId} onChange={e => setBrandId(e.target.value)} disabled={submitting}>
               <option value="">— No Brand —</option>
               {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* 2.1 Multi-UOM Configuration */}
+      <div className="form-section">
+        <p className="form-section-title">2.1 Multi-UOM & Conversion Factors</p>
+        
+        {/* Alternate UOM Mappings Table */}
+        <div style={{ marginBottom: 'var(--space-md)' }}>
+          <label style={{ fontWeight: 'bold', display: 'block', marginBottom: 'var(--space-sm)' }}>
+            UOM Mappings (Conversion Factors)
+          </label>
+          <table className="app-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ textAlign: 'left', borderBottom: '2px solid var(--border-color)' }}>
+                <th style={{ padding: '8px' }}>UOM Code</th>
+                <th style={{ padding: '8px' }}>Conversion Factor</th>
+                <th style={{ padding: '8px' }}>Allowed For</th>
+                <th style={{ padding: '8px' }}>Type</th>
+                <th style={{ padding: '8px' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {/* Render Base UOM Row */}
+              {primaryUnitId && (
+                <tr style={{ borderBottom: '1px solid var(--border-color)', background: 'rgba(99,102,241,0.06)' }}>
+                  <td style={{ padding: '8px' }}>
+                    {units.find(u => u.id === primaryUnitId)?.shortName || 'Base'}
+                  </td>
+                  <td style={{ padding: '8px' }}>1.0</td>
+                  <td style={{ padding: '8px' }}>Sales & Purchase</td>
+                  <td style={{ padding: '8px' }}>
+                    <span className="badge" style={{ backgroundColor: 'var(--color-primary)', color: 'white', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>BASE</span>
+                  </td>
+                  <td style={{ padding: '8px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>System Protected</td>
+                </tr>
+              )}
+
+              {/* Render Alternate UOM Rows */}
+              {allowedUoms.map((alt, idx) => (
+                <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                  <td style={{ padding: '8px' }}>
+                    {units.find(u => u.id === alt.uomId)?.shortName || 'Alt'}
+                  </td>
+                  <td style={{ padding: '8px' }}>{alt.conversionFactor}</td>
+                  <td style={{ padding: '8px' }}>
+                    <div style={{ display: 'flex', gap: 'var(--space-md)' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.85rem' }}>
+                        <input type="checkbox" checked={alt.salesAllowed} 
+                          onChange={e => {
+                            const val = e.target.checked;
+                            setAllowedUoms(prev => prev.map((item, i) => i === idx ? { ...item, salesAllowed: val } : item));
+                          }} />
+                        Sales
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.85rem' }}>
+                        <input type="checkbox" checked={alt.purchaseAllowed} 
+                          onChange={e => {
+                            const val = e.target.checked;
+                            setAllowedUoms(prev => prev.map((item, i) => i === idx ? { ...item, purchaseAllowed: val } : item));
+                          }} />
+                        Purchase
+                      </label>
+                    </div>
+                  </td>
+                  <td style={{ padding: '8px' }}>
+                    <span className="badge" style={{ backgroundColor: 'gray', color: 'white', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>Alternate</span>
+                  </td>
+                  <td style={{ padding: '8px' }}>
+                    <button type="button" className="app-btn btn-secondary" style={{ padding: '2px 8px', fontSize: '0.8rem', color: 'var(--color-error)' }}
+                      onClick={() => setAllowedUoms(prev => prev.filter((_, i) => i !== idx))}>
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+
+              {/* Empty state for alternate mappings */}
+              {allowedUoms.length === 0 && (
+                <tr>
+                  <td colSpan={5} style={{ padding: '12px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                    No alternate UOM mappings configured yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Form to add alternate mapping */}
+        <div style={{ display: 'flex', gap: 'var(--space-md)', alignItems: 'flex-end', flexWrap: 'wrap', padding: 'var(--space-md)', border: '1px dashed var(--border-color)', borderRadius: 'var(--radius-sm)', marginBottom: 'var(--space-lg)' }}>
+          <div className="form-group" style={{ flex: 1, minWidth: '150px' }}>
+            <label htmlFor="pf-alt-uom">Select Alternate UOM</label>
+            <select id="pf-alt-uom" className="form-select" value={tempAltUomId} onChange={e => setTempAltUomId(e.target.value)}>
+              <option value="">— Select UOM —</option>
+              {units
+                .filter(u => u.id !== primaryUnitId && !allowedUoms.some(ex => ex.uomId === u.id))
+                .map(u => <option key={u.id} value={u.id}>{u.name} ({u.shortName})</option>)
+              }
+            </select>
+          </div>
+          <div className="form-group" style={{ width: '120px' }}>
+            <label htmlFor="pf-alt-factor">Conversion Factor</label>
+            <input id="pf-alt-factor" type="number" min="0.0001" step="any" className="form-input" value={tempFactor}
+              onChange={e => setTempFactor(e.target.value)} placeholder="e.g. 12" />
+          </div>
+          <div style={{ display: 'flex', gap: 'var(--space-md)', marginBottom: '8px' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.88rem' }}>
+              <input type="checkbox" checked={tempSalesAllowed} onChange={e => setTempSalesAllowed(e.target.checked)} />
+              Sales Allowed
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.88rem' }}>
+              <input type="checkbox" checked={tempPurchaseAllowed} onChange={e => setTempPurchaseAllowed(e.target.checked)} />
+              Purchase Allowed
+            </label>
+          </div>
+          <button type="button" className="app-btn btn-secondary" style={{ height: '36px', display: 'flex', alignItems: 'center' }}
+            onClick={() => {
+              if (!tempAltUomId || !tempFactor || isNaN(Number(tempFactor)) || Number(tempFactor) <= 0) {
+                alert('Please select a valid alternate UOM and enter a positive conversion factor.');
+                return;
+              }
+              setAllowedUoms(prev => [...prev, {
+                uomId: tempAltUomId,
+                conversionFactor: Number(tempFactor),
+                salesAllowed: tempSalesAllowed,
+                purchaseAllowed: tempPurchaseAllowed,
+                isActive: true
+              }]);
+              setTempAltUomId('');
+              setTempFactor('');
+              setTempSalesAllowed(true);
+              setTempPurchaseAllowed(true);
+            }}>
+            + Add Mapping
+          </button>
+        </div>
+
+        {/* Default Sales and Purchase UOM dropdowns */}
+        <div className="form-row-2">
+          <div className="form-group">
+            <label htmlFor="pf-def-sales">Default Sales UOM</label>
+            <select id="pf-def-sales" className="form-select" value={defaultSalesUomId} onChange={e => setDefaultSalesUom(e.target.value)}>
+              {primaryUnitId && (
+                <option value={primaryUnitId}>
+                  {units.find(u => u.id === primaryUnitId)?.shortName || 'Base'} (Base UOM)
+                </option>
+              )}
+              {allowedUoms
+                .filter(u => u.salesAllowed)
+                .map(u => (
+                  <option key={u.uomId} value={u.uomId}>
+                    {units.find(unit => unit.id === u.uomId)?.shortName || 'Alt'} (Factor {u.conversionFactor})
+                  </option>
+                ))
+              }
+            </select>
+          </div>
+          <div className="form-group">
+            <label htmlFor="pf-def-purchase">Default Purchase UOM</label>
+            <select id="pf-def-purchase" className="form-select" value={defaultPurchaseUomId} onChange={e => setDefaultPurchaseUom(e.target.value)}>
+              {primaryUnitId && (
+                <option value={primaryUnitId}>
+                  {units.find(u => u.id === primaryUnitId)?.shortName || 'Base'} (Base UOM)
+                </option>
+              )}
+              {allowedUoms
+                .filter(u => u.purchaseAllowed)
+                .map(u => (
+                  <option key={u.uomId} value={u.uomId}>
+                    {units.find(unit => unit.id === u.uomId)?.shortName || 'Alt'} (Factor {u.conversionFactor})
+                  </option>
+                ))
+              }
             </select>
           </div>
         </div>

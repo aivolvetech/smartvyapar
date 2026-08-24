@@ -243,6 +243,7 @@ export interface ProductData {
   allowedUoms: ProductUOMData[];
   defaultSalesUomId: string | null;
   defaultPurchaseUomId: string | null;
+  hasHistory?: boolean;
 }
 
 // Lightweight list item — for table display

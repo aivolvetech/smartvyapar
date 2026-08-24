@@ -105,8 +105,45 @@ export default function ProductView({ productId, onEdit, onBack }: Props) {
               <span className="info-val">{product.brandName || '—'}</span>
             </div>
             <div className="info-row">
-              <span className="info-key">Unit of Measure</span>
+              <span className="info-key">Base UOM</span>
               <span className="info-val">{product.unitName ? `${product.unitName} (${product.unitShortName})` : '—'}</span>
+            </div>
+            <div className="info-row">
+              <span className="info-key">Default Sales UOM</span>
+              <span className="info-val">
+                {(() => {
+                  const m = (product.allowedUoms || []).find(u => u.id === product.defaultSalesUomId);
+                  return m ? `${m.uomName} (${m.uomCode})` : (product.unitName ? `${product.unitName} (${product.unitShortName})` : '—');
+                })()}
+              </span>
+            </div>
+            <div className="info-row">
+              <span className="info-key">Default Purchase UOM</span>
+              <span className="info-val">
+                {(() => {
+                  const m = (product.allowedUoms || []).find(u => u.id === product.defaultPurchaseUomId);
+                  return m ? `${m.uomName} (${m.uomCode})` : (product.unitName ? `${product.unitName} (${product.unitShortName})` : '—');
+                })()}
+              </span>
+            </div>
+            <div className="info-row" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', marginTop: 'var(--space-xs)', borderTop: '1px dashed var(--border-color)', paddingTop: 'var(--space-xs)' }}>
+              <span className="info-key" style={{ marginBottom: 'var(--space-xs)' }}>Alternate UOMs</span>
+              {(() => {
+                const alts = (product.allowedUoms || []).filter(u => !u.isBaseUOM && u.isActive);
+                if (alts.length === 0) {
+                  return <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>None configured</span>;
+                }
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '100%' }}>
+                    {alts.map(u => (
+                      <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', width: '100%', fontSize: '0.85rem' }}>
+                        <span style={{ color: 'white' }}>{u.uomName} ({u.uomCode})</span>
+                        <span style={{ color: 'var(--color-primary)' }}>1 {u.uomCode} = {u.conversionFactor} {product.unitShortName}</span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
