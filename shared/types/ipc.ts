@@ -538,6 +538,12 @@ export const IPC_CHANNELS = {
   POS_RECEIVE_PAYMENT: 'pos:receivePayment',
   POS_CANCEL_SALE: 'pos:cancelSale',
   SALES_DASHBOARD: 'sales:dashboard',
+
+  // Data Management (Phase 6.6.2)
+  DATA_EXPORT: 'data:export',
+  DATA_IMPORT_PREVIEW: 'data:importPreview',
+  DATA_IMPORT_EXECUTE: 'data:importExecute',
+  DATA_IMPORT_DOWNLOAD_ERRORS: 'data:importDownloadErrors',
 } as const;
 
 export type IpcChannel = typeof IPC_CHANNELS[keyof typeof IPC_CHANNELS];
@@ -571,4 +577,29 @@ export interface SalesDashboardSummary {
   operationalNetSales: number;
   collections: number;
   currentReceivables: number;
+}
+
+export interface ImportPreviewRow {
+  sheet: string;
+  rowNumber: number;
+  businessKey: string;
+  action: 'CREATE' | 'UPDATE' | 'UNCHANGED' | 'SKIP' | 'READ_ONLY' | 'REJECT';
+  status: 'VALID' | 'INVALID' | 'SKIPPED' | 'READ_ONLY';
+  message: string | null;
+  errorCode?: string | null;
+}
+
+export interface ImportJobSummary {
+  jobId: string;
+  fileName: string;
+  timestamp: string;
+  mode: 'CREATE_AND_UPDATE' | 'CREATE_ONLY' | 'UPDATE_ONLY';
+  totalRows: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  skipped: number;
+  readOnly: number;
+  failed: number;
+  rows: ImportPreviewRow[];
 }

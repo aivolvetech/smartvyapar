@@ -11,7 +11,8 @@ export type ImportType =
   | 'PRODUCT_PRICE'
   | 'OPENING_STOCK'
   | 'SUPPLIER'
-  | 'SUPPLIER_OPENING_BALANCE';
+  | 'SUPPLIER_OPENING_BALANCE'
+  | 'DATA_MANAGEMENT';
 
 export type ImportJobStatus =
   | 'CREATED'

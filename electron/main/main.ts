@@ -11,6 +11,7 @@ import { registerSupplierPurchaseIpc } from '../ipc/supplier-purchase.ipc';
 import { registerImportIpc } from '../ipc/import.ipc';
 import { registerCustomerIpc } from '../ipc/customer.ipc';
 import { registerSalesIpc } from '../ipc/sales.ipc';
+import { registerDataManagementIpc } from '../ipc/data-management.ipc';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -121,6 +122,7 @@ if (!gotSingleInstanceLock) {
       registerImportIpc();
       registerCustomerIpc();
       registerSalesIpc();
+      registerDataManagementIpc();
       logInfo('IPC Handlers registered successfully.');
 
       // 8. Create BrowserWindow & Load Renderer

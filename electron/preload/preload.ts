@@ -153,4 +153,10 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   cancelSale: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.POS_CANCEL_SALE, input),
   getSalesDashboardSummary: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.SALES_DASHBOARD, input),
   printWindow: (payload: { html: string }) => ipcRenderer.invoke(IPC_CHANNELS.PRINT_WINDOW, payload),
+
+  // Data Management (Phase 6.6.2)
+  exportBusinessData: (scope: string) => ipcRenderer.invoke(IPC_CHANNELS.DATA_EXPORT, { scope }),
+  validateImportFile: (mode: string, skipUnchanged: boolean) => ipcRenderer.invoke(IPC_CHANNELS.DATA_IMPORT_PREVIEW, { mode, skipUnchanged }),
+  executeImportPlan: (jobId: string) => ipcRenderer.invoke(IPC_CHANNELS.DATA_IMPORT_EXECUTE, { jobId }),
+  downloadImportErrors: (jobId: string) => ipcRenderer.invoke(IPC_CHANNELS.DATA_IMPORT_DOWNLOAD_ERRORS, { jobId }),
 });

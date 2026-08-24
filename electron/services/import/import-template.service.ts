@@ -103,7 +103,8 @@ export class ImportTemplateService {
       { field: 'openingBalance', label: 'Opening Balance*', required: true, dataType: 'number', description: 'Amount (e.g. 5000)' },
       { field: 'openingBalanceType', label: 'Opening Balance Type*', required: true, dataType: 'string', allowedValues: ['PAYABLE', 'RECEIVABLE', 'NONE'], description: 'Type (PAYABLE, RECEIVABLE, NONE)' },
       { field: 'notes', label: 'Notes', required: false, dataType: 'string', maxLength: 250, description: 'Remarks' }
-    ]
+    ],
+    DATA_MANAGEMENT: []
   };
 
   public static getColumnDefinitions(importType: ImportType): ImportColumnDefinition[] {

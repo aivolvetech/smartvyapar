@@ -78,6 +78,12 @@ declare global {
       cancelSale(input: any): Promise<IPCResponse<any>>;
       getSalesDashboardSummary(input: any): Promise<IPCResponse<any>>;
       printWindow(payload: { html: string }): Promise<IPCResponse<any>>;
+
+      // Data Management (Phase 6.6.2)
+      exportBusinessData(scope: string): Promise<IPCResponse<any>>;
+      validateImportFile(mode: string, skipUnchanged: boolean): Promise<IPCResponse<any>>;
+      executeImportPlan(jobId: string): Promise<IPCResponse<any>>;
+      downloadImportErrors(jobId: string): Promise<IPCResponse<any>>;
     };
   }
 }
@@ -91,6 +97,7 @@ import CustomerModule from './components/customers/CustomerModule';
 import BillingModule from './components/pos/BillingModule';
 import SalesHistoryModule from './components/sales/SalesHistoryModule';
 import PrintableReceipt from './components/sales/PrintableReceipt';
+import DataManagementModule from './components/data-management/DataManagementModule';
 
 if (typeof window !== 'undefined' && !window.smartVyapar) {
   // Setup simple in-memory storage for the web-mode/browser mocks
@@ -871,6 +878,12 @@ if (typeof window !== 'undefined' && !window.smartVyapar) {
       });
       return { success: true, data: { items: mapped, totalItems: mapped.length, page: 1, pageSize: 25, totalPages: mapped.length ? 1 : 0 } };
     },
+
+    // Data Management mocks (browser mode)
+    exportBusinessData: async (_scope: string) => ({ success: false, error: 'Export cancelled' }),
+    validateImportFile: async (_mode: string, _skipUnchanged: boolean) => ({ success: false, error: 'Import cancelled' }),
+    executeImportPlan: async (_jobId: string) => ({ success: false, error: 'No job active' }),
+    downloadImportErrors: async (_jobId: string) => ({ success: false, error: 'Download cancelled' }),
   } as any;
 }
 type StartupState =
@@ -895,6 +908,7 @@ type Tab =
   | 'expenses'
   | 'reports'
   | 'import'
+  | 'data-management'
   | 'settings';
 
 export default function App() {
@@ -1387,6 +1401,14 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={`menu-item ${activeTab === 'data-management' ? 'active' : ''}`}
+            onClick={() => setActiveTab('data-management')}
+            id="nav-data-management"
+          >
+            🔄 Data Management
+          </button>
+          <button
+            type="button"
             className={`menu-item coming-soon ${activeTab === 'payments' ? 'active' : ''}`}
             onClick={() => setActiveTab('payments')}
           >
@@ -1431,7 +1453,8 @@ export default function App() {
               {activeTab === 'customers' && 'Customer Master'}
               {activeTab === 'settings' && 'Shop Profile Settings'}
               {activeTab === 'import' && 'Bulk Data Import'}
-              {activeTab !== 'dashboard' && activeTab !== 'billing' && activeTab !== 'sales' && activeTab !== 'products' && activeTab !== 'inventory' && activeTab !== 'purchases' && activeTab !== 'suppliers' && activeTab !== 'customers' && activeTab !== 'settings' && activeTab !== 'import' && 'Coming Soon'}
+              {activeTab === 'data-management' && 'Data Management — Export & Import'}
+              {activeTab !== 'dashboard' && activeTab !== 'billing' && activeTab !== 'sales' && activeTab !== 'products' && activeTab !== 'inventory' && activeTab !== 'purchases' && activeTab !== 'suppliers' && activeTab !== 'customers' && activeTab !== 'settings' && activeTab !== 'import' && activeTab !== 'data-management' && 'Coming Soon'}
             </h2>
             <span className="header-subtitle">{shop?.name}</span>
           </div>
@@ -1746,7 +1769,11 @@ export default function App() {
             <BulkImportModule preselectedType={preselectedImportType} onClearPreselect={() => setPreselectedImportType(null)} />
           )}
 
-          {activeTab !== 'dashboard' && activeTab !== 'products' && activeTab !== 'inventory' && activeTab !== 'purchases' && activeTab !== 'suppliers' && activeTab !== 'customers' && activeTab !== 'import' && activeTab !== 'settings' && activeTab !== 'billing' && activeTab !== 'sales' && (
+          {activeTab === 'data-management' && (
+            <DataManagementModule />
+          )}
+
+          {activeTab !== 'dashboard' && activeTab !== 'products' && activeTab !== 'inventory' && activeTab !== 'purchases' && activeTab !== 'suppliers' && activeTab !== 'customers' && activeTab !== 'import' && activeTab !== 'data-management' && activeTab !== 'settings' && activeTab !== 'billing' && activeTab !== 'sales' && (
             <div className="coming-soon-container">
               <div className="coming-soon-logo">📦</div>
               <h3 style={{ fontSize: '1.4rem', color: 'white', margin: 0 }}>
