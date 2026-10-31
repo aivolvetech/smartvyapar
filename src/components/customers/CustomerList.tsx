@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { CustomerListItem, CustomerFilter, CustomerType } from '../../../shared/models/customer';
 import CustomerStatusBadge from './CustomerStatusBadge';
+import CustomerPaymentModal, { PaymentTabMode } from './CustomerPaymentModal';
 
 interface ListProps {
   onView: (id: string) => void;
@@ -27,6 +28,15 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
   const [totalItems, setTotalItems] = useState(0);
   const [sortBy, setSortBy] = useState<'customerCode' | 'name' | 'customerType' | 'outstanding' | 'updatedAt'>('name');
   const [sortDirection, setSortDirection] = useState<'ASC' | 'DESC'>('ASC');
+
+  // Payment Modal state
+  const [paymentCustomer, setPaymentCustomer] = useState<CustomerListItem | null>(null);
+  const [paymentMode, setPaymentMode] = useState<PaymentTabMode>('DUE');
+
+  const handleOpenPayment = (item: CustomerListItem, mode: PaymentTabMode) => {
+    setPaymentCustomer(item);
+    setPaymentMode(mode);
+  };
 
   const loadCustomers = async () => {
     setLoading(true);
@@ -193,6 +203,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
                 <th onClick={() => handleSort('outstanding')} style={{ cursor: 'pointer', textAlign: 'right' }}>
                   Outstanding (Rs) {sortBy === 'outstanding' && (sortDirection === 'ASC' ? '▲' : '▼')}
                 </th>
+                <th style={{ textAlign: 'center' }}>Payment</th>
                 <th>Status</th>
                 <th style={{ textAlign: 'right', paddingRight: '1rem' }}>Actions</th>
               </tr>
@@ -243,6 +254,56 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
                     }}>
                       {formattedOut}
                     </td>
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      {item.isWalkIn ? (
+                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>-</span>
+                      ) : (
+                        <div style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center', justifyContent: 'center' }}>
+                          {isDue && (
+                            <button
+                              type="button"
+                              className="app-btn btn-sm"
+                              style={{
+                                background: '#10b981',
+                                color: '#ffffff',
+                                border: 'none',
+                                fontWeight: 600,
+                                padding: '0.25rem 0.55rem',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px'
+                              }}
+                              title="Receive Due Payment"
+                              onClick={() => handleOpenPayment(item, 'DUE')}
+                            >
+                              <span>💰</span> Pay Due
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="app-btn btn-sm"
+                            style={{
+                              background: '#3b82f6',
+                              color: '#ffffff',
+                              border: 'none',
+                              fontWeight: 500,
+                              padding: '0.25rem 0.55rem',
+                              borderRadius: '4px',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px'
+                            }}
+                            title="Receive Advance Payment"
+                            onClick={() => handleOpenPayment(item, 'ADVANCE')}
+                          >
+                            <span>+</span> Advance
+                          </button>
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <CustomerStatusBadge active={item.isActive} />
                     </td>
@@ -274,7 +335,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
               })}
               {items.length === 0 && !loading && (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: '3rem var(--space-md)', color: 'var(--text-muted)' }}>
+                  <td colSpan={10} style={{ textAlign: 'center', padding: '3rem var(--space-md)', color: 'var(--text-muted)' }}>
                     No customer accounts found matching current query parameters.
                   </td>
                 </tr>
@@ -313,6 +374,18 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
           </div>
         )}
       </div>
+
+      {paymentCustomer && (
+        <CustomerPaymentModal
+          customer={paymentCustomer}
+          initialMode={paymentMode}
+          onClose={() => setPaymentCustomer(null)}
+          onSuccess={() => {
+            setPaymentCustomer(null);
+            loadCustomers();
+          }}
+        />
+      )}
     </div>
   );
 }

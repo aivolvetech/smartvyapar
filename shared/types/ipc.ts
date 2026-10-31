@@ -513,6 +513,7 @@ export const IPC_CHANNELS = {
   CUSTOMER_OUTSTANDING: 'customer:outstanding',
   CUSTOMER_LEDGER: 'customer:ledger',
   CUSTOMER_POST_OPENING: 'customer:postOpening',
+  CUSTOMER_RECORD_PAYMENT: 'customer:recordPayment',
 
   // Sales Draft (Phase 6.3)
   SALES_CREATE_DRAFT: 'sales:createDraft',
@@ -607,4 +608,17 @@ export interface ImportJobSummary {
   readOnly: number;
   failed: number;
   rows: ImportPreviewRow[];
+}
+
+export interface RecordCustomerPaymentInput {
+  customerId: string;
+  amount: number;
+  paymentMode: 'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER';
+  referenceNumber?: string | null;
+  notes?: string | null;
+  isAdvance?: boolean;
+  paymentContext?: {
+    upiConfirmed?: boolean;
+    confirmedUpiAmount?: number;
+  };
 }

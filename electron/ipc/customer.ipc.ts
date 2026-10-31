@@ -119,4 +119,19 @@ export function registerCustomerIpc() {
       return { success: false, error: err.message || 'Failed to post opening balance.' };
     }
   });
+
+  ipcMain.handle(IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT, async (event, payload: any): Promise<IPCResponse<any>> => {
+    if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
+    try {
+      if (!payload || typeof payload !== 'object' || !payload.customerId) {
+        return { success: false, error: 'Invalid payment payload.' };
+      }
+      logInfo(`IPC Invoked: customer:recordPayment for customer ${payload.customerId}`);
+      const entry = ledgerService.recordCustomerDirectPayment(payload);
+      return { success: true, data: entry };
+    } catch (err: any) {
+      logError('IPC customer:recordPayment failed', err);
+      return { success: false, error: err.message || 'Failed to record customer payment.' };
+    }
+  });
 }

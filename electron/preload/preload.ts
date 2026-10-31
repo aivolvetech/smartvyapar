@@ -125,6 +125,7 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   getCustomerOutstanding: (customerId: string) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_OUTSTANDING, customerId),
   getCustomerLedger: (customerId: string, filter: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_LEDGER, { customerId, ...filter }),
   postCustomerOpeningBalance: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_POST_OPENING, input),
+  recordCustomerPayment: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT, input),
 
   // Sales Draft (Phase 6.3)
   createDraftSalesInvoice: (shopId: string, customerId: string) => ipcRenderer.invoke(IPC_CHANNELS.SALES_CREATE_DRAFT, { shopId, customerId }),

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { CustomerRepository } from '../database/repositories/customer.repository';
@@ -233,6 +234,64 @@ export class CustomerLedgerService {
       occurredAt: input.occurredAt,
       idempotencyKey,
       notes: `Receipt reversed: ${input.reason}`,
+    });
+  }
+
+  public recordCustomerDirectPayment(input: {
+    customerId: string;
+    amount: number;
+    paymentMode: 'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER';
+    referenceNumber?: string | null;
+    notes?: string | null;
+    isAdvance?: boolean;
+    paymentContext?: { upiConfirmed?: boolean; confirmedUpiAmount?: number };
+  }): CustomerLedgerEntry {
+    const customer = this.customerRepo.findById(input.customerId);
+    if (!customer) throw new Error('Customer not found.');
+    if (!customer.isActive) throw new Error('Customer is inactive.');
+    if (customer.isWalkIn) throw new Error('Walk-In Customer cannot receive ledger entries.');
+
+    const shop = this.shopRepo.getShop();
+    if (!shop) throw new Error('Shop not configured.');
+
+    const amount = money(input.amount);
+    if (amount <= 0) throw new Error('Payment amount must be greater than zero.');
+
+    if (input.paymentMode === 'UPI') {
+      if (!shop.merchantUpiId || !shop.merchantUpiId.trim()) {
+        throw new Error('UPI is not configured in shop settings.');
+      }
+      if (!input.paymentContext?.upiConfirmed) {
+        throw new Error('Please confirm that UPI payment has been received.');
+      }
+    }
+
+    const now = new Date().toISOString();
+    const today = now.substring(0, 10);
+    const paymentId = crypto.randomUUID();
+    const prefix = input.isAdvance ? 'ADV' : 'REC';
+    const autoRef = `${prefix}-${Date.now().toString().slice(-6)}`;
+    const refNum = input.referenceNumber?.trim() || autoRef;
+    const noteText = input.notes?.trim()
+      ? input.notes.trim()
+      : input.isAdvance
+      ? `Advance payment received via ${input.paymentMode}`
+      : `Account due payment received via ${input.paymentMode}`;
+
+    const idempotencyKey = `${prefix}:${shop.id}:${paymentId}`;
+
+    return this.repo.create({
+      customerId: customer.id,
+      shopId: shop.id,
+      entryType: 'RECEIPT',
+      referenceType: input.isAdvance ? 'CUSTOMER_ADVANCE' : 'ACCOUNT_PAYMENT',
+      referenceId: paymentId,
+      referenceNumber: refNum,
+      debitAmount: 0,
+      creditAmount: amount,
+      occurredAt: today,
+      idempotencyKey,
+      notes: noteText,
     });
   }
 }
