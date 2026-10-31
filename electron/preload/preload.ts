@@ -77,6 +77,9 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   postLostStock: (input: PostLossInput) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_POST_LOSS, input),
   reverseInventoryTransaction: (input: ReverseInventoryTransactionInput) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_REVERSE, input),
   getInventoryDashboardSummary: () => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_DASHBOARD),
+  getSuggestiveStockReport: (settings: any) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_SUGGESTIVE_STOCK, settings),
+  applySuggestedReorder: (productId: string, reorderLevel: number) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_APPLY_SUGGESTED_REORDER, { productId, reorderLevel }),
+  applyAllSuggestedReorder: (items: any[]) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_APPLY_ALL_SUGGESTED_REORDER, items),
 
   // Supplier
   getSuppliers: (filter: SupplierFilter) => ipcRenderer.invoke(IPC_CHANNELS.SUPPLIER_LIST, filter),

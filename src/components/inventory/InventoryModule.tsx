@@ -7,9 +7,11 @@ import InventoryOverview from './InventoryOverview';
 import InventoryStockList from './InventoryStockList';
 import LostStockForm from './LostStockForm';
 import ProductStockView from './ProductStockView';
+import SmartReorderSection from './SmartReorderSection';
 
 type InventoryRoute =
   | { page: 'OVERVIEW' }
+  | { page: 'SMART_REORDER' }
   | { page: 'STOCK_LIST' }
   | { page: 'MOVEMENTS' }
   | { page: 'ADJUSTMENT' }
@@ -24,8 +26,9 @@ export default function InventoryModule({ onNavigateToImport }: { onNavigateToIm
 
   return (
     <div className="product-module">
-      <div className="sub-nav" style={{ padding: '0 var(--space-lg)', borderBottom: '1px solid var(--border-color)' }}>
+      <div className="sub-nav" style={{ padding: '0 var(--space-lg)', borderBottom: '1px solid var(--border-color)', display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
         <button className={`sub-nav-btn ${route.page === 'OVERVIEW' ? 'active' : ''}`} onClick={() => setRoute({ page: 'OVERVIEW' })}>Overview</button>
+        <button className={`sub-nav-btn ${route.page === 'SMART_REORDER' ? 'active' : ''}`} onClick={() => setRoute({ page: 'SMART_REORDER' })}>⚡ Smart Reorder</button>
         <button className={`sub-nav-btn ${route.page === 'STOCK_LIST' || route.page === 'PRODUCT_STOCK' ? 'active' : ''}`} onClick={() => setRoute({ page: 'STOCK_LIST' })}>Stock List</button>
         <button className={`sub-nav-btn ${route.page === 'MOVEMENTS' ? 'active' : ''}`} onClick={() => setRoute({ page: 'MOVEMENTS' })}>Movements</button>
         <button className={`sub-nav-btn ${route.page === 'ADJUSTMENT' ? 'active' : ''}`} onClick={() => setRoute({ page: 'ADJUSTMENT' })}>Adjust In</button>
@@ -37,6 +40,7 @@ export default function InventoryModule({ onNavigateToImport }: { onNavigateToIm
 
       <div className="module-body">
         {route.page === 'OVERVIEW' && <InventoryOverview onAction={(page) => setRoute({ page })} />}
+        {route.page === 'SMART_REORDER' && <SmartReorderSection />}
         {route.page === 'STOCK_LIST' && <InventoryStockList onViewProduct={(productId) => setRoute({ page: 'PRODUCT_STOCK', productId })} onImportOpening={onNavigateToImport} />}
         {route.page === 'MOVEMENTS' && <InventoryMovementHistory />}
         {route.page === 'ADJUSTMENT' && <InventoryAdjustmentForm mode="ADJUSTMENT_IN" onPosted={() => setRoute({ page: 'STOCK_LIST' })} />}

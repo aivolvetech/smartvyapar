@@ -195,3 +195,28 @@ export interface ReverseInventoryTransactionInput {
   notes?: string;
 }
 
+export interface SmartReorderSettings {
+  lookbackDays: number;
+  targetCoverDays: number;
+  leadTimeDays: number;
+  includeZeroSales?: boolean;
+}
+
+export interface SuggestiveStockItem {
+  productId: string;
+  productCode: string;
+  productName: string;
+  primaryBarcode?: string | null;
+  categoryName?: string | null;
+  primaryUnit: string;
+  currentStock: number;
+  totalSoldInPeriod: number;
+  avgDailySales: number;
+  daysOfStockLeft: number | null;
+  minStockLevel?: number | null;
+  reorderLevel?: number | null;
+  suggestedReorderPoint: number;
+  suggestedOrderQuantity: number;
+  urgencyStatus: 'CRITICAL' | 'REORDER_NOW' | 'ORDER_SOON' | 'HEALTHY' | 'OVER_STOCK';
+}
+

@@ -11,6 +11,8 @@ import {
   InventorySummaryResult,
   InventoryTransaction,
   InventoryTransactionType,
+  SmartReorderSettings,
+  SuggestiveStockItem,
 } from '../../../shared/models/inventory';
 
 const SUMMARY_SORT: Record<InventorySummaryFilter['sortBy'], string> = {
@@ -495,5 +497,122 @@ export class InventoryTransactionRepository {
       allowNegativeStock: Boolean(row.allowNegativeStock),
       isActive: Boolean(row.isActive),
     };
+  }
+
+  public getSuggestiveStock(
+    shopId: string,
+    settings: SmartReorderSettings
+  ): SuggestiveStockItem[] {
+    try {
+      const db = getDatabaseConnection();
+      const lookback = Math.max(1, Math.min(settings.lookbackDays || 30, 365));
+      const coverDays = Math.max(1, Math.min(settings.targetCoverDays || 15, 180));
+      const leadDays = Math.max(1, Math.min(settings.leadTimeDays || 3, 60));
+      const cutoffDate = new Date(Date.now() - lookback * 24 * 60 * 60 * 1000).toISOString();
+
+      const rows = db.prepare(`
+        SELECT
+          p.id AS productId,
+          p.productCode,
+          p.name AS productName,
+          c.name AS categoryName,
+          (SELECT pb.barcode FROM ProductBarcode pb WHERE pb.productId = p.id AND pb.isPrimary = 1 AND pb.isActive = 1 LIMIT 1) AS primaryBarcode,
+          u.shortName AS primaryUnit,
+          COALESCE(stk.quantityOnHand, 0) AS currentStock,
+          COALESCE(sales.totalSold, 0) AS totalSoldInPeriod,
+          p.minimumStockLevel,
+          p.reorderLevel,
+          p.maximumStockLevel
+        FROM Product p
+        LEFT JOIN (
+          SELECT productId, COALESCE(SUM(quantity), 0) AS quantityOnHand
+          FROM InventoryTransaction
+          WHERE shopId = ?
+          GROUP BY productId
+        ) stk ON stk.productId = p.id
+        LEFT JOIN (
+          SELECT productId, COALESCE(SUM(abs(quantity)), 0) AS totalSold
+          FROM InventoryTransaction
+          WHERE shopId = ?
+            AND transactionType = 'SALE_OUT'
+            AND occurredAt >= ?
+          GROUP BY productId
+        ) sales ON sales.productId = p.id
+        LEFT JOIN ProductCategory c ON c.id = p.categoryId
+        LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
+        WHERE p.isActive = 1 AND p.trackInventory = 1
+        ORDER BY p.name ASC
+      `).all(shopId, shopId, cutoffDate) as any[];
+
+      const results: SuggestiveStockItem[] = [];
+
+      for (const row of rows) {
+        const totalSold = Number(row.totalSoldInPeriod) || 0;
+        const currentStock = Number(row.currentStock) || 0;
+        const avgDailySales = Math.round((totalSold / lookback) * 100) / 100;
+
+        let daysOfStockLeft: number | null = null;
+        if (currentStock <= 0) {
+          daysOfStockLeft = 0;
+        } else if (avgDailySales > 0) {
+          daysOfStockLeft = Math.round((currentStock / avgDailySales) * 10) / 10;
+        }
+
+        const safetyStock = row.minimumStockLevel ?? Math.ceil(avgDailySales * 2);
+        const suggestedReorderPoint = Math.ceil(avgDailySales * leadDays) + safetyStock;
+        const targetTotalStock = Math.ceil(avgDailySales * (leadDays + coverDays)) + safetyStock;
+        const suggestedOrderQuantity = Math.max(0, targetTotalStock - Math.max(0, currentStock));
+
+        let urgencyStatus: 'CRITICAL' | 'REORDER_NOW' | 'ORDER_SOON' | 'HEALTHY' | 'OVER_STOCK' = 'HEALTHY';
+        if (currentStock <= 0) {
+          urgencyStatus = 'CRITICAL';
+        } else if (daysOfStockLeft !== null && daysOfStockLeft <= leadDays) {
+          urgencyStatus = 'CRITICAL';
+        } else if (daysOfStockLeft !== null && daysOfStockLeft <= (leadDays + 3)) {
+          urgencyStatus = 'REORDER_NOW';
+        } else if (daysOfStockLeft !== null && daysOfStockLeft <= coverDays) {
+          urgencyStatus = 'ORDER_SOON';
+        } else if (row.reorderLevel !== null && currentStock <= row.reorderLevel) {
+          urgencyStatus = 'REORDER_NOW';
+        } else if (row.maximumStockLevel && currentStock > row.maximumStockLevel) {
+          urgencyStatus = 'OVER_STOCK';
+        }
+
+        results.push({
+          productId: row.productId,
+          productCode: row.productCode,
+          productName: row.productName,
+          primaryBarcode: row.primaryBarcode || null,
+          categoryName: row.categoryName || null,
+          primaryUnit: row.primaryUnit || 'PCS',
+          currentStock,
+          totalSoldInPeriod: totalSold,
+          avgDailySales,
+          daysOfStockLeft,
+          minStockLevel: row.minimumStockLevel ?? null,
+          reorderLevel: row.reorderLevel ?? null,
+          suggestedReorderPoint,
+          suggestedOrderQuantity,
+          urgencyStatus,
+        });
+      }
+
+      return results;
+    } catch (err: any) {
+      throw new RepositoryError(`Failed to load suggestive stock report: ${err.message}`);
+    }
+  }
+
+  public updateProductReorderLevel(productId: string, reorderLevel: number): void {
+    try {
+      const db = getDatabaseConnection();
+      db.prepare(`UPDATE Product SET reorderLevel = ?, version = version + 1, updatedAt = ? WHERE id = ?`).run(
+        reorderLevel,
+        new Date().toISOString(),
+        productId
+      );
+    } catch (err: any) {
+      throw new RepositoryError(`Failed to update product reorder level: ${err.message}`);
+    }
   }
 }

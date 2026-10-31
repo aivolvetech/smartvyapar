@@ -159,6 +159,36 @@ export function registerInventoryIpc() {
     }
   });
 
+  ipcMain.handle(IPC_CHANNELS.INVENTORY_SUGGESTIVE_STOCK, async (event, settings: any): Promise<IPCResponse<any>> => {
+    if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
+    try {
+      return { success: true, data: inventoryService.getSuggestiveStock(settings || {}) };
+    } catch (err: any) {
+      logError('IPC inventory:suggestiveStock failed', err);
+      return { success: false, error: err.message || 'Failed to calculate suggestive stock.' };
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.INVENTORY_APPLY_SUGGESTED_REORDER, async (event, payload: any): Promise<IPCResponse<any>> => {
+    if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
+    try {
+      return { success: true, data: inventoryService.applySuggestedReorder(payload.productId, payload.reorderLevel) };
+    } catch (err: any) {
+      logError('IPC inventory:applySuggestedReorder failed', err);
+      return { success: false, error: err.message || 'Failed to apply suggested reorder level.' };
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.INVENTORY_APPLY_ALL_SUGGESTED_REORDER, async (event, items: any): Promise<IPCResponse<any>> => {
+    if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
+    try {
+      return { success: true, data: inventoryService.applyAllSuggestedReorder(items) };
+    } catch (err: any) {
+      logError('IPC inventory:applyAllSuggestedReorder failed', err);
+      return { success: false, error: err.message || 'Failed to apply all suggested reorder levels.' };
+    }
+  });
+
   logInfo('Inventory IPC handlers registered.');
 }
 

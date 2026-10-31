@@ -125,7 +125,7 @@ export default function UnitManager() {
     <div className="dashboard-grid">
       {/* Form Surface */}
       <div className="card-surface">
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'white', fontSize: '1.1rem' }}>
+        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
           {editingId ? 'Edit Unit of Measure' : 'Create Unit of Measure'}
         </h4>
         {formErrors._form && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{formErrors._form}</div>}
@@ -202,7 +202,7 @@ export default function UnitManager() {
 
       {/* List Surface */}
       <div className="card-surface" style={{ display: 'flex', flexDirection: 'column' }}>
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'white', fontSize: '1.1rem' }}>
+        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
           Registered Units
         </h4>
         {error && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{error}</div>}
@@ -232,7 +232,7 @@ export default function UnitManager() {
               <tbody>
                 {units.map(u => (
                   <tr key={u.id} style={{ opacity: u.isActive ? 1 : 0.6 }}>
-                    <td><strong style={{ color: 'white' }}>{u.name}</strong></td>
+                    <td><strong style={{ color: 'var(--text-primary)' }}>{u.name}</strong></td>
                     <td className="text-mono">{u.shortName}</td>
                     <td>{u.decimalAllowed ? `Yes (${u.decimalPlaces} places)` : 'No'}</td>
                     <td>

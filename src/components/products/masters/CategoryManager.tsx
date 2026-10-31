@@ -138,7 +138,7 @@ export default function CategoryManager() {
     <div className="dashboard-grid">
       {/* Form Surface */}
       <div className="card-surface">
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'white', fontSize: '1.1rem' }}>
+        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
           {editingId ? 'Edit Product Category' : 'Create Product Category'}
         </h4>
         {formErrors._form && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{formErrors._form}</div>}
@@ -218,7 +218,7 @@ export default function CategoryManager() {
 
       {/* List Surface */}
       <div className="card-surface" style={{ display: 'flex', flexDirection: 'column' }}>
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'white', fontSize: '1.1rem' }}>
+        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
           Categories list
         </h4>
         {error && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{error}</div>}
@@ -252,7 +252,7 @@ export default function CategoryManager() {
                       <span style={{ color: 'var(--text-muted)', marginRight: 4 }}>
                         {c.parentCategoryId ? '↳ ' : '▪ '}
                       </span>
-                      <strong style={{ color: 'white' }}>{c.name}</strong>
+                      <strong style={{ color: 'var(--text-primary)' }}>{c.name}</strong>
                     </td>
                     <td className="text-muted">{getParentName(c.parentCategoryId)}</td>
                     <td>{c.displayOrder}</td>

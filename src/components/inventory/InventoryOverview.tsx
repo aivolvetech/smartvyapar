@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { InventoryDashboardSummary, IPCResponse } from '../../../shared/types/ipc';
 
 interface Props {
-  onAction: (page: 'STOCK_LIST' | 'MOVEMENTS' | 'ADJUSTMENT' | 'DAMAGE' | 'EXPIRY' | 'LOSS') => void;
+  onAction: (page: 'STOCK_LIST' | 'MOVEMENTS' | 'ADJUSTMENT' | 'DAMAGE' | 'EXPIRY' | 'LOSS' | 'SMART_REORDER') => void;
 }
 
 const emptySummary: InventoryDashboardSummary = {
@@ -62,7 +62,8 @@ export default function InventoryOverview({ onAction }: Props) {
       <div className="card-surface">
         <h3 style={{ margin: '0 0 1rem 0', fontSize: '1.05rem' }}>Inventory Actions</h3>
         <div className="action-grid">
-          <button className="app-btn btn-primary" onClick={() => onAction('ADJUSTMENT')}>Stock Adjustment</button>
+          <button className="app-btn btn-primary" onClick={() => onAction('SMART_REORDER')}>⚡ Smart Reorder</button>
+          <button className="app-btn btn-secondary" onClick={() => onAction('ADJUSTMENT')}>Stock Adjustment</button>
           <button className="app-btn btn-secondary" onClick={() => onAction('DAMAGE')}>Record Damage</button>
           <button className="app-btn btn-secondary" onClick={() => onAction('EXPIRY')}>Record Expiry</button>
           <button className="app-btn btn-secondary" onClick={() => onAction('LOSS')}>Record Loss</button>

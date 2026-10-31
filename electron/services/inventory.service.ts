@@ -19,6 +19,8 @@ import {
   PostLossInput,
   PostOpeningStockInput,
   ReverseInventoryTransactionInput,
+  SmartReorderSettings,
+  SuggestiveStockItem,
 } from '../../shared/models/inventory';
 
 type OutboundType = 'ADJUSTMENT_OUT' | 'DAMAGE_OUT' | 'EXPIRY_OUT' | 'LOSS_OUT';
@@ -320,5 +322,30 @@ export class InventoryService {
     const shop = this.shopRepo.getShop();
     if (!shop) throw new Error('Shop profile is required before inventory can be posted.');
     return shop;
+  }
+
+  public getSuggestiveStock(settings: SmartReorderSettings): SuggestiveStockItem[] {
+    const shop = this.requireShop();
+    return this.transactionRepo.getSuggestiveStock(shop.id, settings);
+  }
+
+  public applySuggestedReorder(productId: string, reorderLevel: number): boolean {
+    this.requireShop();
+    if (!productId) throw new Error('Product ID is required.');
+    this.transactionRepo.updateProductReorderLevel(productId, Math.max(0, Math.round(reorderLevel)));
+    return true;
+  }
+
+  public applyAllSuggestedReorder(items: { productId: string; reorderLevel: number }[]): { updatedCount: number } {
+    this.requireShop();
+    if (!Array.isArray(items)) throw new Error('Items must be an array.');
+    let updatedCount = 0;
+    for (const item of items) {
+      if (item.productId && typeof item.reorderLevel === 'number') {
+        this.transactionRepo.updateProductReorderLevel(item.productId, Math.max(0, Math.round(item.reorderLevel)));
+        updatedCount++;
+      }
+    }
+    return { updatedCount };
   }
 }

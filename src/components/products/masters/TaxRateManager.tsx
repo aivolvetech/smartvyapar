@@ -31,7 +31,7 @@ export default function TaxRateManager() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
       {/* Informational Box */}
       <div className="card-surface" style={{ background: 'rgba(99, 102, 241, 0.04)', border: '1px solid rgba(99, 102, 241, 0.12)' }}>
-        <h4 style={{ margin: '0 0 var(--space-xs) 0', color: 'white', fontSize: '1.1rem' }}>GST Tax Slabs</h4>
+        <h4 style={{ margin: '0 0 var(--space-xs) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>GST Tax Slabs</h4>
         <p style={{ color: 'var(--text-secondary)', margin: 0, fontSize: '0.9rem' }}>
           Tax rates are seeded by the system in accordance with official GST guidelines (CGST + SGST = total rate). Seeded rates are read-only.
         </p>
@@ -39,7 +39,7 @@ export default function TaxRateManager() {
 
       {/* List Card */}
       <div className="card-surface" style={{ display: 'flex', flexDirection: 'column' }}>
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'white', fontSize: '1.1rem' }}>
+        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
           Available Tax Rates
         </h4>
         {error && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{error}</div>}
@@ -72,7 +72,7 @@ export default function TaxRateManager() {
               <tbody>
                 {rates.map(r => (
                   <tr key={r.id}>
-                    <td><strong style={{ color: 'white' }}>{r.name}</strong></td>
+                    <td><strong style={{ color: 'var(--text-primary)' }}>{r.name}</strong></td>
                     <td className="price-cell">{r.rate}%</td>
                     <td>
                       <span className={`status-badge ${r.taxType === 'GST' ? 'status-goods' : 'status-service'}`}>

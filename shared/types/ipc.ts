@@ -385,6 +385,8 @@ export type {
   PostExpiryInput,
   PostLossInput,
   ReverseInventoryTransactionInput,
+  SmartReorderSettings,
+  SuggestiveStockItem,
 } from '../models/inventory';
 
 export type {
@@ -466,6 +468,9 @@ export const IPC_CHANNELS = {
   INVENTORY_POST_LOSS: 'inventory:postLoss',
   INVENTORY_REVERSE: 'inventory:reverse',
   INVENTORY_DASHBOARD: 'inventory:dashboard',
+  INVENTORY_SUGGESTIVE_STOCK: 'inventory:suggestiveStock',
+  INVENTORY_APPLY_SUGGESTED_REORDER: 'inventory:applySuggestedReorder',
+  INVENTORY_APPLY_ALL_SUGGESTED_REORDER: 'inventory:applyAllSuggestedReorder',
   // Supplier
   SUPPLIER_LIST: 'supplier:list',
   SUPPLIER_GET_BY_ID: 'supplier:getById',

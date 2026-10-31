@@ -108,7 +108,7 @@ export default function BrandManager() {
     <div className="dashboard-grid">
       {/* Form Surface */}
       <div className="card-surface">
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'white', fontSize: '1.1rem' }}>
+        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
           {editingId ? 'Edit Brand' : 'Create Brand'}
         </h4>
         {formErrors._form && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{formErrors._form}</div>}
@@ -155,7 +155,7 @@ export default function BrandManager() {
 
       {/* List Surface */}
       <div className="card-surface" style={{ display: 'flex', flexDirection: 'column' }}>
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'white', fontSize: '1.1rem' }}>
+        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
           Registered Brands
         </h4>
         {error && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{error}</div>}
@@ -184,7 +184,7 @@ export default function BrandManager() {
               <tbody>
                 {brands.map(b => (
                   <tr key={b.id} style={{ opacity: b.isActive ? 1 : 0.6 }}>
-                    <td><strong style={{ color: 'white' }}>{b.name}</strong></td>
+                    <td><strong style={{ color: 'var(--text-primary)' }}>{b.name}</strong></td>
                     <td className="text-muted">{b.description || '—'}</td>
                     <td>
                       <span className={`status-badge ${b.isActive ? 'status-active' : 'status-inactive'}`}>

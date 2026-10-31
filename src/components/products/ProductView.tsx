@@ -76,7 +76,7 @@ export default function ProductView({ productId, onEdit, onBack }: Props) {
         {/* Title Section */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border-color)', paddingBottom: 'var(--space-md)' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: '1.5rem', color: 'white' }}>{product.name}</h3>
+            <h3 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--text-primary)' }}>{product.name}</h3>
             <p style={{ margin: 'var(--space-xs) 0 0 0', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>
               Code: {product.productCode} {product.sku ? `| SKU: ${product.sku}` : ''}
             </p>
@@ -137,7 +137,7 @@ export default function ProductView({ productId, onEdit, onBack }: Props) {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '100%' }}>
                     {alts.map(u => (
                       <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', width: '100%', fontSize: '0.85rem' }}>
-                        <span style={{ color: 'white' }}>{u.uomName} ({u.uomCode})</span>
+                        <span style={{ color: 'var(--text-primary)' }}>{u.uomName} ({u.uomCode})</span>
                         <span style={{ color: 'var(--color-primary)' }}>1 {u.uomCode} = {u.conversionFactor} {product.unitShortName}</span>
                       </div>
                     ))}
@@ -152,7 +152,7 @@ export default function ProductView({ productId, onEdit, onBack }: Props) {
             <span className="detail-section-title">Pricing</span>
             <div className="info-row">
               <span className="info-key">MRP</span>
-              <span className="info-val price-cell" style={{ color: 'white' }}>{fmt(product.mrp)}</span>
+              <span className="info-val price-cell" style={{ color: 'var(--text-primary)' }}>{fmt(product.mrp)}</span>
             </div>
             <div className="info-row">
               <span className="info-key">Selling Price</span>
