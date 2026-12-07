@@ -7,7 +7,7 @@ import ReceivePaymentModal from './ReceivePaymentModal';
 import { saveCsv } from '../import/saveCsv';
 import {
   Button, DatePicker, DropdownMenu, EmptyState, ErrorState, FilterBar, FormField, Input, LoadingState,
-  PageHeader, Pagination, Select, StatusBadge, SummaryCard, Tabs,
+  Modal, PageHeader, Pagination, Select, StatusBadge, SummaryCard, Tabs,
 } from '../ui';
 
 interface Props {
@@ -534,15 +534,19 @@ export default function SalesHistoryModule({
       </div>
 
       {/* Invoice Detail Modal */}
-      {selectedInvoice && (
-        <div className="modal-backdrop" style={{ zIndex: 1000 }}>
-          <div className="modal-content" style={{ width: '850px', maxWidth: '95vw', maxHeight: '90vh', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem', marginBottom: '1rem' }}>
-              <h3 style={{ margin: 0 }}>Invoice Details</h3>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button type="button" className="app-btn btn-primary" onClick={() => handlePrint(selectedInvoice)}>Print / Reprint</button>
-                <button type="button" className="app-btn" onClick={() => setSelectedInvoice(null)}>Close</button>
-              </div>
+      <Modal
+        open={Boolean(selectedInvoice)}
+        title={selectedInvoice ? `Invoice Details · ${selectedInvoice.invoiceNumber || selectedInvoice.draftReference}` : 'Invoice Details'}
+        onClose={() => setSelectedInvoice(null)}
+        maxWidth={880}
+      >
+        {selectedInvoice && (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginBottom: 14 }}>
+              <Button variant="primary" onClick={() => handlePrint(selectedInvoice)}>
+                <Printer size={15} />
+                <span>Print / Reprint</span>
+              </Button>
             </div>
 
             {selectedInvoice.status === 'CANCELLED' && (
@@ -692,30 +696,22 @@ export default function SalesHistoryModule({
             </div>
 
             {/* Quick Actions inside detail modal */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16, borderTop: '1px solid #E2E8F0', paddingTop: 14 }}>
               {selectedInvoice.status === 'POSTED' && selectedInvoice.outstandingAmount > 0.001 && !selectedInvoice.isWalkIn && (
-                <button
-                  type="button"
-                  className="app-btn btn-primary"
-                  onClick={() => setReceivePaymentInvoiceId(selectedInvoice.id)}
-                >
+                <Button variant="primary" onClick={() => setReceivePaymentInvoiceId(selectedInvoice.id)}>
                   Receive Payment
-                </button>
+                </Button>
               )}
               {selectedInvoice.status === 'POSTED' && (
-                <button
-                  type="button"
-                  className="app-btn btn-danger"
-                  onClick={() => setCancelInvoiceId(selectedInvoice.id)}
-                >
+                <Button variant="danger" onClick={() => setCancelInvoiceId(selectedInvoice.id)}>
                   Cancel Sale
-                </button>
+                </Button>
               )}
-              <button type="button" className="app-btn" onClick={() => setSelectedInvoice(null)}>Close</button>
+              <Button onClick={() => setSelectedInvoice(null)}>Close</Button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
 
       {/* Receive Outstanding Payment Modal */}
       {receivePaymentInvoiceId && (
@@ -733,40 +729,40 @@ export default function SalesHistoryModule({
       )}
 
       {/* Cancellation Reason Modal */}
-      {cancelInvoiceId && (
-        <div className="modal-backdrop" style={{ zIndex: 1100 }}>
-          <div className="modal-content" style={{ maxWidth: '400px' }}>
-            <h3 style={{ margin: '0 0 0.5rem 0', color: 'var(--text-primary)' }}>Cancel Sales Invoice</h3>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              ⚠️ <strong>Warning:</strong> Cancellation will reverse stock and financial effects. The original invoice will remain in history as CANCELLED.
-            </p>
+      <Modal
+        open={Boolean(cancelInvoiceId)}
+        title="Cancel Sales Invoice"
+        onClose={() => { setCancelInvoiceId(null); setCancellationReason(''); }}
+        maxWidth={440}
+      >
+        <p style={{ fontSize: 13.5, color: '#475569', margin: '0 0 14px' }}>
+          Cancellation will reverse stock and financial effects. The original invoice will remain in history as CANCELLED.
+        </p>
 
-            <form onSubmit={handleCancelInvoice} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1rem' }}>
-              <div className="form-group">
-                <label htmlFor="cancel-reason">Cancellation Reason <span style={{ color: 'var(--danger-color)' }}>*</span></label>
-                <input
-                  id="cancel-reason"
-                  type="text"
-                  className="form-input"
-                  value={cancellationReason}
-                  onChange={(e) => setCancellationReason(e.target.value)}
-                  placeholder="e.g. Returned Goods / Typo / Customer backed out"
-                  required
-                  disabled={cancelling}
-                  autoFocus
-                />
-              </div>
+        <form onSubmit={handleCancelInvoice} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <FormField label="Cancellation Reason" required htmlFor="cancel-reason">
+            <Input
+              id="cancel-reason"
+              type="text"
+              value={cancellationReason}
+              onChange={(e) => setCancellationReason(e.target.value)}
+              placeholder="e.g. Returned Goods / Typo / Customer backed out"
+              required
+              disabled={cancelling}
+              autoFocus
+            />
+          </FormField>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-                <button type="button" className="app-btn" onClick={() => { setCancelInvoiceId(null); setCancellationReason(''); }} disabled={cancelling}>Dismiss</button>
-                <button type="submit" className="app-btn btn-danger" disabled={cancelling || !cancellationReason.trim()}>
-                  {cancelling ? 'Cancelling...' : 'Cancel Invoice'}
-                </button>
-              </div>
-            </form>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+            <Button onClick={() => { setCancelInvoiceId(null); setCancellationReason(''); }} disabled={cancelling}>
+              Dismiss
+            </Button>
+            <Button type="submit" variant="danger" disabled={cancelling || !cancellationReason.trim()}>
+              {cancelling ? 'Cancelling…' : 'Cancel Invoice'}
+            </Button>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
 
     </section>
   );
