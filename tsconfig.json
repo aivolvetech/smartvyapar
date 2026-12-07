@@ -1,62 +1,30 @@
 {
   "compilerOptions": {
-    "composite": true,
-    "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true
-  },
-  "files": [],
-  "references": [
-    {
-      "path": "packages/contracts"
-    },
-    {
-      "path": "packages/validation"
-    },
-    {
-      "path": "packages/datasource-sdk"
-    },
-    {
-      "path": "packages/datasource-excel"
-    },
-    {
-      "path": "packages/datasource-csv"
-    },
-    {
-      "path": "packages/template-engine"
-    },
-    {
-      "path": "packages/mapping-engine"
-    },
-    {
-      "path": "packages/grouping-engine"
-    },
-    {
-      "path": "packages/calculation-engine"
-    },
-    {
-      "path": "packages/design-engine"
-    },
-    {
-      "path": "packages/renderer-sdk"
-    },
-    {
-      "path": "packages/renderer-pdf"
-    },
-    {
-      "path": "packages/renderer-image"
-    },
-    {
-      "path": "packages/renderer-docx"
-    },
-    {
-      "path": "packages/persistence"
-    },
-    {
-      "path": "packages/core"
-    },
-    {
-      "path": "apps/desktop"
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+      "shared/*": ["shared/*"]
     }
-  ]
+  },
+  "include": ["src", "shared"]
 }

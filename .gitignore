@@ -3,9 +3,6 @@ node_modules/
 
 # Build outputs
 dist/
-build/
-coverage/
-*.tsbuildinfo
 dist-electron/
 dist-package/
 dist-test/
@@ -32,7 +29,6 @@ dist-test/
 .env.*
 .env.local
 .env.*.local
-.sf/
 
 # DPAPI / Key files
 *.dpapi
@@ -48,26 +44,25 @@ prisma/*.db-*
 
 # Local user data
 userData/
-test-data/
 
 # Temporary / scratch files
 scratch/
-tmp/
-temp/
-*.local
+err.txt
+err2.txt
+output.txt
 
 # Bundled build output (96KB generated file)
 main.js
 
-# Generated export and smoke-test output at the repository root
-/*.pdf
-/*.png
-/*.jpg
-/*.jpeg
-/*.zip
-
-# Rust / Tauri output
-apps/desktop/src-tauri/target/
+# Test data runtime artifacts
+test-data/temp-imports/
+test-data/electron-*-smoke*/
+test-data/customer-ui-smoke-userData/
+test-data/userData/
+test-data/*/smart-vyapar.db*
+test-data/*/*.safety-backup*
+test-data/*/security/
+*.bin
 
 # POC / Prototype experiments
 poc/

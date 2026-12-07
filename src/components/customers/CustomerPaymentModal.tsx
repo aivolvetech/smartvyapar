@@ -25,7 +25,6 @@ export default function CustomerPaymentModal({
   onSuccess,
 }: Props) {
   const [activeTab, setActiveTab] = useState<PaymentTabMode>(initialMode);
-  const [loadingShop, setLoadingShop] = useState(true);
   const [shop, setShop] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -54,8 +53,6 @@ export default function CustomerPaymentModal({
         }
       } catch (err: any) {
         console.error('Failed to load shop settings', err);
-      } finally {
-        if (active) setLoadingShop(false);
       }
     })();
     return () => {
