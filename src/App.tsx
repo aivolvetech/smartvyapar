@@ -1423,6 +1423,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
       'sales-orders-cancelled',
       'sales-invoices',
       'sales-invoices-cancelled',
+      'settings-import',
     ];
     const hasOwnHeader = selfHeaderRoutes.includes(dmsRoute);
 

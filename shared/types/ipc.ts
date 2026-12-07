@@ -501,6 +501,7 @@ export const IPC_CHANNELS = {
   PURCHASE_DASHBOARD: 'purchase:dashboard',
   // Import
   IMPORT_SELECT_FILE: 'import:selectFile',
+  IMPORT_REGISTER_DROPPED_FILE: 'import:registerDroppedFile',
   IMPORT_GET_TEMPLATES: 'import:getTemplates',
   IMPORT_GET_COLUMNS: 'import:getColumns',
   IMPORT_CREATE_JOB: 'import:createJob',

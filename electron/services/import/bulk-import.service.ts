@@ -53,6 +53,11 @@ export class BulkImportService {
     return { token: fileData.token, size: fileData.size };
   }
 
+  public selectAndRegisterBuffer(originalName: string, bytes: Uint8Array | number[]): { token: string; size: number } {
+    const fileData = this.parserService.registerFileBuffer(originalName, bytes);
+    return { token: fileData.token, size: fileData.size };
+  }
+
   public getWorksheets(token: string): string[] {
     return this.parserService.getWorksheets(token);
   }

@@ -1054,3 +1054,98 @@ body {
   justify-content: space-between;
   gap: 10px;
 }
+
+/* Import Master Data Cards & 5-Step Wizard */
+.sv-import-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 1120px) {
+  .sv-import-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .sv-import-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sv-import-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 10px;
+  border: 1.5px solid var(--sv-border);
+  background: var(--sv-surface);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.sv-import-card:hover {
+  border-color: #93C5FD;
+  box-shadow: var(--sv-shadow-md);
+}
+
+.sv-import-card.is-selected {
+  border-color: var(--sv-primary);
+  background: var(--sv-primary-soft);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.sv-import-card-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #EFF6FF;
+  color: var(--sv-primary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.sv-import-card.is-selected .sv-import-card-icon {
+  background: var(--sv-primary);
+  color: #FFFFFF;
+}
+
+.sv-wizard-steps-5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 900px) {
+  .sv-wizard-steps-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sv-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #E2E8F0;
+  overflow: hidden;
+}
+
+.sv-progress-indeterminate {
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--sv-primary);
+  animation: sv-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes sv-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}

@@ -119,6 +119,7 @@ contextBridge.exposeInMainWorld('smartVyapar', {
 
   // Bulk Import
   selectImportFile: () => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_SELECT_FILE),
+  registerDroppedImportFile: (payload: { fileName: string; bytes: Uint8Array | number[] }) => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_REGISTER_DROPPED_FILE, payload),
   getImportTemplates: (importType: ImportType) => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_GET_TEMPLATES, importType),
   getImportColumns: (importType: ImportType) => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_GET_COLUMNS, importType),
   createImportJob: (payload: { importType: ImportType; fileName: string; fileHash: string; fileSize: number; worksheetName: string | null; token: string }) => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_CREATE_JOB, payload),

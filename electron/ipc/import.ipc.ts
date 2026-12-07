@@ -46,6 +46,25 @@ export function registerImportIpc(): void {
     }
   });
 
+  // 1b. Register Dropped Import File (CSV / XLSX)
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_REGISTER_DROPPED_FILE, async (event, payload: { fileName: string; bytes: Uint8Array | number[] }) => {
+    if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
+    try {
+      const safeName = require('path').basename(String(payload?.fileName || ''));
+      const registered = service.selectAndRegisterBuffer(safeName, payload.bytes);
+      return {
+        success: true,
+        data: {
+          token: registered.token,
+          fileName: safeName,
+          fileSize: registered.size,
+        },
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
   // 2. Get Templates
   handleBusinessIpc(IPC_CHANNELS.IMPORT_GET_TEMPLATES, async (event, importType: ImportType) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');

@@ -64,6 +64,36 @@ export class ImportFileParserService {
     return fileData;
   }
 
+  public registerFileBuffer(originalName: string, bytes: Uint8Array | number[]): FileTokenData {
+    const ext = path.extname(originalName).toLowerCase();
+    if (ext !== '.csv' && ext !== '.xlsx') {
+      throw new Error('Unsupported file extension. Only CSV and XLSX are supported.');
+    }
+    const byteLength = Array.isArray(bytes) ? bytes.length : bytes?.byteLength ?? 0;
+    if (!bytes || byteLength === 0) {
+      throw new Error('The selected file is empty.');
+    }
+    if (byteLength > 25 * 1024 * 1024) {
+      throw new Error('File exceeds the maximum size limit of 25 MB.');
+    }
+
+    const token = `import-token-${crypto.randomUUID()}`;
+    const safeBase = path.basename(originalName);
+    const tempPath = path.join(ImportFileParserService.getTempDir(), `${token}${ext}`);
+    fs.writeFileSync(tempPath, Buffer.from(bytes));
+
+    const fileData: FileTokenData = {
+      token,
+      originalName: safeBase,
+      tempPath,
+      size: byteLength,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+    };
+
+    ImportFileParserService.tokenMap.set(token, fileData);
+    return fileData;
+  }
+
   public getWorksheets(token: string): string[] {
     const fileData = this.getValidTokenData(token);
     const ext = path.extname(fileData.tempPath).toLowerCase();
