@@ -25,8 +25,8 @@ const emptyOrder = (): SalesOrderInput => ({
 });
 
 const actions: Partial<Record<SalesOrderStatus, [SalesOrderStatus, string][]>> = {
-  DRAFT: [['INVOICED', 'Post Invoice'], ['CANCELLED', 'Cancel Order']],
-  CONFIRMED: [['INVOICED', 'Post Invoice'], ['CANCELLED', 'Cancel Order']],
+  DRAFT: [['INVOICED', 'Convert to Invoice'], ['CANCELLED', 'Cancel Order']],
+  CONFIRMED: [['INVOICED', 'Convert to Invoice'], ['CANCELLED', 'Cancel Order']],
 };
 
 type OrderTab = '' | 'DRAFT' | 'CONFIRMED' | 'INVOICED' | 'DISPATCHED' | 'CANCELLED';
@@ -981,7 +981,7 @@ export default function SalesOrderModule({
                   {!orderEntryOnly && (
                     <Button variant="primary" disabled={busy} onClick={(e) => save(e as unknown as FormEvent, true)}>
                       <CheckCircle2 size={15} />
-                      <span>Post Invoice</span>
+                      <span>Convert to Invoice</span>
                     </Button>
                   )}
                 </>
@@ -1134,9 +1134,9 @@ export default function SalesOrderModule({
 
           <ConfirmationDialog
             open={Boolean(confirmInvoiceOrder)}
-            title="Post Credit Invoice"
-            message={`Post a credit sales invoice for order ${confirmInvoiceOrder?.reference}? This will deduct inventory and update customer ledger.`}
-            confirmLabel="Post Credit Invoice"
+            title="Convert to Invoice"
+            message={`Convert order ${confirmInvoiceOrder?.reference} to a credit sales invoice? This will deduct inventory and update customer ledger.`}
+            confirmLabel="Convert to Invoice"
             busy={busy}
             onCancel={() => setConfirmInvoiceOrder(null)}
             onConfirm={() => {
