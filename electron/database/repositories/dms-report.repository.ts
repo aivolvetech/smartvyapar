@@ -28,6 +28,11 @@ export class DmsReportRepository {
       collection: total(`SELECT COALESCE(SUM(p.amount),0) value FROM SalesPayment p JOIN SalesInvoice i ON i.id = p.salesInvoiceId
         WHERE i.shopId = ? AND p.paymentDate = ? AND p.status = 'CAPTURED' AND p.paymentMode <> 'CREDIT'`, shopId, today),
       pendingDispatch: total("SELECT COUNT(*) value FROM SalesOrder WHERE shopId = ? AND status = 'INVOICED'", shopId),
+      pendingOrders: total("SELECT COUNT(*) value FROM SalesOrder WHERE shopId = ? AND status IN ('DRAFT', 'CONFIRMED')", shopId),
+      cashBalance: total(`SELECT COALESCE(SUM(m.amountPaise), 0) / 100.0 value FROM BankMovement m
+        JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND a.kind = 'CASH'`, shopId),
+      bankBalance: total(`SELECT COALESCE(SUM(m.amountPaise), 0) / 100.0 value FROM BankMovement m
+        JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND a.kind = 'BANK'`, shopId),
       lowStock: inventory.lowStockProducts,
       activeRetailers: total('SELECT COUNT(*) value FROM Customer WHERE shopId = ? AND isActive = 1 AND isWalkIn = 0', shopId),
       dailySales: series(`SELECT invoiceDate label, SUM(grandTotal) value FROM SalesInvoice

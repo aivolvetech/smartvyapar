@@ -19,3 +19,5 @@ The workspace launcher seeds and opens a profile on its first launch. Use `scrip
 7. Sign in as admin to review reports. Use a new named demo profile to repeat the walkthrough with identical seed fixtures.
 
 Sample files are in the `samples` directory. Template downloads are available in each import wizard.
+
+In v0.2.0, open **Accounts → Ledgers & Outstanding** to review customer receivables and supplier payables. Select an account to inspect the running balance and source references. Administrators can also create and post commercial credit or debit notes. These are account adjustments without GST or stock movement. Reverse a posted note from its action and enter the reason.

@@ -168,4 +168,5 @@ export interface SalesHistoryResult {
   page: number;
   pageSize: number;
   totalPages: number;
+  summary?: { sales: number; paid: number; outstanding: number; posted: number };
 }

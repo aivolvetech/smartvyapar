@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SalesHistoryItem, SalesHistoryResult, SalesInvoiceStatus } from '../../../shared/models/sales';
 import ReceivePaymentModal from './ReceivePaymentModal';
+import { SummaryCards } from '../workspace/Workspace';
 
 interface Props {
   shopId: string;
   onResume: (invoiceId: string) => void;
   onPrint?: (printData: any) => void;
+  invoiceWorkspace?: boolean;
+  onNewInvoice?: () => void;
 }
 
 const emptyResult: SalesHistoryResult = { items: [], totalItems: 0, page: 1, pageSize: 25, totalPages: 0 };
 
-export default function SalesHistoryModule({ shopId, onResume, onPrint }: Props) {
+const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+const readable = (status: string) => status.toLowerCase().replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
+
+export default function SalesHistoryModule({ shopId, onResume, onPrint, invoiceWorkspace, onNewInvoice }: Props) {
   const [result, setResult] = useState<SalesHistoryResult>(emptyResult);
   const [customers, setCustomers] = useState<any[]>([]);
   const [shop, setShop] = useState<any>(null);
@@ -22,7 +28,7 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint }: Props)
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(invoiceWorkspace ? 'POSTED' : '');
 
   // UI state managers
   const [loading, setLoading] = useState(false);
@@ -203,14 +209,29 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint }: Props)
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      {invoiceWorkspace && result.summary && <SummaryCards metrics={[
+        { label: 'Posted invoice total', value: rupees.format(result.summary.sales) },
+        { label: 'Amount received', value: rupees.format(result.summary.paid) },
+        { label: 'Outstanding', value: rupees.format(result.summary.outstanding) },
+        { label: 'Matching invoices', value: result.totalItems },
+      ]} />}
       <div className="card-surface" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        {invoiceWorkspace ? <div className="module-toolbar">
+          {([['Posted Invoices', ''], ['Paid', 'PAID'], ['Unpaid', 'UNPAID'], ['Partially Paid', 'PARTIALLY_PAID'], ['Cancelled', 'CANCELLED']]).map(([label, value]) => (
+            <button key={label} className={`app-btn ${(status === 'CANCELLED' ? value === 'CANCELLED' : paymentStatus === value) ? 'btn-primary' : ''}`}
+              onClick={() => { setStatus(value === 'CANCELLED' ? 'CANCELLED' : 'POSTED'); setPaymentStatus(value === 'CANCELLED' ? '' : value); }}>
+              {label}
+            </button>
+          ))}
+          {onNewInvoice && <button className="app-btn btn-primary" onClick={onNewInvoice}>New Invoice</button>}
+        </div> :
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           {(['', 'POSTED', 'DRAFT', 'HELD', 'CANCELLED'] as const).map(value => (
             <button key={value || 'ALL'} type="button" className={`app-btn ${status === value ? 'btn-primary' : ''}`} onClick={() => setQuickStatus(value)}>
               {value || 'ALL'}
             </button>
           ))}
-        </div>
+        </div>}
         <div className="module-toolbar" style={{ flexWrap: 'wrap' }}>
           <select className="form-input" aria-label="Date Range Preset" value={dateRangeType} onChange={event => handleDateRangeChange(event.target.value)}>
             <option value="">All Time</option>
@@ -233,12 +254,12 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint }: Props)
             <option value="">All customers</option>
             {customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}{customer.isWalkIn ? ' (Walk-In)' : ''}</option>)}
           </select>
-          <select className="form-input" aria-label="Payment status" value={paymentStatus} onChange={event => setPaymentStatus(event.target.value)}>
+          {!invoiceWorkspace && <><select className="form-input" aria-label="Payment status" value={paymentStatus} onChange={event => setPaymentStatus(event.target.value)}>
             <option value="">All payment statuses</option><option>UNPAID</option><option>PARTIALLY_PAID</option><option>PAID</option>
           </select>
           <select className="form-input" aria-label="Sale status" value={status} onChange={event => setStatus(event.target.value)}>
             <option value="">All sale statuses</option><option>DRAFT</option><option>HELD</option><option>POSTED</option><option>CANCELLED</option>
-          </select>
+          </select></>}
           <button type="button" className="app-btn btn-primary" onClick={() => void load(1)} disabled={loading}>{loading ? 'Loading…' : 'Search'}</button>
         </div>
       </div>
@@ -262,7 +283,8 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint }: Props)
           <tbody>
             {result.items.map((item: SalesHistoryItem) => (
               <tr key={item.id}>
-                <td style={{ fontWeight: 600 }}>{item.invoiceNumber || item.draftReference}</td>
+                <td style={{ fontWeight: 600 }}>{invoiceWorkspace ? <button className="workspace-link" onClick={() => void handleViewInvoice(item.id)}>
+                  {item.invoiceNumber}</button> : item.invoiceNumber || item.draftReference}</td>
                 <td>{new Date(item.postedAt || item.heldAt || `${item.invoiceDate}T00:00:00`).toLocaleString()}</td>
                 <td>{item.customerName}{item.isWalkIn ? ' / Walk-In' : ''}</td>
                 <td>Rs {item.grandTotal.toFixed(2)}</td>
@@ -272,16 +294,16 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint }: Props)
                 </td>
                 <td>
                   <span className={`pill-badge ${item.paymentStatus === 'PAID' ? 'badge-connected' : item.paymentStatus === 'PARTIALLY_PAID' ? 'badge-offline' : 'pill-badge'}`}>
-                    {item.paymentStatus}
+                    {readable(item.paymentStatus)}
                   </span>
                 </td>
                 <td>
                   <span className={`pill-badge ${item.status === 'POSTED' ? 'badge-connected' : item.status === 'CANCELLED' ? 'badge-offline' : 'pill-badge'}`}>
-                    {item.status}
+                    {readable(item.status)}
                   </span>
                 </td>
                 <td>
-                  <div style={{ display: 'flex', gap: '0.25rem' }}>
+                  <details className="workspace-row-actions"><summary>Actions</summary>
                     {(item.status === 'DRAFT' || item.status === 'HELD') ? (
                       <button type="button" className="app-btn" onClick={() => onResume(item.id)}>Resume</button>
                     ) : (
@@ -293,7 +315,7 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint }: Props)
                             className="app-btn btn-primary"
                             onClick={() => setReceivePaymentInvoiceId(item.id)}
                           >
-                            Pay
+                            Receive Payment
                           </button>
                         )}
                         {item.status === 'POSTED' && (
@@ -307,7 +329,7 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint }: Props)
                         )}
                       </>
                     )}
-                  </div>
+                  </details>
                 </td>
               </tr>
             ))}

@@ -13,6 +13,9 @@ export interface DmsReport {
   payables: number;
   collection: number;
   pendingDispatch: number;
+  pendingOrders: number;
+  cashBalance: number;
+  bankBalance: number;
   lowStock: number;
   activeRetailers: number;
   dailySales: DmsReportValue[];

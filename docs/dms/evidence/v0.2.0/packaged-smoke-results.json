@@ -1,0 +1,15 @@
+{
+    "results":  [
+                    "Unauthenticated purchase IPC denied",
+                    "Administrator created and deactivated a user. Deactivated login was denied",
+                    "E-Invoice page labels the future integration",
+                    "Supplier ledger running balance reconciles with outstanding",
+                    "Commercial credit and debit notes post to the ledger and render with numbered documents",
+                    "Packaged purchase screen maps, previews, imports and posts a draft",
+                    "Administrator imported and posted a purchase in one request. A repeat upload was rejected",
+                    "Order user imported and confirmed an order. Main process denied invoicing, purchases and banking",
+                    "Banking user accesses seeded manual bank ledger and cannot access sales orders",
+                    "Banking user records and allocates a partial receipt through authenticated IPC"
+                ],
+    "release":  "0.2.0"
+}

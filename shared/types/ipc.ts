@@ -430,6 +430,8 @@ export interface IPCResponse<T> {
 export const IPC_CHANNELS = {
   DMS_SESSION: 'dms:session',
   DMS_USERS: 'dms:users',
+  DMS_ACCOUNTS: 'dms:accounts',
+  DMS_COMMERCIAL_NOTES: 'dms:commercialNotes',
   DMS_LOGIN: 'dms:login',
   DMS_LOGOUT: 'dms:logout',
   BANKING_WORKSPACE: 'dms:banking',

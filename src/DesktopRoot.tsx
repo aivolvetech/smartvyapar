@@ -4,11 +4,14 @@ import { DmsSession } from '../shared/models/dms-session';
 import { IPCResponse } from '../shared/types/ipc';
 import BankingModule from './components/banking/BankingModule';
 import SalesOrderModule from './components/sales/SalesOrderModule';
+import AccountsModule from './components/accounts/AccountsModule';
+import { WorkspaceHeader, WorkspacePage } from './components/workspace/Workspace';
 
 export default function DesktopRoot() {
   const [session, setSession] = useState<DmsSession>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [bankingPage, setBankingPage] = useState<'banking' | 'accounts'>('banking');
   const api = window.smartVyapar;
   useEffect(() => {
     if (!api?.dmsSession) {
@@ -30,6 +33,7 @@ export default function DesktopRoot() {
       const result = await api.dmsLogin(String(form.get('username')), String(form.get('password')));
       if (!result.success || !result.data) throw new Error(result.error || 'Sign-in failed.');
       setSession(result.data);
+      setBankingPage('banking');
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally { setBusy(false); }
@@ -56,12 +60,16 @@ export default function DesktopRoot() {
     const response = await api.dmsLogout();
     if (response.success) setSession({ enabled: true, user: null });
   };
-  if (user.role === 'ADMIN') return <App onLogout={() => void logout()} />;
-  return <main>
-    <header className="module-body">
-      <h1>{user.role === 'BANKING' ? 'Banking' : 'Sales Orders'}</h1>
-      <span>{user.username} </span><button onClick={() => void logout()}>Sign out</button>
-    </header>
-    {user.role === 'BANKING' ? <BankingModule /> : <SalesOrderModule orderEntryOnly />}
+  if (user.role === 'ADMIN') return <App username={user.username} onLogout={() => void logout()} />;
+  return <main className="dms-workspace workspace-restricted">
+    <WorkspaceHeader username={user.username} onLogout={() => void logout()} />
+    <div className="page-container">
+      <WorkspacePage title={user.role === 'BANKING' ? (bankingPage === 'accounts' ? 'Accounts' : 'Banking') : 'Sales Orders'}
+        actions={user.role === 'BANKING' && <>
+          <button className="app-btn" aria-pressed={bankingPage === 'banking'} onClick={() => setBankingPage('banking')}>Banking</button>
+          <button className="app-btn" aria-pressed={bankingPage === 'accounts'} onClick={() => setBankingPage('accounts')}>Accounts</button>
+        </>} />
+      {user.role === 'BANKING' ? (bankingPage === 'accounts' ? <AccountsModule /> : <BankingModule />) : <SalesOrderModule orderEntryOnly />}
+    </div>
   </main>;
 }

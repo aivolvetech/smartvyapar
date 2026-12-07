@@ -18,6 +18,8 @@ import { SalesService } from '../electron/services/sales.service';
 import { SalesOrderService } from '../electron/services/sales-order.service';
 import { SalesCsvService } from '../electron/services/import/sales-csv.service';
 import { DmsBankingService } from '../electron/services/dms-banking.service';
+import { CommercialNoteService } from '../electron/services/commercial-note.service';
+import { AccountsRepository } from '../electron/database/repositories/accounts.repository';
 import { InventoryTransactionRepository } from '../electron/database/repositories/inventory-transaction.repository';
 
 function assert(condition: boolean, msg: string) {
@@ -677,6 +679,25 @@ async function runTests() {
   assert(checkEmptyPost.c === 0, 'Empty draft safely removed by cleanup');
 
   const orders = new SalesOrderService();
+  const notes = new CommercialNoteService();
+  const accounts = new AccountsRepository();
+  const balance = () => accounts.read(shop.id, { party: 'customer' }).balances.find(row => row.id === customer.id)!.balance;
+  const movementCount = () => (db.prepare('SELECT COUNT(*) count FROM InventoryTransaction').get() as { count: number }).count;
+  const originalBalance = balance();
+  const originalMovements = movementCount();
+  for (const kind of ['CREDIT', 'DEBIT'] as const) {
+    const draftNote = notes.run(shop.id, 'admin1', { action: 'draft', kind, customerId: customer.id,
+      amountPaise: 1200, reason: 'Test commercial adjustment' })[0];
+    assert(balance() === originalBalance, 'Commercial note draft has no financial effect');
+    const postedNote = notes.run(shop.id, 'admin1', { action: 'post', kind, id: draftNote.id })[0];
+    assert(!!postedNote.number && balance() === originalBalance + (kind === 'CREDIT' ? -12 : 12),
+      'Commercial note uses the correct debit or credit sign');
+    throws(() => notes.run(shop.id, 'admin1', { action: 'post', kind, id: draftNote.id }), /cannot be changed/);
+    notes.run(shop.id, 'admin1', { action: 'reverse', kind, id: draftNote.id, reason: 'Test reversal' });
+    const ledger = accounts.read(shop.id, { party: 'customer', partyId: customer.id });
+    assert(balance() === originalBalance && ledger.entries[0].runningBalance === originalBalance && movementCount() === originalMovements,
+      'Reversal reconciles account balance without moving stock');
+  }
   const csvOrders = new SalesCsvService();
   const orderDate = new Date().toISOString().slice(0, 10);
   const orderInput = {
@@ -742,6 +763,15 @@ async function runTests() {
     'Payment reversal creates offsetting entries and restores outstanding');
 
   console.log('\n==================================================');
+  const transferDraft = salesService.createDraftForPOS(shop.id, customer.id);
+  const transferCart = salesService.addDraftLine(transferDraft.id, {
+    productId: product2.id, quantity: 1, provisionalUnitPrice: 50,
+    provisionalDiscountType: 'NONE', provisionalDiscountValue: 0,
+  });
+  const transferInvoice = salesService.postSale(transferDraft.id,
+    [{ paymentMode: 'BANK_TRANSFER', amount: transferCart.cart.grandTotal }], transferCart.version).invoice;
+  assert(transferInvoice.paymentStatus === 'PAID' && transferInvoice.outstandingAmount === 0,
+    'Bank transfer paid at checkout is reflected in invoice outstanding');
   console.log('ALL PHASE 6.5 POSTING INTEGRATION TESTS PASSED!');
   console.log('==================================================');
   

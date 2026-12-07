@@ -92,6 +92,10 @@ declare global {
       dmsSession(): Promise<IPCResponse<import('../shared/models/dms-session').DmsSession>>;
       dmsLogin(username: string, password: string): Promise<IPCResponse<import('../shared/models/dms-session').DmsSession>>;
       dmsLogout(): Promise<IPCResponse<void>>;
+      accounts(request: import('../shared/models/accounts').AccountsRequest):
+        Promise<IPCResponse<import('../shared/models/accounts').AccountsResult>>;
+      commercialNotes(request: import('../shared/models/commercial-note').CommercialNoteRequest):
+        Promise<IPCResponse<import('../shared/models/commercial-note').CommercialNote[]>>;
       dmsUsers(request: import('../shared/models/dms-session').DmsUserRequest):
         Promise<IPCResponse<import('../shared/models/dms-session').DmsUserSummary[]>>;
       banking(request: import('../shared/models/dms-banking').BankingRequest):
@@ -113,6 +117,9 @@ import SalesOrderModule from './components/sales/SalesOrderModule';
 import BankingModule from './components/banking/BankingModule';
 import DmsDashboard from './components/reports/DmsDashboard';
 import DmsUsersModule from './components/settings/DmsUsersModule';
+import AccountsModule from './components/accounts/AccountsModule';
+import CommercialNotesModule from './components/accounts/CommercialNotesModule';
+import { WorkspaceHeader, WorkspacePage } from './components/workspace/Workspace';
 import PrintableReceipt from './components/sales/PrintableReceipt';
 import DataManagementModule from './components/data-management/DataManagementModule';
 
@@ -919,6 +926,9 @@ type Tab =
   | 'sales-orders'
   | 'e-invoice'
   | 'users'
+  | 'accounts'
+  | 'credit-notes'
+  | 'debit-notes'
   | 'products'
   | 'inventory'
   | 'purchases'
@@ -931,7 +941,30 @@ type Tab =
   | 'data-management'
   | 'settings';
 
-export default function App({ onLogout }: { onLogout?: () => void }) {
+const workspacePages: Partial<Record<Tab, [string | undefined, string, string]>> = {
+  dashboard: [undefined, 'Dashboard', 'Track sales, purchases, stock and outstanding balances.'],
+  purchases: ['Purchase', 'Purchases', 'Review supplier invoices, import purchases and post stock.'],
+  'sales-orders': ['Sales', 'Sales Orders', 'Create orders and track each order from draft through dispatch.'],
+  sales: ['Sales', 'Sales Invoices', 'Review invoice details, payments and outstanding balances.'],
+  billing: ['Sales', 'POS Billing', 'Find products, build a cart and record payment.'],
+  inventory: ['Inventory', 'Stock Summary', 'Review stock balances, movements and adjustments.'],
+  payments: ['Banking', 'Banking Workspace', 'Record payments and review book balances and reconciliation.'],
+  accounts: [undefined, 'Accounts', 'Review customer and supplier balances with their source-linked ledgers.'],
+  'credit-notes': ['Accounts', 'Credit Notes', 'Record commercial credits to customer accounts.'],
+  'debit-notes': ['Accounts', 'Debit Notes', 'Record commercial debits to customer accounts.'],
+  customers: ['Masters', 'Customers', 'Manage customer contact and billing information.'],
+  suppliers: ['Masters', 'Suppliers', 'Manage suppliers and review purchase balances.'],
+  products: ['Masters', 'Products', 'Manage products, units and tax settings.'],
+  reports: [undefined, 'Business Reports', 'Review sales, purchases and outstanding balances.'],
+  settings: ['Settings', 'Company Profile', 'Manage your distributor details.'],
+  users: ['Settings', 'Users & Permissions', 'Manage local users, roles and account access.'],
+  'data-management': ['Settings', 'Data Management', 'Export business data and review imports.'],
+  import: ['Settings', 'Import Master Data', 'Validate and import master records.'],
+  'e-invoice': ['Sales', 'E-Invoice', 'Online GST E-Invoice Integration will be available in a future release.'],
+};
+
+export default function App({ onLogout, username = '' }: { onLogout?: () => void; username?: string }) {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [startupState, setStartupState] = useState<StartupState>('APP_STARTING');
   const [dbStatus, setDbStatus] = useState<{ state: string; encrypted: boolean; offline: boolean } | null>(null);
   const [shop, setShop] = useState<ShopData | null>(null);
@@ -1348,14 +1381,14 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
   // Render Main Layout Shell
   return (
     <>
-      <div className="app-shell">
+      <div className={`app-shell${onLogout ? ' dms-workspace' : ''}${onLogout && sidebarCollapsed ? ' is-collapsed' : ''}`}>
       {/* Sidebar Navigation */}
       <aside className="app-sidebar">
         <div className="sidebar-logo">
           <div className="logo-box">V</div>
           <span className="app-title-text">Smart Vyapar</span>
         </div>
-        <nav className="sidebar-menu">
+        <nav className="sidebar-menu" id="workspace-navigation" aria-label="Main navigation">
           {onLogout ? <>
             <button type="button" className={`menu-item ${activeTab === 'dashboard' ? 'active' : ''}`}
               onClick={() => setActiveTab('dashboard')}>Dashboard</button>
@@ -1364,6 +1397,7 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
               ['Sales', [['sales-orders', 'All Orders'], ['sales', 'Sales Invoices'], ['billing', 'POS Billing'], ['e-invoice', 'E-Invoice · Coming Soon']]],
               ['Inventory', [['inventory', 'Stock']]],
               ['Banking', [['payments', 'Banking Workspace']]],
+              ['Accounts', [['accounts', 'Ledgers & Outstanding'], ['credit-notes', 'Credit Notes'], ['debit-notes', 'Debit Notes']]],
               ['Masters', [['customers', 'Customers'], ['suppliers', 'Suppliers'], ['products', 'Products']]],
               ['Reports', [['reports', 'Business Reports']]],
               ['Settings', [['settings', 'Company Profile'], ['users', 'Users & Permissions'], ['data-management', 'Data Management'], ['import', 'Import Master Data']]],
@@ -1374,7 +1408,6 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
                 className={`menu-item dms-nav-child ${activeTab === tab ? 'active' : ''}`}
                 onClick={() => setActiveTab(tab)}>{label}</button>)}
             </details>)}
-            <button type="button" className="menu-item" onClick={onLogout}>Sign out</button>
           </> : <>
           <button
             type="button"
@@ -1483,7 +1516,8 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
 
       {/* Main Panel Content */}
       <div className="main-content">
-        <header className="app-header">
+        {onLogout ? <WorkspaceHeader distributor={shop?.name} username={username} onLogout={onLogout}
+          collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)} /> : <header className="app-header">
           <div className="header-left">
             <h2 className="header-title">
               {activeTab === 'dashboard' && 'Dashboard'}
@@ -1512,12 +1546,14 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
               {dbStatus?.state === 'CONNECTED' ? '🔒 SQLCipher Connected' : '⚠️ Offline'}
             </span>
           </div>
-        </header>
+        </header>}
 
         {/* Tab Route Containers */}
         <main className="page-container">
+          {onLogout && workspacePages[activeTab] && <WorkspacePage group={workspacePages[activeTab]?.[0]}
+            title={workspacePages[activeTab]![1]} description={workspacePages[activeTab]?.[2]} />}
           {activeTab === 'dashboard' && onLogout && <DmsDashboard />}
-          {activeTab === 'dashboard' && (
+          {activeTab === 'dashboard' && !onLogout && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
               {/* Sales Snapshot Section */}
               <div className="card-surface">
@@ -1811,13 +1847,17 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
           )}
 
           {activeTab === 'sales' && shop && (
-            <SalesHistoryModule shopId={shop.id} onResume={(invoiceId) => { setResumeSalesInvoiceId(invoiceId); setActiveTab('billing'); }} onPrint={setPrintData} />
+            <SalesHistoryModule shopId={shop.id} invoiceWorkspace={!!onLogout} onNewInvoice={() => setActiveTab('billing')}
+              onResume={(invoiceId) => { setResumeSalesInvoiceId(invoiceId); setActiveTab('billing'); }} onPrint={setPrintData} />
           )}
           {activeTab === 'sales-orders' && <SalesOrderModule onPos={() => setActiveTab('billing')} onInvoices={() => setActiveTab('sales')} />}
           {activeTab === 'e-invoice' && <section className="card-surface">
             <h2>Coming Soon</h2><p>Online GST E-Invoice Integration</p>
           </section>}
           {activeTab === 'users' && <DmsUsersModule />}
+          {activeTab === 'accounts' && <AccountsModule />}
+          {activeTab === 'credit-notes' && <CommercialNotesModule key="credit" kind="CREDIT" />}
+          {activeTab === 'debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" />}
           {activeTab === 'payments' && <BankingModule />}
           {activeTab === 'reports' && <DmsDashboard reports />}
 

@@ -1517,11 +1517,13 @@ export class SalesService {
       let totalAllocatedPaise = 0;
       let cashAllocatedPaise = 0;
       let cardAllocatedPaise = 0;
+      let bankTransferAllocatedPaise = 0;
       let upiAllocatedPaise = 0;
       let creditAllocatedPaise = 0;
 
       for (const pay of payments) {
-        if (pay.amount < 0) {
+        if (!Number.isFinite(pay.amount) || pay.amount < 0 ||
+            !['CASH', 'CARD', 'UPI', 'BANK_TRANSFER', 'CREDIT'].includes(pay.paymentMode)) {
           throw new Error('INVALID_PAYMENT_ALLOCATION');
         }
         const amtPaise = Math.round(pay.amount * 100);
@@ -1529,6 +1531,7 @@ export class SalesService {
 
         if (pay.paymentMode === 'CASH') cashAllocatedPaise += amtPaise;
         else if (pay.paymentMode === 'CARD') cardAllocatedPaise += amtPaise;
+        else if (pay.paymentMode === 'BANK_TRANSFER') bankTransferAllocatedPaise += amtPaise;
         else if (pay.paymentMode === 'UPI') upiAllocatedPaise += amtPaise;
         else if (pay.paymentMode === 'CREDIT') creditAllocatedPaise += amtPaise;
       }
@@ -1559,7 +1562,7 @@ export class SalesService {
       const invoiceNumber = this.sequenceRepo.next('SALES_INVOICE', String(year), `INV-${year}-`, 6);
 
       // 7. Update SalesInvoice
-      const nonCreditPaidPaise = cashAllocatedPaise + cardAllocatedPaise + upiAllocatedPaise;
+      const nonCreditPaidPaise = cashAllocatedPaise + cardAllocatedPaise + upiAllocatedPaise + bankTransferAllocatedPaise;
       const outstandingPaise = (grandTotalRounded * 100) - nonCreditPaidPaise;
 
       let paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' = 'UNPAID';

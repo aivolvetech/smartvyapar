@@ -94,6 +94,9 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   purchaseCsv: (request: import('../../shared/types/transaction-csv').TransactionCsvRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.PURCHASE_CSV, request),
   dmsSession: () => ipcRenderer.invoke(IPC_CHANNELS.DMS_SESSION),
+  accounts: (request: import('../../shared/models/accounts').AccountsRequest) => ipcRenderer.invoke(IPC_CHANNELS.DMS_ACCOUNTS, request),
+  commercialNotes: (request: import('../../shared/models/commercial-note').CommercialNoteRequest) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DMS_COMMERCIAL_NOTES, request),
   dmsUsers: (request: import('../../shared/models/dms-session').DmsUserRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.DMS_USERS, request),
   dmsLogin: (username: string, password: string) => ipcRenderer.invoke(IPC_CHANNELS.DMS_LOGIN, { username, password }),

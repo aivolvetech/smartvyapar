@@ -24,7 +24,14 @@ export class SalesInvoiceRepository {
       if (filter.status) { where.push('si.status = ?'); params.push(filter.status); }
 
       const whereSql = where.join(' AND ');
-      const totalItems = Number((db.prepare(`SELECT COUNT(*) AS count FROM SalesInvoice si WHERE ${whereSql}`).get(...params) as any).count || 0);
+      const { count: totalItems, ...summary } = db.prepare(`
+        SELECT COUNT(*) count,
+          COALESCE(SUM(CASE WHEN status = 'POSTED' THEN grandTotal ELSE 0 END), 0) sales,
+          COALESCE(SUM(CASE WHEN status = 'POSTED' THEN paidAmount ELSE 0 END), 0) paid,
+          COALESCE(SUM(CASE WHEN status = 'POSTED' THEN outstandingAmount ELSE 0 END), 0) outstanding,
+          COUNT(CASE WHEN status = 'POSTED' THEN 1 END) posted
+        FROM SalesInvoice si WHERE ${whereSql}
+      `).get(...params) as { count: number; sales: number; paid: number; outstanding: number; posted: number };
       const rows = db.prepare(`
         SELECT si.id, si.invoiceNumber, si.draftReference, si.invoiceDate, si.postedAt,
                si.customerId, c.name AS customerName, c.customerCode, c.isWalkIn,
@@ -57,7 +64,7 @@ export class SalesInvoiceRepository {
         version: Number(row.version || 1),
       }));
 
-      return { items, totalItems, page, pageSize, totalPages: Math.ceil(totalItems / pageSize) };
+      return { items, totalItems, page, pageSize, totalPages: Math.ceil(totalItems / pageSize), summary };
     } catch (err: any) {
       throw new RepositoryError(`Failed to list sales history: ${err.message}`);
     }

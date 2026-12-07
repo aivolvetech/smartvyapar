@@ -7,10 +7,34 @@ import { BankingRequest } from '../../shared/models/dms-banking';
 import { DmsBankingService } from '../services/dms-banking.service';
 import { DmsReportRepository } from '../database/repositories/dms-report.repository';
 import { ShopRepository } from '../database/repositories/shop.repository';
+import { AccountsRepository } from '../database/repositories/accounts.repository';
+import type { AccountsRequest } from '../../shared/models/accounts';
+import type { CommercialNoteRequest } from '../../shared/models/commercial-note';
+import { CommercialNoteService } from '../services/commercial-note.service';
 
 const banking = new DmsBankingService();
 
 export function registerDmsSessionIpc() {
+  handleBusinessIpc(IPC_CHANNELS.DMS_COMMERCIAL_NOTES, (event, request: CommercialNoteRequest) => {
+    try {
+      const session = getDmsSession(event.sender.id);
+      if (session.user?.role !== 'ADMIN') throw new Error('Administrator access required.');
+      const shop = new ShopRepository().getShop();
+      if (!shop) throw new Error('Set up your company profile first.');
+      return { success: true, data: new CommercialNoteService().run(shop.id, session.user.username, request) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Could not save the note.' };
+    }
+  });
+  handleBusinessIpc(IPC_CHANNELS.DMS_ACCOUNTS, (_event, request: AccountsRequest) => {
+    try {
+      const shop = new ShopRepository().getShop();
+      if (!shop) return { success: false, error: 'Set up your company profile first.' };
+      return { success: true, data: new AccountsRepository().read(shop.id, request) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Could not load accounts.' };
+    }
+  });
   handleBusinessIpc(IPC_CHANNELS.DMS_USERS, (event, request: DmsUserRequest) => {
     try {
       return { success: true, data: manageDmsUsers(event.sender.id, request) };

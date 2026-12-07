@@ -76,8 +76,19 @@ async function button(label) {
 }
 
 async function screenshot(name) {
-  const result = await send('Page.captureScreenshot', { format: 'png' });
-  fs.writeFileSync(path.join(evidence, name + '.png'), Buffer.from(result.data, 'base64'));
+  const layouts = [[1366, 768, 1, '1366x768'], [1920, 1080, 1, '1920x1080']];
+  if (['01-admin-dashboard', '06-sales-invoices'].includes(name)) {
+    layouts.push([800, 600, 1, '800x600'], [1093, 614, 1.25, '125pct-emulated']);
+  }
+  for (const [width, height, deviceScaleFactor, tag] of layouts) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+    const overflow = await evaluate('document.documentElement.scrollWidth > window.innerWidth + 1');
+    assert.equal(overflow, false, `Horizontal document overflow: ${name} at ${tag}`);
+    const result = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    fs.writeFileSync(path.join(evidence, `${name}-${tag}.png`), Buffer.from(result.data, 'base64'));
+  }
+  await send('Emulation.clearDeviceMetricsOverride');
 }
 
 async function waitText(value) {
@@ -157,7 +168,55 @@ async function runSmoke() {
   await button('E-Invoice · Coming Soon');
   await waitText('Online GST E-Invoice Integration');
   results.push('E-Invoice page labels the future integration');
+  await button('Sales Invoices');
+  await waitText('Matching invoices');
+  await screenshot('06-sales-invoices');
+  await evaluate("document.querySelector('.workspace-link').click()");
+  await waitText('Invoice Details');
+  await screenshot('07-invoice-details');
+  await button('Sales Invoices');
+  const accountCheck = await evaluate(`(async () => {
+    const result = await window.smartVyapar.accounts({party:'supplier'});
+    const party = result.data.balances.find(row => row.balance > 0);
+    const detail = await window.smartVyapar.accounts({party:'supplier',partyId:party.id});
+    return { balance:party.balance, latest:detail.data.entries[0].runningBalance };
+  })()`);
+  assert.equal(accountCheck.latest, accountCheck.balance);
+  results.push('Supplier ledger running balance reconciles with outstanding');
+  for (const [kind, page] of [['CREDIT', 'Credit Notes'], ['DEBIT', 'Debit Notes']]) {
+    const posted = await evaluate(`(async () => {
+      const api = window.smartVyapar;
+      const accounts = await api.accounts({party:'customer'});
+      const customer = accounts.data.balances.find(row => row.balance > 0);
+      const kind = ${JSON.stringify(kind)};
+      const drafted = await api.commercialNotes({action:'draft',kind,customerId:customer.id,amountPaise:2500,reason:'Smoke commercial adjustment'});
+      const result = await api.commercialNotes({action:'post',kind,id:drafted.data[0].id});
+      return result.data[0].number;
+    })()`);
+    assert.ok(posted);
+    await button(page);
+    await waitText(posted);
+    await screenshot(kind === 'CREDIT' ? '11-credit-notes' : '12-debit-notes');
+  }
+  results.push('Commercial credit and debit notes post to the ledger and render with numbered documents');
+  await button('Stock');
+  await button('Stock List');
+  await waitText('SKU-1');
+  await screenshot('13-stock-summary');
+  await button('Adjust In');
+  await screenshot('14-add-stock-adjustment');
+  await button('Adjust Out');
+  await screenshot('15-stock-adjustment-out');
+  await button('POS Billing');
+  await screenshot('16-pos-billing');
+  await button('Users & Permissions');
+  await waitText('Create User');
+  await screenshot('17-users-permissions');
   await evaluate("Array.from(document.querySelectorAll('nav button')).find(button => button.textContent.includes('Purchases')).click()");
+  await waitText('SEED-1');
+  await screenshot('18-purchase-list');
+  await button('Create Purchase');
+  await screenshot('19-new-purchase');
   await button('Import Purchase CSV');
   await upload('purchase.csv', 'SupplierCode,SupplierInvoiceNumber,InvoiceDate,ProductCode,UOM,Quantity,PurchaseRate\nSUP-1,SMOKE-P-1,2026-12-07,SKU-1,PCS,2,41');
   await waitText('Import and Post');
@@ -184,6 +243,12 @@ async function runSmoke() {
   await button('Sign out');
 
   await signIn('order01', 'VyaparDemoOrder!', 'Import Sales CSV');
+  await screenshot('08-sales-orders');
+  await button('New Sales Order');
+  await waitText('Save Draft');
+  await screenshot('20-new-order');
+  assert.equal((await evaluate('window.smartVyapar.accounts({party:"customer"})')).success, false);
+  assert.equal((await evaluate('window.smartVyapar.commercialNotes({action:"list",kind:"CREDIT"})')).success, false);
   assert.equal((await evaluate('window.smartVyapar.dmsUsers({action:"list"})')).success, false);
   assert.equal((await evaluate('window.smartVyapar.banking({action:"list"})')).success, false);
   assert.equal((await evaluate('window.smartVyapar.getPurchases({})')).success, false);
@@ -205,6 +270,7 @@ async function runSmoke() {
   await button('Sign out');
 
   await signIn('banking', 'VyaparDemoBank!', 'Record Manual Payment');
+  await screenshot('21-receive-payment');
   assert.equal((await evaluate('window.smartVyapar.salesOrders({action:"list",page:1,search:"",status:""})')).success, false);
   await button('Bank Ledger');
   await waitText('DEMO-CASH-1');
@@ -222,6 +288,18 @@ async function runSmoke() {
   assert.equal(receipt.after, receipt.before - 1);
   results.push('Banking user accesses seeded manual bank ledger and cannot access sales orders');
   results.push('Banking user records and allocates a partial receipt through authenticated IPC');
+  await button('Accounts');
+  await waitText('Export Outstanding');
+  await screenshot('09-customer-outstanding');
+  await evaluate("document.querySelector('table tbody td button').click()");
+  await waitText('Debits increase customer outstanding.');
+  await screenshot('22-customer-ledger');
+  await button('Supplier Accounts');
+  await waitText('Export Outstanding');
+  await screenshot('10-supplier-outstanding');
+  await evaluate("document.querySelector('table tbody td button').click()");
+  await waitText('Credits increase supplier outstanding.');
+  await screenshot('23-supplier-ledger');
 }
 
 runSmoke().then(async () => {

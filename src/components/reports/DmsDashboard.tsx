@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DmsReport } from '../../../shared/models/dms-report';
+import { SummaryCards } from '../workspace/Workspace';
 const currency = (value: number) => new Intl.NumberFormat('en-IN', {
   style: 'currency', currency: 'INR', maximumFractionDigits: 2,
 }).format(value);
@@ -31,11 +32,12 @@ export default function DmsDashboard({ reports = false }: { reports?: boolean })
   }, []);
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p role="status">Loading distributor metrics…</p>;
-  const metrics = [
+  const metrics: [string, string | number][] = [
     ['Sales Today', currency(data.sales)], ['Orders Today', data.orders], ['Purchases Today', currency(data.purchases)],
     ['Inventory Value at Current Cost', currency(data.inventoryValue)], ['Retailer Outstanding', currency(data.receivables)],
     ['Supplier Outstanding', currency(data.payables)], ['Collections Today', currency(data.collection)],
     ['Pending Dispatch', data.pendingDispatch], ['Low Stock', data.lowStock], ['Active Retailers', data.activeRetailers],
+    ['Pending Orders', data.pendingOrders], ['Cash Book Balance', currency(data.cashBalance)], ['Bank Book Balance', currency(data.bankBalance)],
   ];
   return <section className="module-body">
     {reports ? <div className="dashboard-grid">
@@ -49,9 +51,11 @@ export default function DmsDashboard({ reports = false }: { reports?: boolean })
       <Chart title="Payment Mode Distribution" values={data.paymentModes} />
     </div> : <>
       <h2>Distributor Overview</h2>
-      <div className="dashboard-grid">{metrics.map(([label, value]) => <section className="card-surface" key={label}>
-        <h3>{label}</h3><strong>{value}</strong>
-      </section>)}</div>
+      <SummaryCards metrics={metrics.map(([label, value]) => ({ label, value }))} />
+      <div className="dashboard-grid">
+        <Chart title="Daily Sales · Last 30 Days" values={data.dailySales} />
+        <Chart title="Invoice Outstanding Aging" values={data.aging} />
+      </div>
     </>}
   </section>;
 }

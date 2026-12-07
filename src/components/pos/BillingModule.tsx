@@ -1065,12 +1065,12 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
   }
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: '1rem', height: 'calc(100vh - 120px)' }}>
+    <div className="pos-workspace" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: '1rem', height: 'calc(100vh - 120px)' }}>
       {/* Catalog & Cart Panel */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', overflowY: 'auto', paddingRight: '0.25rem' }}>
         
         {/* Customer Select, Compact Creation, Barcode scan, and Pending action */}
-        <div className="card-surface" style={{ display: 'flex', gap: '1rem', alignItems: 'center', justifyContent: 'space-between', padding: '1rem', background: 'var(--bg-surface)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+        <div className="card-surface pos-toolbar" style={{ display: 'flex', gap: '1rem', alignItems: 'center', justifyContent: 'space-between', padding: '1rem', background: 'var(--bg-surface)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Customer:</span>
             <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>

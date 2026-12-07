@@ -1,5 +1,13 @@
 # Completion report
 
+## v0.2.0 progress
+
+This build delivers the new distributor shell, shared page headers and summary cards, improved Sales Invoices and POS layouts, and a separate Accounts workspace. Administrators and Banking users can inspect customer and supplier ledgers and outstanding balances. Administrators can draft, post and reverse commercial credit and debit notes against customer accounts. The note transaction and the ledger entry commit together. Commercial notes leave stock, GST and invoice allocations alone.
+
+The full v0.2.0 completion gate remains open. Location-wise stock and transfers, dedicated returns, unified GST and State Master, statutory and supplier notes, POS settlement into Banking, advances and supplier invoice allocations, full workflow permissions, and the expanded demo dataset and reports require further work. See the [traceability matrix](15_v020_traceability.md) and [reconciliation report](16_v020_reconciliation.md).
+
+## Previous releases
+
 The offline feature branch delivers contextual purchase and sales-order CSV imports, manual purchase and order entry, purchase posting, order confirmation, shared POS invoicing, dispatch tracking, local demo authentication, manual banking, distributor reporting, and a repeatably seeded SQLCipher demo profile.
 
 The standalone Windows package uses a separate application identity and seeds its own database on first launch. Build it with `scripts\Package-DmsDemo.ps1`. The expected output for this update is `dist-package/distributor-demo/SmartVyapar-DMS-Demo-0.1.2.exe`.
