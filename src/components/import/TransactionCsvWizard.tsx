@@ -1,30 +1,72 @@
-import { useState } from 'react';
+import { DragEvent, useMemo, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, Download, FileSpreadsheet, UploadCloud } from 'lucide-react';
 import {
   PURCHASE_CSV_COLUMNS, PURCHASE_CSV_REQUIRED, SALES_CSV_COLUMNS, SALES_CSV_REQUIRED,
   TransactionCsvRequest, TransactionCsvResult,
 } from '../../../shared/types/transaction-csv';
 import { IPCResponse } from '../../../shared/types/ipc';
 import { saveCsv } from './saveCsv';
+import {
+  Button, ConfirmationDialog, DataTable, EmptyState, ErrorState, FormField, LoadingState, Select, StatusBadge,
+  SummaryCard,
+} from '../ui';
 
-export default function TransactionCsvWizard({ kind, onOpen }: { kind: 'purchase' | 'sales'; onOpen: (id: string) => void }) {
+const STEPS = [
+  '1. Upload File',
+  '2. Map Columns',
+  '3. Validate Data',
+  '4. Preview Documents',
+  '5. Import',
+  '6. Result',
+];
+
+export default function TransactionCsvWizard({
+  kind,
+  onOpen,
+}: {
+  kind: 'purchase' | 'sales';
+  onOpen: (id: string) => void;
+}) {
   const purchase = kind === 'purchase';
   const columns: readonly string[] = purchase ? PURCHASE_CSV_COLUMNS : SALES_CSV_COLUMNS;
   const required: readonly string[] = purchase ? PURCHASE_CSV_REQUIRED : SALES_CSV_REQUIRED;
   const invoke: (request: TransactionCsvRequest) => Promise<IPCResponse<TransactionCsvResult>> =
     purchase ? window.smartVyapar.purchaseCsv : window.smartVyapar.salesOrderCsv;
-  const document = purchase ? 'invoice' : 'order';
+  const documentLabel = purchase ? 'invoice' : 'order';
   const title = purchase ? 'Import Purchase CSV' : 'Import Sales CSV';
-  const [file, setFile] = useState<{ name: string; csv: string; headers: string[] }>();
+
+  const [step, setStep] = useState<number>(1);
+  const [dragOver, setDragOver] = useState(false);
+  const [file, setFile] = useState<{ name: string; size: number; csv: string; headers: string[] }>();
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [result, setResult] = useState<TransactionCsvResult>();
   const [skipBlocked, setSkipBlocked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState('');
+  const [confirmPost, setConfirmPost] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const groups = result?.groups ?? [];
-  const blocked = groups.filter(group => group.error);
-  const rowCount = groups.reduce((total, group) => total + group.rows.length, 0);
-  const invalidRows = blocked.reduce((total, group) => total + group.rows.filter(row => row.error).length, 0);
+  const blocked = groups.filter((g) => g.error);
+  const duplicateCount = groups.filter((g) => g.duplicate).length;
+  const rowCount = groups.reduce((total, g) => total + g.rows.length, 0);
+  const invalidRows = blocked.reduce((total, g) => total + g.rows.filter((r) => r.error).length, 0);
+  const validRows = Math.max(0, rowCount - invalidRows);
+
+  const flatRows = useMemo(
+    () =>
+      groups.flatMap((group) =>
+        group.rows.map((row) => ({
+          ...row,
+          groupDuplicate: group.duplicate,
+          groupError: group.error,
+          postedId: group.postedId,
+          draftId: group.draftId,
+        })),
+      ),
+    [groups],
+  );
 
   async function select(upload: File) {
     setFile(undefined);
@@ -34,15 +76,25 @@ export default function TransactionCsvWizard({ kind, onOpen }: { kind: 'purchase
     setError('');
     setBusy(true);
     try {
-      if (!/\.csv$/i.test(upload.name) || upload.size > 2_000_000) throw new Error('Select a CSV file up to 2 MB.');
+      if (!/\.csv$/i.test(upload.name) || upload.size > 2_000_000) {
+        throw new Error('Select a CSV file up to 2 MB.');
+      }
       const csv = await upload.text();
       const response = await invoke({ csv });
-      if (!response.success || !response.data) throw new Error(response.error || 'CSV could not be read.');
+      if (!response.success || !response.data) {
+        throw new Error(response.error || 'CSV could not be read.');
+      }
       const { headers } = response.data;
-      setFile({ name: upload.name, csv, headers });
-      setMapping(Object.fromEntries(columns.map(column => [
-        column, headers.find(header => header.toLowerCase() === column.toLowerCase()) ?? '',
-      ])));
+      setFile({ name: upload.name, size: upload.size, csv, headers });
+      setMapping(
+        Object.fromEntries(
+          columns.map((column) => [
+            column,
+            headers.find((header) => header.toLowerCase() === column.toLowerCase()) ?? '',
+          ]),
+        ),
+      );
+      setStep(2);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -52,19 +104,23 @@ export default function TransactionCsvWizard({ kind, onOpen }: { kind: 'purchase
 
   async function run(importDrafts: boolean, postPurchases = false) {
     if (!file) return;
-    if (postPurchases) {
-      const ready = groups.filter(group => !group.error);
-      const quantity = ready.flatMap(group => group.rows).reduce((total, row) => total + Number(row.quantity), 0);
-      const amount = ready.reduce((total, group) => total + (group.total ?? 0), 0);
-      if (!window.confirm(`Post ${ready.length} purchase invoices for INR ${amount.toFixed(2)}? Total quantity across listed units: ${quantity}. This adds stock and updates supplier outstanding.`)) return;
-    }
     setBusy(true);
     setError('');
+    if (importDrafts) setStep(5);
     try {
-      const response = await invoke({ csv: file.csv, mapping, importDrafts, skipBlocked, postPurchases });
-      if (!response.success || !response.data) throw new Error(response.error || 'CSV processing failed.');
+      const response = await invoke({
+        csv: file.csv,
+        mapping,
+        importDrafts,
+        skipBlocked,
+        postPurchases,
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error || 'CSV processing failed.');
+      }
       setResult(response.data);
       setFinished(importDrafts);
+      setStep(importDrafts ? 6 : 3);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -75,70 +131,330 @@ export default function TransactionCsvWizard({ kind, onOpen }: { kind: 'purchase
   function downloadErrors() {
     saveCsv(`${kind}_import_errors.csv`, [
       ['CSV Record', 'Reference', purchase ? 'Supplier' : 'Retailer', 'Product', 'Quantity', 'Error'],
-      ...blocked.flatMap(group => group.rows.map(row => [
-        row.rowNumber, row.reference, row.party, row.product, row.quantity, row.error || group.error || '',
-      ])),
+      ...blocked.flatMap((group) =>
+        group.rows.map((row) => [
+          row.rowNumber,
+          row.reference,
+          row.party,
+          row.product,
+          row.quantity,
+          row.error || group.error || '',
+        ]),
+      ),
     ]);
   }
 
-  return <section aria-label={title} className="card-surface">
-    <h2>{title}</h2>
-    <p>Review grouped {document}s before creating drafts.</p>
-    <div className="module-toolbar">
-    <button className="app-btn" type="button" onClick={() => saveCsv(`${kind}_import_template.csv`, [[...columns]])}>Download CSV Template</button>
-    <label> Upload CSV <input aria-label="Upload CSV" type="file" accept=".csv,text/csv" disabled={busy} onChange={event => {
-      const upload = event.target.files?.[0];
-      event.target.value = '';
-      if (upload) void select(upload);
-    }} /></label>
-    </div>
-    {error && <p role="alert">{error}</p>}
-    {busy && <p role="status">Processing CSV…</p>}
-    {file && <details open={!result} className="csv-mapping">
-      <summary>Map columns for {file.name}</summary>
-      <fieldset disabled={busy}>
-      <div className="csv-mapping-grid">
-        {columns.map(column => <label key={column}>
-          {column}{required.includes(column) ? ' *' : ''}
-          <select className="form-input" value={mapping[column]} onChange={event => {
-            setMapping({ ...mapping, [column]: event.target.value });
-            setResult(undefined);
-            setFinished(false);
-            setSkipBlocked(false);
-          }}>
-            <option value="">Select column</option>
-            {file.headers.map(header => <option key={header}>{header}</option>)}
-          </select>
-        </label>)}
+  function handleDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDragOver(false);
+    const dropped = e.dataTransfer.files?.[0];
+    if (dropped) void select(dropped);
+  }
+
+  const readyGroups = groups.filter((g) => !g.error);
+  const readyAmount = readyGroups.reduce((sum, g) => sum + (g.total ?? 0), 0);
+
+  return (
+    <section aria-label={title} className="sv-card">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+        <div>
+          <h2 className="sv-section-title">{title}</h2>
+          <p className="sv-section-sub" style={{ marginBottom: 0 }}>
+            Follow the 6-step wizard to map, validate, preview grouped {documentLabel}s, and import atomically.
+          </p>
+        </div>
+        <Button onClick={() => saveCsv(`${kind}_import_template.csv`, [[...columns]])}>
+          <Download size={15} />
+          <span>Download CSV Template</span>
+        </Button>
       </div>
-      <button className="app-btn btn-primary" type="button" onClick={() => void run(false)}>Validate and Preview</button>
-      </fieldset>
-    </details>}
-    {result && <>
-      <p role="status">{rowCount} rows · {invalidRows} row errors · {groups.length} {document}s · {blocked.length} blocked · {groups.filter(group => group.duplicate).length} duplicates</p>
-      {finished && <p role="status">{groups.filter(group => group.draftId).length} drafts created. {purchase && `${groups.filter(group => group.postedId).length} invoices posted.`}</p>}
-      <div className="module-toolbar">
-      {!!blocked.length && <button className="app-btn" type="button" onClick={downloadErrors}>Download Errors</button>}
-      {!!blocked.length && !finished && <label>
-        <input type="checkbox" checked={skipBlocked} onChange={event => setSkipBlocked(event.target.checked)} /> Skip blocked {document}s
-      </label>}
-      {!finished && <button className="app-btn btn-primary" type="button" disabled={busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
-        onClick={() => void run(true)}>Import Valid {purchase ? 'Invoices' : 'Orders'} as Drafts</button>}
-      {purchase && !finished && <button className="app-btn" type="button" disabled={busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
-        onClick={() => void run(true, true)}>Import and Post</button>}
+
+      <div className="sv-stepper" aria-label="Import steps">
+        {STEPS.map((label, idx) => {
+          const num = idx + 1;
+          const active = step === num;
+          const done = step > num || (num === 6 && finished);
+          return (
+            <div key={label} className={`sv-step${active ? ' is-active' : ''}${done ? ' is-done' : ''}`}>
+              {done ? <CheckCircle2 size={14} /> : null}
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+            </div>
+          );
+        })}
       </div>
-      <div style={{ overflow: 'auto', maxHeight: 480 }}>
-        <table className="data-table">
-          <thead><tr>{['CSV Record', 'Reference', purchase ? 'Supplier' : 'Retailer', 'Product', 'Quantity', 'Amount', 'Status', 'Details'].map(label => <th key={label}>{label}</th>)}</tr></thead>
-          <tbody>{groups.flatMap(group => group.rows.map(row => <tr key={row.rowNumber}>
-            <td>{row.rowNumber}</td><td>{row.reference}</td><td>{row.party}</td><td>{row.product}</td>
-            <td>{row.quantity}</td><td>{row.amount?.toFixed(2)}</td>
-            <td>{group.duplicate ? 'Duplicate' : group.error ? 'Blocked' : group.postedId ? 'Posted' : group.draftId ? 'Imported' : 'Valid'}</td>
-            <td>{row.error || group.error || ((group.postedId || group.draftId) &&
-              <button type="button" onClick={() => onOpen((group.postedId || group.draftId)!)}>{group.postedId ? 'Open Purchase' : 'Open Draft'}</button>)}</td>
-          </tr>))}</tbody>
-        </table>
+
+      <ErrorState message={error} />
+
+      {/* Step 1: Upload File */}
+      <div
+        className={`sv-dropzone${dragOver ? ' is-dragover' : ''}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragOver(true);
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={handleDrop}
+        onClick={() => fileInputRef.current?.click()}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+        }}
+      >
+        <input
+          ref={fileInputRef}
+          aria-label="Upload CSV"
+          type="file"
+          accept=".csv,text/csv"
+          disabled={busy}
+          style={{ display: 'none' }}
+          onChange={(event) => {
+            const upload = event.target.files?.[0];
+            event.target.value = '';
+            if (upload) void select(upload);
+          }}
+        />
+        <UploadCloud size={28} color="#2563EB" style={{ marginBottom: 8 }} />
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#0F172A' }}>
+          {file ? `${file.name} (${(file.size / 1024).toFixed(1)} KB)` : 'Drag & drop CSV file here, or click to browse'}
+        </div>
+        <div style={{ fontSize: 13, color: '#64748B', marginTop: 4 }}>
+          Supports `.csv` files up to 2 MB. Grouped by {purchase ? 'supplier invoice' : 'order reference'}.
+        </div>
       </div>
-    </>}
-  </section>;
+
+      {busy && (
+        <div style={{ marginTop: 16 }}>
+          <LoadingState message={step === 5 ? 'Importing validated documents…' : 'Processing CSV…'} />
+        </div>
+      )}
+
+      {/* Step 2: Map Columns */}
+      {file && !busy && (
+        <div style={{ marginTop: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h3 className="sv-section-title" style={{ margin: 0 }}>
+              <FileSpreadsheet size={16} style={{ marginRight: 6, verticalAlign: 'middle' }} />
+              Map Columns — {file.name}
+            </h3>
+            <Button variant="primary" disabled={busy} onClick={() => void run(false)}>
+              Validate &amp; Preview
+            </Button>
+          </div>
+          <div className="sv-form-grid">
+            {columns.map((column) => (
+              <FormField key={column} label={column} required={required.includes(column)}>
+                <Select
+                  value={mapping[column] ?? ''}
+                  onChange={(event) => {
+                    setMapping({ ...mapping, [column]: event.target.value });
+                    setResult(undefined);
+                    setFinished(false);
+                    setSkipBlocked(false);
+                    setStep(2);
+                  }}
+                >
+                  <option value="">Select CSV column</option>
+                  {file.headers.map((header) => (
+                    <option key={header} value={header}>
+                      {header}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Steps 3-6: Validation, Preview, Import & Result */}
+      {result && !busy && (
+        <div style={{ marginTop: 22 }}>
+          <div className="sv-kpi-grid">
+            <SummaryCard label="Total Records" value={rowCount} />
+            <SummaryCard label="Valid Records" value={validRows} />
+            <SummaryCard label="Invalid Records" value={invalidRows} />
+            <SummaryCard label="Duplicate Groups" value={duplicateCount} />
+            <SummaryCard label="Document Groups" value={groups.length} hint={`${blocked.length} blocked`} />
+          </div>
+
+          {finished && (
+            <div className="sv-alert sv-alert-success" role="status">
+              <CheckCircle2 size={18} />
+              <span>
+                Import completed: {groups.filter((g) => g.draftId).length} drafts created.
+                {purchase ? ` ${groups.filter((g) => g.postedId).length} invoices posted.` : ''}
+              </span>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              {step === 3 && (
+                <Button variant="primary" onClick={() => setStep(4)}>
+                  Continue to Document Preview
+                </Button>
+              )}
+              {!!blocked.length && (
+                <Button onClick={downloadErrors}>
+                  <Download size={14} />
+                  <span>Download Error Report</span>
+                </Button>
+              )}
+              {!!blocked.length && !finished && (
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={skipBlocked}
+                    onChange={(event) => setSkipBlocked(event.target.checked)}
+                  />
+                  <span>Skip blocked {documentLabel}s ({blocked.length})</span>
+                </label>
+              )}
+            </div>
+
+            {!finished && (
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <Button
+                  variant="primary"
+                  disabled={busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
+                  onClick={() => void run(true)}
+                >
+                  Import Valid {purchase ? 'Invoices' : 'Orders'} as Drafts
+                </Button>
+                {purchase && (
+                  <Button
+                    disabled={busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
+                    onClick={() => setConfirmPost(true)}
+                  >
+                    Import and Post
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {step >= 4 && (
+            <div style={{ marginBottom: 16 }}>
+              <h3 className="sv-section-title" style={{ marginBottom: 8 }}>Grouped Document Preview</h3>
+              <DataTable
+                columns={[
+                  { key: 'reference', header: 'Reference', render: (g) => <strong>{g.rows[0]?.reference || '—'}</strong> },
+                  { key: 'party', header: purchase ? 'Supplier' : 'Retailer', render: (g) => g.rows[0]?.party || '—' },
+                  { key: 'lines', header: 'Lines', align: 'right', render: (g) => g.rows.length },
+                  {
+                    key: 'total',
+                    header: 'Estimated Total',
+                    align: 'right',
+                    render: (g) => (g.total != null ? `₹${g.total.toFixed(2)}` : '—'),
+                  },
+                  {
+                    key: 'status',
+                    header: 'Group Status',
+                    render: (g) => (
+                      <StatusBadge
+                        status={
+                          g.duplicate
+                            ? 'DUPLICATE'
+                            : g.error
+                              ? 'BLOCKED'
+                              : g.postedId
+                                ? 'POSTED'
+                                : g.draftId
+                                  ? 'IMPORTED'
+                                  : 'VALID'
+                        }
+                      />
+                    ),
+                  },
+                  {
+                    key: 'open',
+                    header: 'Action',
+                    align: 'right',
+                    render: (g) =>
+                      g.postedId || g.draftId ? (
+                        <Button size="sm" onClick={() => onOpen((g.postedId || g.draftId)!)}>
+                          {g.postedId ? 'Open Purchase' : 'Open Draft'}
+                        </Button>
+                      ) : g.error ? (
+                        <span style={{ color: '#DC2626', fontSize: 12.5 }}>{g.error}</span>
+                      ) : (
+                        <span style={{ color: '#16A34A', fontSize: 12.5 }}>Ready</span>
+                      ),
+                  },
+                ]}
+                rows={groups}
+                rowKey={(g, i) => `${g.rows[0]?.reference ?? 'grp'}-${i}`}
+              />
+            </div>
+          )}
+
+          <h3 className="sv-section-title" style={{ marginBottom: 8 }}>Row Validation Table</h3>
+          <DataTable
+            columns={[
+              { key: 'rowNumber', header: 'CSV Row #', align: 'right', render: (r) => r.rowNumber },
+              { key: 'reference', header: 'Reference', render: (r) => r.reference },
+              { key: 'party', header: purchase ? 'Supplier' : 'Retailer', render: (r) => r.party },
+              { key: 'product', header: 'Product', render: (r) => r.product },
+              { key: 'quantity', header: 'Qty', align: 'right', render: (r) => r.quantity },
+              {
+                key: 'amount',
+                header: 'Amount',
+                align: 'right',
+                render: (r) => (r.amount != null ? `₹${r.amount.toFixed(2)}` : '—'),
+              },
+              {
+                key: 'status',
+                header: 'Status',
+                render: (r) => (
+                  <StatusBadge
+                    status={
+                      r.groupDuplicate
+                        ? 'DUPLICATE'
+                        : r.groupError || r.error
+                          ? 'BLOCKED'
+                          : r.postedId
+                            ? 'POSTED'
+                            : r.draftId
+                              ? 'IMPORTED'
+                              : 'VALID'
+                    }
+                  />
+                ),
+              },
+              {
+                key: 'details',
+                header: 'Error / Details',
+                render: (r) =>
+                  r.error || r.groupError ? (
+                    <span style={{ color: '#DC2626', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <AlertCircle size={13} />
+                      <span>{r.error || r.groupError}</span>
+                    </span>
+                  ) : (
+                    <span style={{ color: '#16A34A' }}>Valid</span>
+                  ),
+              },
+            ]}
+            rows={flatRows}
+            rowKey={(r) => String(r.rowNumber)}
+            empty={<EmptyState title="No CSV rows parsed" />}
+          />
+        </div>
+      )}
+
+      <ConfirmationDialog
+        open={confirmPost}
+        title="Import and Post Purchase Invoices"
+        message={`Post ${readyGroups.length} purchase invoices for ₹${readyAmount.toFixed(2)}? This adds stock and updates supplier outstanding.`}
+        confirmLabel="Import & Post"
+        busy={busy}
+        onCancel={() => setConfirmPost(false)}
+        onConfirm={() => {
+          setConfirmPost(false);
+          void run(true, true);
+        }}
+      />
+    </section>
+  );
 }

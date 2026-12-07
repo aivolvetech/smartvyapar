@@ -160,10 +160,10 @@ function createWindow() {
   logInfo(`Resolved preload script path: ${preloadPath}`);
 
   mainWindow = new BrowserWindow({
-    width: process.env.SMART_VYAPAR_ELECTRON_SMOKE === 'true' ? 1366 : 1000,
-    height: process.env.SMART_VYAPAR_ELECTRON_SMOKE === 'true' ? 768 : 750,
-    minWidth: 800,
-    minHeight: 600,
+    width: 1366,
+    height: 768,
+    minWidth: 1024,
+    minHeight: 680,
     title: 'Smart Vyapar',
     show: true,
     webPreferences: {
@@ -182,7 +182,10 @@ function createWindow() {
   });
 
   mainWindow.webContents.once('did-finish-load', () => {
-    if (mainWindow === windowRef) ensureMainWindowVisibleAndFocused();
+    if (mainWindow === windowRef) {
+      windowRef.webContents.setZoomFactor(1);
+      ensureMainWindowVisibleAndFocused();
+    }
   });
 
   setTimeout(() => {

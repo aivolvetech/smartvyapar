@@ -1,0 +1,188 @@
+export type DmsRouteId =
+  | 'dashboard'
+  | 'purchases-all'
+  | 'purchases-draft'
+  | 'purchases-posted'
+  | 'purchases-returns'
+  | 'purchases-cancelled'
+  | 'sales-orders-all'
+  | 'sales-orders-draft'
+  | 'sales-orders-confirmed'
+  | 'sales-orders-invoiced'
+  | 'sales-invoices'
+  | 'pos-billing'
+  | 'sales-returns'
+  | 'sales-orders-cancelled'
+  | 'sales-invoices-cancelled'
+  | 'e-invoice'
+  | 'inventory-summary'
+  | 'inventory-add'
+  | 'inventory-transactions'
+  | 'inventory-adjustment'
+  | 'inventory-transfer'
+  | 'inventory-locations'
+  | 'banking-accounts'
+  | 'banking-cash'
+  | 'banking-receive'
+  | 'banking-make'
+  | 'banking-transactions'
+  | 'banking-reconciliation'
+  | 'accounts-customer-ledger'
+  | 'accounts-supplier-ledger'
+  | 'accounts-credit-notes'
+  | 'accounts-debit-notes'
+  | 'accounts-customer-outstanding'
+  | 'accounts-supplier-outstanding'
+  | 'masters-customers'
+  | 'masters-suppliers'
+  | 'masters-products'
+  | 'masters-price-books'
+  | 'masters-brands'
+  | 'masters-categories'
+  | 'masters-units'
+  | 'masters-tax'
+  | 'masters-states'
+  | 'reports-sales'
+  | 'reports-purchase'
+  | 'reports-stock'
+  | 'reports-stock-transfer'
+  | 'reports-stock-adjustment'
+  | 'reports-gst'
+  | 'reports-return'
+  | 'reports-outstanding'
+  | 'reports-collection'
+  | 'reports-notes'
+  | 'settings-company'
+  | 'settings-users'
+  | 'settings-invoice'
+  | 'settings-number-series'
+  | 'settings-import'
+  | 'settings-backup';
+
+export interface DmsNavEntry {
+  id: DmsRouteId;
+  label: string;
+  group: string;
+  description: string;
+  statusTag?: 'Pending' | 'Soon';
+}
+
+export interface DmsNavGroup {
+  key: string;
+  label: string;
+  entries: DmsNavEntry[];
+}
+
+export const DMS_NAV_GROUPS: DmsNavGroup[] = [
+  {
+    key: 'Purchase',
+    label: 'Purchase',
+    entries: [
+      { id: 'purchases-all', label: 'All Purchases', group: 'Purchase', description: 'Create, review, and post supplier purchase bills.' },
+      { id: 'purchases-draft', label: 'Draft Purchases', group: 'Purchase', description: 'Draft purchase bills awaiting verification and posting.' },
+      { id: 'purchases-posted', label: 'Posted Purchases', group: 'Purchase', description: 'Posted supplier purchase bills reflected in stock and ledger.' },
+      { id: 'purchases-returns', label: 'Purchase Returns', group: 'Purchase', description: 'Debit-side supplier purchase returns workflow.', statusTag: 'Pending' },
+      { id: 'purchases-cancelled', label: 'Cancelled Purchases', group: 'Purchase', description: 'Cancelled purchase bills with audit trail.' },
+    ],
+  },
+  {
+    key: 'Sales',
+    label: 'Sales',
+    entries: [
+      { id: 'sales-orders-all', label: 'All Orders', group: 'Sales', description: 'Manage distributor sales orders, confirmations, and dispatch.' },
+      { id: 'sales-orders-draft', label: 'Draft Orders', group: 'Sales', description: 'Sales orders saved as draft before confirmation.' },
+      { id: 'sales-orders-confirmed', label: 'Confirmed Orders', group: 'Sales', description: 'Confirmed orders ready to be invoiced.' },
+      { id: 'sales-orders-invoiced', label: 'Invoiced Orders', group: 'Sales', description: 'Orders converted to credit sales invoices.' },
+      { id: 'sales-invoices', label: 'Sales Invoices', group: 'Sales', description: 'Posted sales invoices, collections, and receipt printing.' },
+      { id: 'pos-billing', label: 'POS Billing', group: 'Sales', description: 'Fast counter billing, barcode scan, and UPI checkout.' },
+      { id: 'sales-returns', label: 'Sales Returns', group: 'Sales', description: 'Customer sales return and restock workflow.', statusTag: 'Pending' },
+      { id: 'sales-orders-cancelled', label: 'Cancelled Orders', group: 'Sales', description: 'Cancelled sales orders with cancellation reasons.' },
+      { id: 'sales-invoices-cancelled', label: 'Cancelled Invoices', group: 'Sales', description: 'Cancelled sales invoices and reversed stock entries.' },
+      { id: 'e-invoice', label: 'E-Invoice', group: 'Sales', description: 'GST e-Invoice IRN and QR generation.', statusTag: 'Soon' },
+    ],
+  },
+  {
+    key: 'Inventory',
+    label: 'Inventory',
+    entries: [
+      { id: 'inventory-summary', label: 'Stock Summary', group: 'Inventory', description: 'Current stock on hand, valuation, and smart reorder alerts.' },
+      { id: 'inventory-add', label: 'Add Stock', group: 'Inventory', description: 'Record opening stock and stock additions.' },
+      { id: 'inventory-transactions', label: 'Stock Transactions', group: 'Inventory', description: 'Complete inventory movement and ledger history.' },
+      { id: 'inventory-adjustment', label: 'Stock Adjustment', group: 'Inventory', description: 'Adjust stock for damage, expiry, loss, or count variance.' },
+      { id: 'inventory-transfer', label: 'Stock Transfer', group: 'Inventory', description: 'Inter-warehouse stock transfer vouchers.', statusTag: 'Pending' },
+      { id: 'inventory-locations', label: 'Stock Locations', group: 'Inventory', description: 'Godown and warehouse location master.', statusTag: 'Pending' },
+    ],
+  },
+  {
+    key: 'Banking',
+    label: 'Banking',
+    entries: [
+      { id: 'banking-accounts', label: 'Bank Accounts', group: 'Banking', description: 'Manage bank books and opening balances.' },
+      { id: 'banking-cash', label: 'Cash Account', group: 'Banking', description: 'Review cash-in-hand books and cash movements.' },
+      { id: 'banking-receive', label: 'Receive Payment', group: 'Banking', description: 'Record retailer/customer invoice collections.' },
+      { id: 'banking-make', label: 'Make Payment', group: 'Banking', description: 'Record supplier outstanding payments.' },
+      { id: 'banking-transactions', label: 'Bank Transactions', group: 'Banking', description: 'Review cash and bank ledger entries.' },
+      { id: 'banking-reconciliation', label: 'Reconciliation', group: 'Banking', description: 'Mark bank entries reconciled and verify book balances.' },
+    ],
+  },
+  {
+    key: 'Accounts',
+    label: 'Accounts',
+    entries: [
+      { id: 'accounts-customer-ledger', label: 'Customer Ledger', group: 'Accounts', description: 'Customer transaction ledger with running balance.' },
+      { id: 'accounts-supplier-ledger', label: 'Supplier Ledger', group: 'Accounts', description: 'Supplier transaction ledger with running balance.' },
+      { id: 'accounts-credit-notes', label: 'Credit Notes', group: 'Accounts', description: 'Commercial credit notes for customer adjustments.' },
+      { id: 'accounts-debit-notes', label: 'Debit Notes', group: 'Accounts', description: 'Commercial debit notes for customer adjustments.' },
+      { id: 'accounts-customer-outstanding', label: 'Customer Outstanding', group: 'Accounts', description: 'Receivables aging and customer due balances.' },
+      { id: 'accounts-supplier-outstanding', label: 'Supplier Outstanding', group: 'Accounts', description: 'Payables and supplier due balances.' },
+    ],
+  },
+  {
+    key: 'Masters',
+    label: 'Masters',
+    entries: [
+      { id: 'masters-customers', label: 'Customers', group: 'Masters', description: 'Retailer & customer directory, credit limits, and payments.' },
+      { id: 'masters-suppliers', label: 'Suppliers', group: 'Masters', description: 'Vendor & supplier directory and GST details.' },
+      { id: 'masters-products', label: 'Products', group: 'Masters', description: 'Product catalog, barcodes, HSN, and pricing.' },
+      { id: 'masters-price-books', label: 'Price Books', group: 'Masters', description: 'Manage selling, wholesale, and MRP tiers across products.' },
+      { id: 'masters-brands', label: 'Brands', group: 'Masters', description: 'Manage product brands.' },
+      { id: 'masters-categories', label: 'Categories', group: 'Masters', description: 'Manage product categories and display order.' },
+      { id: 'masters-units', label: 'Units', group: 'Masters', description: 'Units of measure and decimal precision.' },
+      { id: 'masters-tax', label: 'GST & Tax', group: 'Masters', description: 'Configured GST slabs and tax rates.' },
+      { id: 'masters-states', label: 'States', group: 'Masters', description: 'GST state codes and place-of-supply master.', statusTag: 'Pending' },
+    ],
+  },
+  {
+    key: 'Reports',
+    label: 'Reports',
+    entries: [
+      { id: 'reports-sales', label: 'Sales Report', group: 'Reports', description: 'Daily & monthly sales, top products, and top retailers.' },
+      { id: 'reports-purchase', label: 'Purchase Report', group: 'Reports', description: 'Monthly supplier purchases and procurement trends.' },
+      { id: 'reports-stock', label: 'Stock Report', group: 'Reports', description: 'Inventory valuation and low-stock summary.' },
+      { id: 'reports-stock-transfer', label: 'Stock Transfer Report', group: 'Reports', description: 'Inter-location stock transfer summary.', statusTag: 'Pending' },
+      { id: 'reports-stock-adjustment', label: 'Stock Adjustment Report', group: 'Reports', description: 'Damage, expiry, and stock variance audit report.', statusTag: 'Pending' },
+      { id: 'reports-gst', label: 'GST Report', group: 'Reports', description: 'GSTR-1 / GSTR-3B tax summary report.', statusTag: 'Pending' },
+      { id: 'reports-return', label: 'Return Report', group: 'Reports', description: 'Sales and purchase return register.', statusTag: 'Pending' },
+      { id: 'reports-outstanding', label: 'Outstanding Report', group: 'Reports', description: 'Invoice aging and customer/supplier dues.' },
+      { id: 'reports-collection', label: 'Collection Report', group: 'Reports', description: 'Payment mode distribution and daily collections.' },
+      { id: 'reports-notes', label: 'Credit and Debit Note Report', group: 'Reports', description: 'Commercial credit and debit note register.' },
+    ],
+  },
+  {
+    key: 'Settings',
+    label: 'Settings',
+    entries: [
+      { id: 'settings-company', label: 'Company Profile', group: 'Settings', description: 'Distributor business profile, GSTIN, and UPI settings.' },
+      { id: 'settings-users', label: 'Users & Permissions', group: 'Settings', description: 'Manage local DMS operators, roles, and passwords.' },
+      { id: 'settings-invoice', label: 'Invoice Settings', group: 'Settings', description: 'Invoice print layout, terms, and tax display preferences.', statusTag: 'Pending' },
+      { id: 'settings-number-series', label: 'Number Series', group: 'Settings', description: 'Document prefix and numbering sequence rules.', statusTag: 'Pending' },
+      { id: 'settings-import', label: 'Import Master Data', group: 'Settings', description: 'Bulk import products, customers, and suppliers from CSV/Excel.' },
+      { id: 'settings-backup', label: 'Backup & Restore', group: 'Settings', description: 'Full data export, re-import, and encrypted backup management.' },
+    ],
+  },
+];
+
+export const DMS_ROUTE_META: Record<DmsRouteId, DmsNavEntry> = {
+  dashboard: { id: 'dashboard', label: 'Dashboard', group: 'Overview', description: 'Real-time distributor sales, orders, inventory, receivables, and cash/bank summary.' },
+  ...Object.fromEntries(DMS_NAV_GROUPS.flatMap((g) => g.entries.map((e) => [e.id, e]))) as Record<Exclude<DmsRouteId, 'dashboard'>, DmsNavEntry>,
+};

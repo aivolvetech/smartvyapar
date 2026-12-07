@@ -1,0 +1,11 @@
+# SmartVyapar DMS — UI Component Coverage Matrix
+
+| Shared Component | Source File | Primary Modules Using Component |
+| :--- | :--- | :--- |
+| `AppShell`, `Sidebar`, `SidebarGroup`, `SidebarItem`, `TopHeader`, `Breadcrumb`, `PageHeader` | [AppShell.tsx](file:///e:/Project/Mobile%20Smart%20Vyapar/src/components/ui/AppShell.tsx) | `App.tsx`, `DesktopRoot.tsx`, `SalesOrderModule.tsx`, `SalesHistoryModule.tsx`, `PurchaseModule.tsx`, `PurchaseList.tsx` |
+| `Button`, `Input`, `Select`, `SearchableSelect`, `DatePicker`, `Textarea`, `FormField`, `FormSection` | [Controls.tsx](file:///e:/Project/Mobile%20Smart%20Vyapar/src/components/ui/Controls.tsx) | `SalesOrderModule.tsx`, `SalesHistoryModule.tsx`, `PurchaseList.tsx`, `TransactionCsvWizard.tsx`, `BankingModule.tsx`, `PendingModuleView.tsx` |
+| `SummaryCard`, `DataTable`, `StatusBadge`, `Tabs`, `FilterBar`, `Pagination`, `StickyActionFooter` | [DataDisplay.tsx](file:///e:/Project/Mobile%20Smart%20Vyapar/src/components/ui/DataDisplay.tsx) | `SalesOrderModule.tsx`, `SalesHistoryModule.tsx`, `PurchaseList.tsx`, `TransactionCsvWizard.tsx`, `BankingModule.tsx` |
+| `DropdownMenu`, `Modal`, `Drawer`, `ConfirmationDialog`, `Toast`, `LoadingState`, `EmptyState`, `ErrorState` | [Overlays.tsx](file:///e:/Project/Mobile%20Smart%20Vyapar/src/components/ui/Overlays.tsx) | `SalesOrderModule.tsx`, `SalesHistoryModule.tsx`, `PurchaseList.tsx`, `TransactionCsvWizard.tsx`, `BankingModule.tsx` |
+| `CustomerLookup`, `SupplierLookup`, `ProductLookup`, `DocumentLineEditor`, `DocumentTotals`, `GSTSummary` | [DomainLookups.tsx](file:///e:/Project/Mobile%20Smart%20Vyapar/src/components/ui/DomainLookups.tsx) | `SalesOrderModule.tsx` (New Sales Order & Line Editor) |
+| `TransactionCsvWizard` (6-Step) | [TransactionCsvWizard.tsx](file:///e:/Project/Mobile%20Smart%20Vyapar/src/components/import/TransactionCsvWizard.tsx) | `PurchaseModule.tsx`, `SalesOrderModule.tsx` |
+| Global `.sv-shell` CSS baseline | [design-system.css](file:///e:/Project/Mobile%20Smart%20Vyapar/src/styles/design-system.css) | All legacy and DMS modules (`BillingModule`, `InventoryModule`, `CustomerModule`, `SupplierModule`, `ProductModule`, `AccountsModule`, `CommercialNotesModule`, `DmsUsersModule`, `DmsDashboard`) |

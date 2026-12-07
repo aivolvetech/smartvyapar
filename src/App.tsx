@@ -113,6 +113,9 @@ import BulkImportModule from './components/import/BulkImportModule';
 import CustomerModule from './components/customers/CustomerModule';
 import BillingModule from './components/pos/BillingModule';
 import SalesHistoryModule from './components/sales/SalesHistoryModule';
+import {
+  BarChart3, BookOpen, Boxes, Database, Landmark, LayoutDashboard, Settings, ShoppingBag, TrendingUp,
+} from 'lucide-react';
 import SalesOrderModule from './components/sales/SalesOrderModule';
 import BankingModule from './components/banking/BankingModule';
 import DmsDashboard from './components/reports/DmsDashboard';
@@ -120,6 +123,9 @@ import DmsUsersModule from './components/settings/DmsUsersModule';
 import AccountsModule from './components/accounts/AccountsModule';
 import CommercialNotesModule from './components/accounts/CommercialNotesModule';
 import { WorkspaceHeader, WorkspacePage } from './components/workspace/Workspace';
+import { AppShell, PageHeader, Sidebar, SidebarGroup, SidebarItem, TopHeader } from './components/ui';
+import { DMS_NAV_GROUPS, DMS_ROUTE_META, DmsRouteId } from './navigation/dmsNavigation';
+import { PendingModuleView } from './components/workspace/PendingModuleView';
 import PrintableReceipt from './components/sales/PrintableReceipt';
 import DataManagementModule from './components/data-management/DataManagementModule';
 
@@ -971,7 +977,31 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
   const [inventoryDashboard, setInventoryDashboard] = useState<InventoryDashboardSummary | null>(null);
   const [purchaseDashboard, setPurchaseDashboard] = useState<PurchaseDashboardSummary | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
+  const [dmsRoute, setDmsRoute] = useState<DmsRouteId>('dashboard');
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({ Sales: true });
   const [resumeSalesInvoiceId, setResumeSalesInvoiceId] = useState<string | null>(null);
+
+  const navigateDms = (route: DmsRouteId) => {
+    setDmsRoute(route);
+    const meta = DMS_ROUTE_META[route];
+    if (meta && meta.group !== 'Overview') {
+      setExpandedGroups((prev) => ({ ...prev, [meta.group]: true }));
+    }
+  };
+
+  const groupIcon = (key: string) => {
+    switch (key) {
+      case 'Purchase': return <ShoppingBag size={17} />;
+      case 'Sales': return <TrendingUp size={17} />;
+      case 'Inventory': return <Boxes size={17} />;
+      case 'Banking': return <Landmark size={17} />;
+      case 'Accounts': return <BookOpen size={17} />;
+      case 'Masters': return <Database size={17} />;
+      case 'Reports': return <BarChart3 size={17} />;
+      case 'Settings': return <Settings size={17} />;
+      default: return <LayoutDashboard size={17} />;
+    }
+  };
   const [preselectedImportType, setPreselectedImportType] = useState<ImportType | null>(null);
   const [printData, setPrintData] = useState<any>(null);
 
@@ -1378,7 +1408,301 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
     return dbStatus?.state === 'CONNECTED' ? 'pill-badge badge-connected' : 'pill-badge badge-offline';
   };
 
-  // Render Main Layout Shell
+  // Render DMS Workspace Shell when authenticated via DesktopRoot
+  if (onLogout) {
+    const routeMeta = DMS_ROUTE_META[dmsRoute];
+    const selfHeaderRoutes: DmsRouteId[] = [
+      'purchases-all',
+      'purchases-draft',
+      'purchases-posted',
+      'purchases-cancelled',
+      'sales-orders-all',
+      'sales-orders-draft',
+      'sales-orders-confirmed',
+      'sales-orders-invoiced',
+      'sales-orders-cancelled',
+      'sales-invoices',
+      'sales-invoices-cancelled',
+    ];
+    const hasOwnHeader = selfHeaderRoutes.includes(dmsRoute);
+
+    return (
+      <>
+        <AppShell
+          collapsed={sidebarCollapsed}
+          sidebar={
+            <Sidebar
+              collapsed={sidebarCollapsed}
+              username={username || 'admin'}
+              roleLabel="Administrator"
+              onLogout={onLogout}
+            >
+              <SidebarItem
+                icon={<LayoutDashboard size={17} />}
+                label="Dashboard"
+                collapsed={sidebarCollapsed}
+                active={dmsRoute === 'dashboard'}
+                onClick={() => navigateDms('dashboard')}
+              />
+              {DMS_NAV_GROUPS.map((group) => {
+                const isGroupActive = group.entries.some((e) => e.id === dmsRoute);
+                const isExpanded = Boolean(expandedGroups[group.key] || isGroupActive);
+                return (
+                  <SidebarGroup
+                    key={group.key}
+                    icon={groupIcon(group.key)}
+                    label={group.label}
+                    collapsed={sidebarCollapsed}
+                    expanded={isExpanded}
+                    activeGroup={isGroupActive}
+                    onToggle={() => {
+                      if (sidebarCollapsed) {
+                        setSidebarCollapsed(false);
+                        setExpandedGroups((prev) => ({ ...prev, [group.key]: true }));
+                      } else {
+                        setExpandedGroups((prev) => ({ ...prev, [group.key]: !isExpanded }));
+                      }
+                    }}
+                  >
+                    {group.entries.map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        className={`sv-nav-child${dmsRoute === entry.id ? ' is-active' : ''}`}
+                        onClick={() => navigateDms(entry.id)}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {entry.label}
+                        </span>
+                        {entry.statusTag && <span className="sv-nav-tag">{entry.statusTag}</span>}
+                      </button>
+                    ))}
+                  </SidebarGroup>
+                );
+              })}
+            </Sidebar>
+          }
+          header={
+            <TopHeader
+              distributor={shop?.name}
+              username={username}
+              collapsed={sidebarCollapsed}
+              onToggle={() => setSidebarCollapsed((v) => !v)}
+              onLogout={onLogout}
+              dbConnected={dbStatus?.state === 'CONNECTED'}
+            />
+          }
+        >
+          {!hasOwnHeader && (
+            <PageHeader
+              group={routeMeta.group === 'Overview' ? undefined : routeMeta.group}
+              title={routeMeta.label}
+              description={routeMeta.description}
+            />
+          )}
+
+          {dmsRoute === 'dashboard' && <DmsDashboard />}
+
+          {/* Purchase Routes */}
+          {dmsRoute === 'purchases-all' && <PurchaseModule initialStatus="" />}
+          {dmsRoute === 'purchases-draft' && <PurchaseModule initialStatus="DRAFT" />}
+          {dmsRoute === 'purchases-posted' && <PurchaseModule initialStatus="POSTED" />}
+          {dmsRoute === 'purchases-cancelled' && <PurchaseModule initialStatus="CANCELLED" />}
+          {dmsRoute === 'purchases-returns' && (
+            <PendingModuleView title="Purchase Returns" description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
+          )}
+
+          {/* Sales Routes */}
+          {dmsRoute === 'sales-orders-all' && (
+            <SalesOrderModule initialStatus="" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} />
+          )}
+          {dmsRoute === 'sales-orders-draft' && (
+            <SalesOrderModule initialStatus="DRAFT" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} />
+          )}
+          {dmsRoute === 'sales-orders-confirmed' && (
+            <SalesOrderModule initialStatus="CONFIRMED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} />
+          )}
+          {dmsRoute === 'sales-orders-invoiced' && (
+            <SalesOrderModule initialStatus="INVOICED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} />
+          )}
+          {dmsRoute === 'sales-orders-cancelled' && (
+            <SalesOrderModule initialStatus="CANCELLED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} />
+          )}
+          {dmsRoute === 'sales-invoices' && shop && (
+            <SalesHistoryModule
+              shopId={shop.id}
+              invoiceWorkspace
+              initialStatus="POSTED"
+              onNewInvoice={() => navigateDms('pos-billing')}
+              onResume={(invoiceId) => {
+                setResumeSalesInvoiceId(invoiceId);
+                navigateDms('pos-billing');
+              }}
+              onPrint={setPrintData}
+              onNavigateNote={(kind) => navigateDms(kind === 'CREDIT' ? 'accounts-credit-notes' : 'accounts-debit-notes')}
+            />
+          )}
+          {dmsRoute === 'sales-invoices-cancelled' && shop && (
+            <SalesHistoryModule
+              shopId={shop.id}
+              invoiceWorkspace
+              initialStatus="CANCELLED"
+              onNewInvoice={() => navigateDms('pos-billing')}
+              onResume={(invoiceId) => {
+                setResumeSalesInvoiceId(invoiceId);
+                navigateDms('pos-billing');
+              }}
+              onPrint={setPrintData}
+            />
+          )}
+          {dmsRoute === 'pos-billing' && shop && (
+            <BillingModule shopId={shop.id} initialInvoiceId={resumeSalesInvoiceId} onInitialInvoiceLoaded={() => setResumeSalesInvoiceId(null)} />
+          )}
+          {dmsRoute === 'sales-returns' && (
+            <PendingModuleView title="Sales Returns" description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
+          )}
+          {dmsRoute === 'e-invoice' && (
+            <PendingModuleView title="E-Invoice" description={routeMeta.description} isSoon onBackToDashboard={() => navigateDms('dashboard')} />
+          )}
+
+          {/* Inventory Routes */}
+          {dmsRoute === 'inventory-summary' && (
+            <InventoryModule initialPage="OVERVIEW" onNavigateToImport={() => navigateDms('settings-import')} />
+          )}
+          {dmsRoute === 'inventory-add' && (
+            <InventoryModule initialPage="STOCK_LIST" onNavigateToImport={() => navigateDms('settings-import')} />
+          )}
+          {dmsRoute === 'inventory-transactions' && (
+            <InventoryModule initialPage="MOVEMENTS" onNavigateToImport={() => navigateDms('settings-import')} />
+          )}
+          {dmsRoute === 'inventory-adjustment' && (
+            <InventoryModule initialPage="ADJUSTMENT" onNavigateToImport={() => navigateDms('settings-import')} />
+          )}
+          {(dmsRoute === 'inventory-transfer' || dmsRoute === 'inventory-locations') && (
+            <PendingModuleView title={routeMeta.label} description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
+          )}
+
+          {/* Banking Routes */}
+          {dmsRoute === 'banking-accounts' && <BankingModule initialTab="accounts" />}
+          {dmsRoute === 'banking-cash' && <BankingModule initialTab="accounts" />}
+          {dmsRoute === 'banking-receive' && <BankingModule initialTab="collections" initialParty="retailer" />}
+          {dmsRoute === 'banking-make' && <BankingModule initialTab="collections" initialParty="supplier" />}
+          {dmsRoute === 'banking-transactions' && <BankingModule initialTab="ledger" />}
+          {dmsRoute === 'banking-reconciliation' && <BankingModule initialTab="ledger" />}
+
+          {/* Accounts Routes */}
+          {(dmsRoute === 'accounts-customer-ledger' || dmsRoute === 'accounts-customer-outstanding') && (
+            <AccountsModule initialParty="customer" />
+          )}
+          {(dmsRoute === 'accounts-supplier-ledger' || dmsRoute === 'accounts-supplier-outstanding') && (
+            <AccountsModule initialParty="supplier" />
+          )}
+          {dmsRoute === 'accounts-credit-notes' && <CommercialNotesModule key="credit" kind="CREDIT" />}
+          {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" />}
+
+          {/* Masters Routes */}
+          {dmsRoute === 'masters-customers' && <CustomerModule />}
+          {dmsRoute === 'masters-suppliers' && (
+            <SupplierModule
+              onNavigateToImport={() => {
+                setPreselectedImportType('SUPPLIER');
+                navigateDms('settings-import');
+              }}
+            />
+          )}
+          {dmsRoute === 'masters-products' && (
+            <ProductModule
+              initialSection="LIST"
+              onNavigateToImport={() => {
+                setPreselectedImportType('PRODUCT');
+                navigateDms('settings-import');
+              }}
+            />
+          )}
+          {dmsRoute === 'masters-price-books' && <ProductModule initialSection="LIST" />}
+          {dmsRoute === 'masters-brands' && <ProductModule initialSection="MASTERS" initialMasterTab="brands" />}
+          {dmsRoute === 'masters-categories' && <ProductModule initialSection="MASTERS" initialMasterTab="categories" />}
+          {dmsRoute === 'masters-units' && <ProductModule initialSection="MASTERS" initialMasterTab="units" />}
+          {dmsRoute === 'masters-tax' && <ProductModule initialSection="MASTERS" initialMasterTab="taxRates" />}
+          {dmsRoute === 'masters-states' && (
+            <PendingModuleView title="States Master" description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
+          )}
+
+          {/* Reports Routes */}
+          {(dmsRoute === 'reports-sales' ||
+            dmsRoute === 'reports-purchase' ||
+            dmsRoute === 'reports-stock' ||
+            dmsRoute === 'reports-outstanding' ||
+            dmsRoute === 'reports-collection' ||
+            dmsRoute === 'reports-notes') && <DmsDashboard reports />}
+          {(dmsRoute === 'reports-stock-transfer' ||
+            dmsRoute === 'reports-stock-adjustment' ||
+            dmsRoute === 'reports-gst' ||
+            dmsRoute === 'reports-return') && (
+            <PendingModuleView title={routeMeta.label} description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
+          )}
+
+          {/* Settings Routes */}
+          {dmsRoute === 'settings-company' && shop && (
+            <div className="sv-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <h2 className="sv-section-title" style={{ margin: 0 }}>Distributor Profile</h2>
+              </div>
+              <form onSubmit={handleSaveShopProfile} className="sv-form-grid">
+                <div className="sv-field">
+                  <label className="sv-field-label">Company Name *</label>
+                  <input value={name} onChange={(e) => setName(e.target.value)} required disabled={submitting} />
+                </div>
+                <div className="sv-field">
+                  <label className="sv-field-label">Phone</label>
+                  <input value={phone} onChange={(e) => setPhone(e.target.value)} disabled={submitting} />
+                </div>
+                <div className="sv-field">
+                  <label className="sv-field-label">Address</label>
+                  <input value={address} onChange={(e) => setAddress(e.target.value)} disabled={submitting} />
+                </div>
+                <div className="sv-field">
+                  <label className="sv-field-label">GSTIN</label>
+                  <input value={gstNumber} onChange={(e) => setGstNumber(e.target.value)} disabled={submitting} />
+                </div>
+                <div className="sv-field">
+                  <label className="sv-field-label">Merchant UPI ID</label>
+                  <input value={merchantUpiId} onChange={(e) => setMerchantUpiId(e.target.value)} disabled={submitting} />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                  <button type="submit" className="sv-btn sv-btn-primary" disabled={submitting}>
+                    {submitting ? 'Saving…' : 'Save Profile'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+          {dmsRoute === 'settings-users' && <DmsUsersModule />}
+          {(dmsRoute === 'settings-invoice' || dmsRoute === 'settings-number-series') && (
+            <PendingModuleView title={routeMeta.label} description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
+          )}
+          {dmsRoute === 'settings-import' && (
+            <BulkImportModule preselectedType={preselectedImportType} onClearPreselect={() => setPreselectedImportType(null)} />
+          )}
+          {dmsRoute === 'settings-backup' && <DataManagementModule />}
+        </AppShell>
+
+        {toast && (
+          <div className={`toast-msg ${toast.type === 'success' ? 'toast-success' : 'toast-error'}`} role="alert">
+            <span>{toast.type === 'success' ? '✅' : '❌'}</span>
+            <span style={{ fontWeight: 600 }}>{toast.message}</span>
+          </div>
+        )}
+        {printData && (
+          <div className="printable-receipt-wrapper">
+            <PrintableReceipt detail={printData.detail} shop={shop} customer={printData.customer} />
+          </div>
+        )}
+      </>
+    );
+  }
+
+  // Render Main Layout Shell (Retail / Legacy mode)
   return (
     <>
       <div className={`app-shell${onLogout ? ' dms-workspace' : ''}${onLogout && sidebarCollapsed ? ' is-collapsed' : ''}`}>

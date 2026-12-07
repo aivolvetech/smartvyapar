@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import ProductList from './ProductList';
 import ProductForm from './ProductForm';
 import ProductView from './ProductView';
@@ -11,8 +11,19 @@ type ProductRoute =
   | { page: 'VIEW'; productId: string }
   | { page: 'MASTERS' };
 
-export default function ProductModule({ onNavigateToImport }: { onNavigateToImport?: () => void }) {
-  const [route, setRoute] = useState<ProductRoute>({ page: 'LIST' });
+export default function ProductModule({
+  onNavigateToImport,
+  initialSection = 'LIST',
+  initialMasterTab = 'units',
+}: {
+  onNavigateToImport?: () => void;
+  initialSection?: 'LIST' | 'MASTERS';
+  initialMasterTab?: 'units' | 'categories' | 'brands' | 'taxRates';
+}) {
+  const [route, setRoute] = useState<ProductRoute>({ page: initialSection });
+  useEffect(() => {
+    setRoute({ page: initialSection });
+  }, [initialSection, initialMasterTab]);
 
   return (
     <div className="product-module">
@@ -71,7 +82,7 @@ export default function ProductModule({ onNavigateToImport }: { onNavigateToImpo
           />
         )}
 
-        {route.page === 'MASTERS' && <MastersHome />}
+        {route.page === 'MASTERS' && <MastersHome initialTab={initialMasterTab} />}
       </div>
     </div>
   );

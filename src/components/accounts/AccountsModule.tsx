@@ -6,8 +6,17 @@ import { SummaryCards } from '../workspace/Workspace';
 const format = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const label = (value: string) => value.toLowerCase().replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
 
-export default function AccountsModule() {
-  const [party, setParty] = useState<AccountParty>('customer');
+export default function AccountsModule({
+  initialParty = 'customer',
+}: {
+  initialParty?: AccountParty;
+}) {
+  const [party, setParty] = useState<AccountParty>(initialParty);
+  useEffect(() => {
+    setParty(initialParty);
+    setSelected('');
+    setPage(1);
+  }, [initialParty]);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState('');
   const [page, setPage] = useState(1);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import UnitManager from './UnitManager';
 import CategoryManager from './CategoryManager';
 import BrandManager from './BrandManager';
@@ -12,6 +12,9 @@ interface Props {
 
 export default function MastersHome({ initialTab = 'units' }: Props) {
   const [activeTab, setActiveTab] = useState<MasterTab>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>

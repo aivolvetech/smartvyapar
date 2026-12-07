@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import DamageStockForm from './DamageStockForm';
 import ExpiredStockForm from './ExpiredStockForm';
 import InventoryAdjustmentForm from './InventoryAdjustmentForm';
@@ -21,8 +21,17 @@ type InventoryRoute =
   | { page: 'LOSS' }
   | { page: 'PRODUCT_STOCK'; productId: string };
 
-export default function InventoryModule({ onNavigateToImport }: { onNavigateToImport?: () => void }) {
-  const [route, setRoute] = useState<InventoryRoute>({ page: 'OVERVIEW' });
+export default function InventoryModule({
+  onNavigateToImport,
+  initialPage = 'OVERVIEW',
+}: {
+  onNavigateToImport?: () => void;
+  initialPage?: 'OVERVIEW' | 'STOCK_LIST' | 'MOVEMENTS' | 'ADJUSTMENT';
+}) {
+  const [route, setRoute] = useState<InventoryRoute>({ page: initialPage });
+  useEffect(() => {
+    setRoute({ page: initialPage });
+  }, [initialPage]);
 
   return (
     <div className="product-module">

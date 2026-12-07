@@ -1,7 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CreditCard, Download, Eye, FileDown, FileMinus, FilePlus, Plus, Printer, RotateCcw, Search, XCircle,
+} from 'lucide-react';
 import { SalesHistoryItem, SalesHistoryResult, SalesInvoiceStatus } from '../../../shared/models/sales';
 import ReceivePaymentModal from './ReceivePaymentModal';
-import { SummaryCards } from '../workspace/Workspace';
+import { saveCsv } from '../import/saveCsv';
+import {
+  Button, DatePicker, DropdownMenu, EmptyState, ErrorState, FilterBar, FormField, Input, LoadingState,
+  PageHeader, Pagination, Select, StatusBadge, SummaryCard, Tabs,
+} from '../ui';
 
 interface Props {
   shopId: string;
@@ -9,14 +16,23 @@ interface Props {
   onPrint?: (printData: any) => void;
   invoiceWorkspace?: boolean;
   onNewInvoice?: () => void;
+  initialStatus?: '' | SalesInvoiceStatus;
+  onNavigateNote?: (kind: 'CREDIT' | 'DEBIT') => void;
 }
 
 const emptyResult: SalesHistoryResult = { items: [], totalItems: 0, page: 1, pageSize: 25, totalPages: 0 };
 
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
-const readable = (status: string) => status.toLowerCase().replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
 
-export default function SalesHistoryModule({ shopId, onResume, onPrint, invoiceWorkspace, onNewInvoice }: Props) {
+export default function SalesHistoryModule({
+  shopId,
+  onResume,
+  onPrint,
+  invoiceWorkspace,
+  onNewInvoice,
+  initialStatus,
+  onNavigateNote,
+}: Props) {
   const [result, setResult] = useState<SalesHistoryResult>(emptyResult);
   const [customers, setCustomers] = useState<any[]>([]);
   const [shop, setShop] = useState<any>(null);
@@ -28,7 +44,14 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint, invoiceW
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
-  const [status, setStatus] = useState(invoiceWorkspace ? 'POSTED' : '');
+  const [status, setStatus] = useState<string>(initialStatus ?? (invoiceWorkspace ? 'POSTED' : ''));
+
+  useEffect(() => {
+    if (initialStatus !== undefined) {
+      setStatus(initialStatus);
+      setPaymentStatus('');
+    }
+  }, [initialStatus]);
 
   // UI state managers
   const [loading, setLoading] = useState(false);
@@ -36,7 +59,7 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint, invoiceW
   
   // Outstanding recovery and cancellation state triggers
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
-  const [loadingInvoice, setLoadingInvoice] = useState(false);
+  const [, setLoadingInvoice] = useState(false);
   const [receivePaymentInvoiceId, setReceivePaymentInvoiceId] = useState<string | null>(null);
   const [cancelInvoiceId, setCancelInvoiceId] = useState<string | null>(null);
   const [cancellationReason, setCancellationReason] = useState('');
@@ -113,12 +136,12 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint, invoiceW
     setDateTo(range.to);
   };
 
-  // Auto-reload when quick range changes, but not keypresses in custom inputs
+  // Auto-reload when quick range or filters change
   useEffect(() => {
     if (dateRangeType !== 'custom') {
       void load(1);
     }
-  }, [dateFrom, dateTo, dateRangeType, status]);
+  }, [dateFrom, dateTo, dateRangeType, status, paymentStatus, customerId]);
 
   // Load detailed invoice for modal or print
   const handleViewInvoice = async (invoiceId: string) => {
@@ -170,8 +193,6 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint, invoiceW
       .then((response: any) => response.success && setShop(response.data));
   }, [shopId]);
 
-  const setQuickStatus = (value: '' | SalesInvoiceStatus) => setStatus(value);
-
   // Handle Cancellation Execution
   const handleCancelInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -207,145 +228,310 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint, invoiceW
     }
   };
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      {invoiceWorkspace && result.summary && <SummaryCards metrics={[
-        { label: 'Posted invoice total', value: rupees.format(result.summary.sales) },
-        { label: 'Amount received', value: rupees.format(result.summary.paid) },
-        { label: 'Outstanding', value: rupees.format(result.summary.outstanding) },
-        { label: 'Matching invoices', value: result.totalItems },
-      ]} />}
-      <div className="card-surface" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-        {invoiceWorkspace ? <div className="module-toolbar">
-          {([['Posted Invoices', ''], ['Paid', 'PAID'], ['Unpaid', 'UNPAID'], ['Partially Paid', 'PARTIALLY_PAID'], ['Cancelled', 'CANCELLED']]).map(([label, value]) => (
-            <button key={label} className={`app-btn ${(status === 'CANCELLED' ? value === 'CANCELLED' : paymentStatus === value) ? 'btn-primary' : ''}`}
-              onClick={() => { setStatus(value === 'CANCELLED' ? 'CANCELLED' : 'POSTED'); setPaymentStatus(value === 'CANCELLED' ? '' : value); }}>
-              {label}
-            </button>
-          ))}
-          {onNewInvoice && <button className="app-btn btn-primary" onClick={onNewInvoice}>New Invoice</button>}
-        </div> :
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          {(['', 'POSTED', 'DRAFT', 'HELD', 'CANCELLED'] as const).map(value => (
-            <button key={value || 'ALL'} type="button" className={`app-btn ${status === value ? 'btn-primary' : ''}`} onClick={() => setQuickStatus(value)}>
-              {value || 'ALL'}
-            </button>
-          ))}
-        </div>}
-        <div className="module-toolbar" style={{ flexWrap: 'wrap' }}>
-          <select className="form-input" aria-label="Date Range Preset" value={dateRangeType} onChange={event => handleDateRangeChange(event.target.value)}>
-            <option value="">All Time</option>
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="thisWeek">This Week</option>
-            <option value="lastWeek">Last Week</option>
-            <option value="thisMonth">This Month</option>
-            <option value="lastMonth">Last Month</option>
-            <option value="custom">Custom Range</option>
-          </select>
-          {dateRangeType === 'custom' && (
-            <>
-              <input className="form-input" type="date" aria-label="Sales from date" value={dateFrom} onChange={event => setDateFrom(event.target.value)} />
-              <input className="form-input" type="date" aria-label="Sales to date" value={dateTo} onChange={event => setDateTo(event.target.value)} />
-            </>
-          )}
-          <input className="form-input" placeholder="Invoice or draft number" value={invoiceNumber} onChange={event => setInvoiceNumber(event.target.value)} />
-          <select className="form-input" aria-label="Sales customer" value={customerId} onChange={event => setCustomerId(event.target.value)}>
-            <option value="">All customers</option>
-            {customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}{customer.isWalkIn ? ' (Walk-In)' : ''}</option>)}
-          </select>
-          {!invoiceWorkspace && <><select className="form-input" aria-label="Payment status" value={paymentStatus} onChange={event => setPaymentStatus(event.target.value)}>
-            <option value="">All payment statuses</option><option>UNPAID</option><option>PARTIALLY_PAID</option><option>PAID</option>
-          </select>
-          <select className="form-input" aria-label="Sale status" value={status} onChange={event => setStatus(event.target.value)}>
-            <option value="">All sale statuses</option><option>DRAFT</option><option>HELD</option><option>POSTED</option><option>CANCELLED</option>
-          </select></>}
-          <button type="button" className="app-btn btn-primary" onClick={() => void load(1)} disabled={loading}>{loading ? 'Loading…' : 'Search'}</button>
-        </div>
-      </div>
+  const displayedItems = useMemo(() => {
+    if (!paymentStatus) return result.items;
+    return result.items.filter((item) => item.paymentStatus === paymentStatus);
+  }, [result.items, paymentStatus]);
 
-      {error && <div className="inline-error">{error}</div>}
-      <div className="card-surface table-scroll" style={{ padding: '1rem' }}>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Invoice No</th>
-              <th>Date / Time</th>
-              <th>Customer</th>
-              <th>Total</th>
-              <th>Paid</th>
-              <th>Outstanding</th>
-              <th>Payment</th>
-              <th>Sale Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.items.map((item: SalesHistoryItem) => (
-              <tr key={item.id}>
-                <td style={{ fontWeight: 600 }}>{invoiceWorkspace ? <button className="workspace-link" onClick={() => void handleViewInvoice(item.id)}>
-                  {item.invoiceNumber}</button> : item.invoiceNumber || item.draftReference}</td>
-                <td>{new Date(item.postedAt || item.heldAt || `${item.invoiceDate}T00:00:00`).toLocaleString()}</td>
-                <td>{item.customerName}{item.isWalkIn ? ' / Walk-In' : ''}</td>
-                <td>Rs {item.grandTotal.toFixed(2)}</td>
-                <td>Rs {item.paidAmount.toFixed(2)}</td>
-                <td style={{ color: item.outstandingAmount > 0.001 ? '#f87171' : 'inherit', fontWeight: item.outstandingAmount > 0.001 ? 600 : 'normal' }}>
-                  Rs {item.outstandingAmount.toFixed(2)}
-                </td>
-                <td>
-                  <span className={`pill-badge ${item.paymentStatus === 'PAID' ? 'badge-connected' : item.paymentStatus === 'PARTIALLY_PAID' ? 'badge-offline' : 'pill-badge'}`}>
-                    {readable(item.paymentStatus)}
-                  </span>
-                </td>
-                <td>
-                  <span className={`pill-badge ${item.status === 'POSTED' ? 'badge-connected' : item.status === 'CANCELLED' ? 'badge-offline' : 'pill-badge'}`}>
-                    {readable(item.status)}
-                  </span>
-                </td>
-                <td>
-                  <details className="workspace-row-actions"><summary>Actions</summary>
-                    {(item.status === 'DRAFT' || item.status === 'HELD') ? (
-                      <button type="button" className="app-btn" onClick={() => onResume(item.id)}>Resume</button>
-                    ) : (
-                      <>
-                        <button type="button" className="app-btn" onClick={() => handleViewInvoice(item.id)} disabled={loadingInvoice}>View</button>
-                        {item.status === 'POSTED' && item.outstandingAmount > 0.001 && !item.isWalkIn && (
-                          <button
-                            type="button"
-                            className="app-btn btn-primary"
-                            onClick={() => setReceivePaymentInvoiceId(item.id)}
-                          >
-                            Receive Payment
-                          </button>
-                        )}
-                        {item.status === 'POSTED' && (
-                          <button
-                            type="button"
-                            className="app-btn btn-danger"
-                            onClick={() => setCancelInvoiceId(item.id)}
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </details>
-                </td>
-              </tr>
-            ))}
-            {!loading && result.items.length === 0 && <tr><td colSpan={9} style={{ textAlign: 'center', padding: '2rem' }}>No sales found.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-      {result.totalPages > 1 && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span>Page {result.page} of {result.totalPages} ({result.totalItems} records)</span>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button className="app-btn" disabled={result.page <= 1} onClick={() => void load(result.page - 1)}>Previous</button>
-            <button className="app-btn" disabled={result.page >= result.totalPages} onClick={() => void load(result.page + 1)}>Next</button>
-          </div>
+  const hasFilters = Boolean(dateFrom || dateTo || invoiceNumber || customerId || paymentStatus || (status && status !== 'POSTED'));
+  const scopeLabel = hasFilters ? 'Filtered Scope' : status === 'CANCELLED' ? 'Cancelled Invoices' : 'Posted Invoices';
+
+  const exportInvoices = () => {
+    saveCsv('sales_invoices.csv', [
+      ['Invoice No', 'Date', 'Customer', 'Total', 'Paid', 'Outstanding', 'Payment Status', 'Document Status'],
+      ...displayedItems.map((item) => [
+        item.invoiceNumber || item.draftReference || '',
+        item.invoiceDate,
+        item.customerName,
+        item.grandTotal,
+        item.paidAmount,
+        item.outstandingAmount,
+        item.paymentStatus,
+        item.status,
+      ]),
+    ]);
+  };
+
+  return (
+    <section aria-label="Sales Invoices">
+      {invoiceWorkspace && (
+        <PageHeader
+          group="Sales"
+          title={status === 'CANCELLED' ? 'Cancelled Invoices' : 'Sales Invoices'}
+          description="Track posted credit and cash invoices, collect outstanding payments, and print receipts."
+          actions={
+            <>
+              <Button onClick={exportInvoices} disabled={!displayedItems.length}>
+                <Download size={15} />
+                <span>Export</span>
+              </Button>
+              {onNewInvoice && (
+                <Button variant="primary" onClick={onNewInvoice}>
+                  <Plus size={15} />
+                  <span>New Invoice</span>
+                </Button>
+              )}
+            </>
+          }
+        />
+      )}
+
+      {invoiceWorkspace && result.summary && (
+        <div className="sv-kpi-grid">
+          <SummaryCard label="Total Invoice Value" value={rupees.format(result.summary.sales)} hint={scopeLabel} />
+          <SummaryCard label="Amount Received" value={rupees.format(result.summary.paid)} hint={scopeLabel} />
+          <SummaryCard label="Outstanding Receivable" value={rupees.format(result.summary.outstanding)} hint={scopeLabel} />
+          <SummaryCard label="Matching Invoices" value={result.totalItems} hint={scopeLabel} />
         </div>
       )}
+
+      <div className="sv-card">
+        <Tabs<string>
+          active={status}
+          onChange={(val) => {
+            setStatus(val);
+            if (val === 'CANCELLED') setPaymentStatus('');
+          }}
+          items={
+            invoiceWorkspace
+              ? [
+                  { key: '', label: 'All Documents' },
+                  { key: 'POSTED', label: 'Posted' },
+                  { key: 'CANCELLED', label: 'Cancelled' },
+                ]
+              : [
+                  { key: '', label: 'All' },
+                  { key: 'POSTED', label: 'Posted' },
+                  { key: 'DRAFT', label: 'Draft' },
+                  { key: 'HELD', label: 'Held' },
+                  { key: 'CANCELLED', label: 'Cancelled' },
+                ]
+          }
+        />
+
+        <FilterBar>
+          <FormField label="Date Range">
+            <Select aria-label="Date Range Preset" value={dateRangeType} onChange={(e) => handleDateRangeChange(e.target.value)}>
+              <option value="">All Time</option>
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="thisWeek">This Week</option>
+              <option value="lastWeek">Last Week</option>
+              <option value="thisMonth">This Month</option>
+              <option value="lastMonth">Last Month</option>
+              <option value="custom">Custom Range</option>
+            </Select>
+          </FormField>
+          {dateRangeType === 'custom' && (
+            <>
+              <FormField label="From">
+                <DatePicker aria-label="Sales from date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+              </FormField>
+              <FormField label="To">
+                <DatePicker aria-label="Sales to date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+              </FormField>
+            </>
+          )}
+          <FormField label="Invoice Number">
+            <Input
+              placeholder="Invoice or draft #"
+              value={invoiceNumber}
+              onChange={(e) => setInvoiceNumber(e.target.value)}
+            />
+          </FormField>
+          <FormField label="Customer">
+            <Select aria-label="Sales customer" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+              <option value="">All customers</option>
+              {customers.map((customer) => (
+                <option key={customer.id} value={customer.id}>
+                  {customer.name}
+                  {customer.isWalkIn ? ' (Walk-In)' : ''}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label="Payment Status">
+            <Select
+              aria-label="Payment status"
+              value={paymentStatus}
+              disabled={status === 'CANCELLED'}
+              onChange={(e) => setPaymentStatus(e.target.value)}
+            >
+              <option value="">All payment statuses</option>
+              <option value="PAID">Paid (Strictly)</option>
+              <option value="PARTIALLY_PAID">Partially Paid</option>
+              <option value="UNPAID">Unpaid</option>
+            </Select>
+          </FormField>
+          <Button variant="primary" onClick={() => void load(1)} disabled={loading}>
+            <Search size={14} />
+            <span>{loading ? 'Loading…' : 'Search'}</span>
+          </Button>
+          <Button
+            onClick={() => {
+              setDateRangeType('');
+              setDateFrom('');
+              setDateTo('');
+              setInvoiceNumber('');
+              setCustomerId('');
+              setPaymentStatus('');
+              setStatus(invoiceWorkspace ? 'POSTED' : '');
+            }}
+          >
+            Clear
+          </Button>
+        </FilterBar>
+
+        <ErrorState message={error} onRetry={() => void load(result.page)} />
+
+        {loading && !displayedItems.length ? (
+          <LoadingState message="Loading sales invoices…" />
+        ) : !displayedItems.length ? (
+          <EmptyState
+            title="No sales invoices found"
+            description="Adjust your document or payment status filters to view matching invoices."
+          />
+        ) : (
+          <div className="sv-table-wrap">
+            <table className="sv-table">
+              <thead>
+                <tr>
+                  <th>Invoice No</th>
+                  <th>Date / Time</th>
+                  <th>Customer</th>
+                  <th className="sv-num">Total</th>
+                  <th className="sv-num">Paid</th>
+                  <th className="sv-num">Outstanding</th>
+                  <th>Payment</th>
+                  <th>Document Status</th>
+                  <th className="sv-num">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {displayedItems.map((item: SalesHistoryItem) => (
+                  <tr key={item.id}>
+                    <td>
+                      {invoiceWorkspace ? (
+                        <button type="button" className="sv-doc-link" onClick={() => void handleViewInvoice(item.id)}>
+                          {item.invoiceNumber || item.draftReference}
+                        </button>
+                      ) : (
+                        <strong>{item.invoiceNumber || item.draftReference}</strong>
+                      )}
+                    </td>
+                    <td>{new Date(item.postedAt || item.heldAt || `${item.invoiceDate}T00:00:00`).toLocaleString()}</td>
+                    <td>
+                      {item.customerName}
+                      {item.isWalkIn ? ' / Walk-In' : ''}
+                    </td>
+                    <td className="sv-num"><strong>{rupees.format(item.grandTotal)}</strong></td>
+                    <td className="sv-num">{rupees.format(item.paidAmount)}</td>
+                    <td
+                      className="sv-num"
+                      style={{
+                        color: item.outstandingAmount > 0.001 ? '#DC2626' : '#0F172A',
+                        fontWeight: item.outstandingAmount > 0.001 ? 600 : 400,
+                      }}
+                    >
+                      {rupees.format(item.outstandingAmount)}
+                    </td>
+                    <td><StatusBadge status={item.paymentStatus} /></td>
+                    <td><StatusBadge status={item.status} /></td>
+                    <td className="sv-num">
+                      <DropdownMenu
+                        label={`Actions for ${item.invoiceNumber || item.draftReference}`}
+                        items={
+                          item.status === 'DRAFT' || item.status === 'HELD'
+                            ? [{ key: 'resume', label: 'Resume Draft', icon: <Eye size={14} />, onClick: () => onResume(item.id) }]
+                            : [
+                                {
+                                  key: 'view',
+                                  label: 'View Invoice',
+                                  icon: <Eye size={14} />,
+                                  onClick: () => void handleViewInvoice(item.id),
+                                },
+                                {
+                                  key: 'print',
+                                  label: 'Print Invoice',
+                                  icon: <Printer size={14} />,
+                                  onClick: () =>
+                                    void (async () => {
+                                      const res = await (window as any).smartVyapar.getPOSDraft(item.id, shopId);
+                                      if (res?.success && res.data) handlePrint(res.data);
+                                    })(),
+                                },
+                                {
+                                  key: 'pdf',
+                                  label: 'Download PDF',
+                                  icon: <FileDown size={14} />,
+                                  disabled: true,
+                                  reason: 'Direct PDF export is not yet enabled; use Print Invoice -> Save as PDF.',
+                                  onClick: () => {},
+                                },
+                                {
+                                  key: 'payment',
+                                  label: 'Receive Payment',
+                                  icon: <CreditCard size={14} />,
+                                  disabled: !(item.status === 'POSTED' && item.outstandingAmount > 0.001 && !item.isWalkIn),
+                                  reason:
+                                    item.status !== 'POSTED'
+                                      ? 'Only posted invoices can receive payment.'
+                                      : item.isWalkIn
+                                        ? 'Walk-in invoices are settled at checkout.'
+                                        : 'Invoice is already fully paid.',
+                                  onClick: () => setReceivePaymentInvoiceId(item.id),
+                                },
+                                {
+                                  key: 'return',
+                                  label: 'Sales Return',
+                                  icon: <RotateCcw size={14} />,
+                                  disabled: true,
+                                  reason: 'Sales Return workflow is scheduled for a future milestone.',
+                                  onClick: () => {},
+                                },
+                                {
+                                  key: 'credit-note',
+                                  label: 'Credit Note',
+                                  icon: <FileMinus size={14} />,
+                                  disabled: !onNavigateNote,
+                                  reason: 'Open Accounts -> Credit Notes to issue a commercial credit note.',
+                                  onClick: () => onNavigateNote?.('CREDIT'),
+                                },
+                                {
+                                  key: 'debit-note',
+                                  label: 'Debit Note',
+                                  icon: <FilePlus size={14} />,
+                                  disabled: !onNavigateNote,
+                                  reason: 'Open Accounts -> Debit Notes to issue a commercial debit note.',
+                                  onClick: () => onNavigateNote?.('DEBIT'),
+                                },
+                                {
+                                  key: 'cancel',
+                                  label: 'Cancel Invoice',
+                                  icon: <XCircle size={14} />,
+                                  danger: true,
+                                  disabled: item.status !== 'POSTED',
+                                  reason: 'Only posted invoices can be cancelled.',
+                                  onClick: () => setCancelInvoiceId(item.id),
+                                },
+                              ]
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <Pagination
+          page={result.page}
+          totalPages={result.totalPages}
+          totalItems={result.totalItems}
+          onPageChange={(p) => void load(p)}
+        />
+      </div>
 
       {/* Invoice Detail Modal */}
       {selectedInvoice && (
@@ -582,6 +768,6 @@ export default function SalesHistoryModule({ shopId, onResume, onPrint, invoiceW
         </div>
       )}
 
-    </div>
+    </section>
   );
 }

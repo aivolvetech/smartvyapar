@@ -1,0 +1,15 @@
+{
+  "metrics": {
+    "htmlFs": "16px",
+    "bodyFs": "14px",
+    "sidebarW": 248,
+    "btnH": 36
+  },
+  "dropdownCheck": {
+    "hasRow": true,
+    "beforeH": 63.5,
+    "afterH": 63.5,
+    "hasMenu": true
+  },
+  "verifiedAt": "2026-12-07T13:30:20.006Z"
+}

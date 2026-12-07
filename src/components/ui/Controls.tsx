@@ -1,0 +1,275 @@
+import {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronDown, Search } from 'lucide-react';
+
+export function Button({
+  variant = 'secondary',
+  size = 'md',
+  className = '',
+  children,
+  type = 'button',
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
+  size?: 'sm' | 'md';
+}) {
+  const variantClass =
+    variant === 'primary'
+      ? 'sv-btn-primary'
+      : variant === 'danger'
+        ? 'sv-btn-danger'
+        : variant === 'ghost'
+          ? 'sv-btn-ghost'
+          : '';
+  const sizeClass = size === 'sm' ? 'sv-btn-sm' : '';
+  return (
+    <button type={type} className={`sv-btn ${variantClass} ${sizeClass} ${className}`.trim()} {...props}>
+      {children}
+    </button>
+  );
+}
+
+export function Input({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input className={`sv-input ${className}`.trim()} {...props} />;
+}
+
+export function DatePicker({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input type="date" className={`sv-input ${className}`.trim()} {...props} />;
+}
+
+export function Select({ className = '', children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <select className={`sv-select ${className}`.trim()} {...props}>
+      {children}
+    </select>
+  );
+}
+
+export function Textarea({ className = '', ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={`sv-textarea ${className}`.trim()} {...props} />;
+}
+
+export function FormField({
+  label,
+  required,
+  error,
+  hint,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  error?: string;
+  hint?: string;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="sv-field">
+      <label className="sv-field-label" htmlFor={htmlFor}>
+        {label}
+        {required && <span className="sv-field-required" aria-hidden="true">*</span>}
+      </label>
+      {children}
+      {error && <span className="sv-field-error" role="alert">{error}</span>}
+      {!error && hint && <span className="sv-field-hint">{hint}</span>}
+    </div>
+  );
+}
+
+export function FormSection({
+  title,
+  description,
+  actions,
+  children,
+}: {
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="sv-form-section">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 14 }}>
+        <div>
+          <h2 className="sv-section-title">{title}</h2>
+          {description && <p className="sv-section-sub" style={{ marginBottom: 0 }}>{description}</p>}
+        </div>
+        {actions}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export interface SearchableOption<T = unknown> {
+  value: string;
+  label: string;
+  sublabel?: string;
+  meta?: string;
+  data?: T;
+}
+
+export function SearchableSelect<T = unknown>({
+  options,
+  value,
+  onChange,
+  placeholder = 'Search and select…',
+  disabled = false,
+  emptyText = 'No matching options',
+  ariaLabel,
+}: {
+  options: SearchableOption<T>[];
+  value: string;
+  onChange: (value: string, option?: SearchableOption<T>) => void;
+  placeholder?: string;
+  disabled?: boolean;
+  emptyText?: string;
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [coords, setCoords] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 280 });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const selected = options.find((opt) => opt.value === value);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options.slice(0, 60);
+    return options
+      .filter((opt) => `${opt.label} ${opt.sublabel ?? ''} ${opt.meta ?? ''}`.toLowerCase().includes(q))
+      .slice(0, 60);
+  }, [options, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const updatePosition = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top = spaceBelow < 240 && rect.top > 260 ? Math.max(8, rect.top - 268) : rect.bottom + 4;
+      setCoords({ top, left: Math.max(8, rect.left), width: Math.max(rect.width, 260) });
+    };
+    updatePosition();
+    const onOutside = (e: MouseEvent) => {
+      if (
+        !triggerRef.current?.contains(e.target as Node) &&
+        !menuRef.current?.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open]);
+
+  return (
+    <div className="sv-lookup">
+      <button
+        ref={triggerRef}
+        type="button"
+        disabled={disabled}
+        aria-label={ariaLabel || placeholder}
+        aria-expanded={open}
+        className="sv-btn"
+        style={{
+          width: '100%',
+          justifyContent: 'space-between',
+          fontWeight: selected ? 500 : 400,
+          color: selected ? '#0F172A' : '#64748B',
+          padding: '0 12px',
+        }}
+        onClick={() => {
+          setQuery('');
+          setOpen((prev) => !prev);
+        }}
+      >
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {selected ? `${selected.label}${selected.sublabel ? ` (${selected.sublabel})` : ''}` : placeholder}
+        </span>
+        <ChevronDown size={15} style={{ flexShrink: 0, color: '#64748B' }} />
+      </button>
+
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="sv-lookup-menu"
+            style={{ top: coords.top, left: coords.left, width: coords.width }}
+          >
+            <div style={{ position: 'relative', marginBottom: 6 }}>
+              <Search
+                size={14}
+                style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#64748B' }}
+              />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Type to search…"
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  height: 36,
+                  padding: '6px 10px 6px 30px',
+                  border: '1px solid #CBD5E1',
+                  borderRadius: 7,
+                  fontSize: 13.5,
+                }}
+              />
+            </div>
+            {filtered.length ? (
+              filtered.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`sv-lookup-option${opt.value === value ? ' is-highlighted' : ''}`}
+                  onClick={() => {
+                    onChange(opt.value, opt);
+                    setOpen(false);
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {opt.label}
+                    </div>
+                    {opt.sublabel && <div style={{ fontSize: 12, color: '#64748B' }}>{opt.sublabel}</div>}
+                  </div>
+                  {opt.meta && (
+                    <span style={{ fontSize: 12, fontWeight: 600, color: '#334155', flexShrink: 0 }}>
+                      {opt.meta}
+                    </span>
+                  )}
+                </button>
+              ))
+            ) : (
+              <div style={{ padding: '12px 10px', fontSize: 13, color: '#64748B', textAlign: 'center' }}>{emptyText}</div>
+            )}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
