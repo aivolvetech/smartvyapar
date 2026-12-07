@@ -7,6 +7,7 @@ import { POSProductSearchService } from '../services/pos-product-search.service'
 import { SalesOrderService } from '../services/sales-order.service';
 import { SalesCsvService } from '../services/import/sales-csv.service';
 import { SalesOrderRequest } from '../../shared/models/sales-order';
+import { getDmsSession } from '../services/dms-session.service';
 import { TransactionCsvRequest, TransactionCsvResult } from '../../shared/types/transaction-csv';
 
 const salesService = new SalesService();
@@ -33,7 +34,7 @@ export function registerSalesIpc() {
         case 'save':
           return { success: true, data: orders.save(request.input, request.id) };
         case 'advance':
-          return { success: true, data: orders.advance(request.id, request.status) };
+          return { success: true, data: orders.advance(request.id, request.status, getDmsSession(event.sender.id).user?.username, request.reason) };
         default:
           throw new Error('Unknown sales order action.');
       }
@@ -466,7 +467,7 @@ export function registerSalesIpc() {
       if (!reason) return { success: false, error: 'Cancellation reason is required.' };
       if (version === undefined) return { success: false, error: 'Version is required.' };
 
-      const result = salesService.cancelSale(invoiceId, reason, Number(version));
+      const result = salesService.cancelSale(invoiceId, reason, Number(version), getDmsSession(event.sender.id).user?.username);
       return { success: true, data: result };
     } catch (err: any) {
       logError('IPC pos:cancelSale failed', err);

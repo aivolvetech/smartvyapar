@@ -318,6 +318,16 @@ html, body {
   transition: all var(--transition-fast);
 }
 
+.dms-nav-group > summary {
+  display: list-item;
+  cursor: pointer;
+}
+
+.dms-nav-group > .dms-nav-child {
+  padding-inline-start: 24px;
+  font-size: 0.875rem;
+}
+
 .csv-mapping {
   border: 1px solid var(--border-color);
   border-radius: 8px;

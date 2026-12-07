@@ -50,12 +50,18 @@ export default function TransactionCsvWizard({ kind, onOpen }: { kind: 'purchase
     }
   }
 
-  async function run(importDrafts: boolean) {
+  async function run(importDrafts: boolean, postPurchases = false) {
     if (!file) return;
+    if (postPurchases) {
+      const ready = groups.filter(group => !group.error);
+      const quantity = ready.flatMap(group => group.rows).reduce((total, row) => total + Number(row.quantity), 0);
+      const amount = ready.reduce((total, group) => total + (group.total ?? 0), 0);
+      if (!window.confirm(`Post ${ready.length} purchase invoices for INR ${amount.toFixed(2)}? Total quantity across listed units: ${quantity}. This adds stock and updates supplier outstanding.`)) return;
+    }
     setBusy(true);
     setError('');
     try {
-      const response = await invoke({ csv: file.csv, mapping, importDrafts, skipBlocked });
+      const response = await invoke({ csv: file.csv, mapping, importDrafts, skipBlocked, postPurchases });
       if (!response.success || !response.data) throw new Error(response.error || 'CSV processing failed.');
       setResult(response.data);
       setFinished(importDrafts);
@@ -110,7 +116,7 @@ export default function TransactionCsvWizard({ kind, onOpen }: { kind: 'purchase
     </details>}
     {result && <>
       <p role="status">{rowCount} rows · {invalidRows} row errors · {groups.length} {document}s · {blocked.length} blocked · {groups.filter(group => group.duplicate).length} duplicates</p>
-      {finished && <p role="status">{groups.filter(group => group.draftId).length} drafts created.</p>}
+      {finished && <p role="status">{groups.filter(group => group.draftId).length} drafts created. {purchase && `${groups.filter(group => group.postedId).length} invoices posted.`}</p>}
       <div className="module-toolbar">
       {!!blocked.length && <button className="app-btn" type="button" onClick={downloadErrors}>Download Errors</button>}
       {!!blocked.length && !finished && <label>
@@ -118,6 +124,8 @@ export default function TransactionCsvWizard({ kind, onOpen }: { kind: 'purchase
       </label>}
       {!finished && <button className="app-btn btn-primary" type="button" disabled={busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
         onClick={() => void run(true)}>Import Valid {purchase ? 'Invoices' : 'Orders'} as Drafts</button>}
+      {purchase && !finished && <button className="app-btn" type="button" disabled={busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
+        onClick={() => void run(true, true)}>Import and Post</button>}
       </div>
       <div style={{ overflow: 'auto', maxHeight: 480 }}>
         <table className="data-table">
@@ -125,9 +133,9 @@ export default function TransactionCsvWizard({ kind, onOpen }: { kind: 'purchase
           <tbody>{groups.flatMap(group => group.rows.map(row => <tr key={row.rowNumber}>
             <td>{row.rowNumber}</td><td>{row.reference}</td><td>{row.party}</td><td>{row.product}</td>
             <td>{row.quantity}</td><td>{row.amount?.toFixed(2)}</td>
-            <td>{group.duplicate ? 'Duplicate' : group.error ? 'Blocked' : group.draftId ? 'Imported' : 'Valid'}</td>
-            <td>{row.error || group.error || (group.draftId &&
-              <button type="button" onClick={() => onOpen(group.draftId!)}>Open Draft</button>)}</td>
+            <td>{group.duplicate ? 'Duplicate' : group.error ? 'Blocked' : group.postedId ? 'Posted' : group.draftId ? 'Imported' : 'Valid'}</td>
+            <td>{row.error || group.error || ((group.postedId || group.draftId) &&
+              <button type="button" onClick={() => onOpen((group.postedId || group.draftId)!)}>{group.postedId ? 'Open Purchase' : 'Open Draft'}</button>)}</td>
           </tr>))}</tbody>
         </table>
       </div>

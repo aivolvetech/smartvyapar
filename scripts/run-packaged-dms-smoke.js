@@ -13,6 +13,13 @@ fs.mkdirSync(evidence);
 const executable = process.argv.slice(2).find(arg => !arg.startsWith('--'))
   || path.join(root, 'dist-package', 'distributor-demo', 'win-unpacked', 'Smart Vyapar Distributor Demo.exe');
 const seedOnly = process.argv.includes('--seed-only');
+const upgradeFixture = process.argv.find(arg => arg.startsWith('--upgrade-fixture='))?.slice('--upgrade-fixture='.length);
+if (upgradeFixture) {
+  const fixture = path.resolve(upgradeFixture);
+  for (const folder of ['data', 'security']) {
+    fs.cpSync(path.join(fixture, folder), path.join(userData, folder), { recursive: true, errorOnExist: true });
+  }
+}
 const log = fs.openSync(path.join(run, 'electron.txt'), 'w');
 const env = { ...process.env, SMART_VYAPAR_ELECTRON_SMOKE: 'true', SMART_VYAPAR_ELECTRON_SMOKE_USER_DATA: userData };
 delete env.ELECTRON_RUN_AS_NODE;
@@ -132,12 +139,28 @@ async function runSmoke() {
   assert.ok(report.data.purchases > 0 && report.data.sales > 0 && report.data.collection > 0);
   await screenshot('01-admin-dashboard');
   if (seedOnly) {
-    results.push('Seeded isolated encrypted demo profile without running transaction scenarios');
+    results.push(upgradeFixture ? 'Upgraded an isolated copy of the encrypted demo profile and retained its dashboard records'
+      : 'Seeded isolated encrypted demo profile without running transaction scenarios');
     return;
   }
+  const userTest = await evaluate(`(async () => {
+    const api = window.smartVyapar;
+    const username = 'smoke-user';
+    const password = 'Demo-Smoke-Password12';
+    const created = await api.dmsUsers({action:'create',username,password,role:'ORDER_CREATION'});
+    const updated = await api.dmsUsers({action:'update',username,role:'BANKING',isActive:false});
+    const disabled = await api.dmsLogin(username,password);
+    return {created:created.success, updated:updated.success, denied:!disabled.success};
+  })()`);
+  assert.deepEqual(userTest, {created:true, updated:true, denied:true});
+  results.push('Administrator created and deactivated a user. Deactivated login was denied');
+  await button('E-Invoice · Coming Soon');
+  await waitText('Online GST E-Invoice Integration');
+  results.push('E-Invoice page labels the future integration');
   await evaluate("Array.from(document.querySelectorAll('nav button')).find(button => button.textContent.includes('Purchases')).click()");
   await button('Import Purchase CSV');
   await upload('purchase.csv', 'SupplierCode,SupplierInvoiceNumber,InvoiceDate,ProductCode,UOM,Quantity,PurchaseRate\nSUP-1,SMOKE-P-1,2026-12-07,SKU-1,PCS,2,41');
+  await waitText('Import and Post');
   await screenshot('02-purchase-import-preview');
   await button('Import Valid Invoices as Drafts');
   await waitText('1 drafts created');
@@ -147,9 +170,21 @@ async function runSmoke() {
   await waitText('Cancel Purchase');
   await screenshot('05-posted-purchase');
   results.push('Packaged purchase screen maps, previews, imports and posts a draft');
+  const directPost = await evaluate(`(async () => {
+    const csv = 'SupplierCode,SupplierInvoiceNumber,InvoiceDate,ProductCode,UOM,Quantity,PurchaseRate,GSTPercent\\nSUP-1,SMOKE-P-2,2026-12-07,SKU-1,PCS,2,41,5';
+    const file = await window.smartVyapar.purchaseCsv({csv});
+    const mapping = Object.fromEntries(file.data.headers.map(header => [header, header]));
+    const request = {csv,mapping,importDrafts:true,postPurchases:true};
+    const posted = await window.smartVyapar.purchaseCsv(request);
+    const replay = await window.smartVyapar.purchaseCsv(request);
+    return {posted:!!posted.data.groups[0].postedId,duplicate:replay.data.groups[0].duplicate};
+  })()`);
+  assert.deepEqual(directPost, {posted:true,duplicate:true});
+  results.push('Administrator imported and posted a purchase in one request. A repeat upload was rejected');
   await button('Sign out');
 
   await signIn('order01', 'VyaparDemoOrder!', 'Import Sales CSV');
+  assert.equal((await evaluate('window.smartVyapar.dmsUsers({action:"list"})')).success, false);
   assert.equal((await evaluate('window.smartVyapar.banking({action:"list"})')).success, false);
   assert.equal((await evaluate('window.smartVyapar.getPurchases({})')).success, false);
   await button('Import Sales CSV');

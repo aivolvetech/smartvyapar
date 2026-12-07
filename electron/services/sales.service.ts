@@ -1947,7 +1947,7 @@ export class SalesService {
   /**
    * Cancels a posted sale invoice, reversing all stock, payment, and ledger effects.
    */
-  public cancelSale(invoiceId: string, reason: string, version: number): SalesInvoiceDetail {
+  public cancelSale(invoiceId: string, reason: string, version: number, actor = 'Desktop'): SalesInvoiceDetail {
     const db = getDatabaseConnection();
 
     return db.transaction(() => {
@@ -1982,7 +1982,8 @@ export class SalesService {
       if (order && order.status !== 'INVOICED') throw new Error('A dispatched or closed order requires a sales return.');
       if (order) {
         db.prepare("UPDATE SalesOrder SET status = 'CANCELLED' WHERE id = ?").run(order.id);
-        db.prepare("INSERT INTO SalesOrderEvent (orderId, status) VALUES (?, 'CANCELLED')").run(order.id);
+        db.prepare("INSERT INTO SalesOrderEvent (orderId, status, actor, reason) VALUES (?, 'CANCELLED', ?, ?)")
+          .run(order.id, actor, reason.trim());
       }
 
       // 3. Customer & Shop details

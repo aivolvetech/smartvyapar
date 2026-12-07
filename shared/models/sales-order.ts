@@ -45,7 +45,7 @@ export interface SalesOrderDetail extends SalesOrderSummary {
   paymentTerms?: string;
   notes?: string;
   lines: SalesOrderLineInput[];
-  history: { status: SalesOrderStatus; occurredAt: string }[];
+  history: { status: SalesOrderStatus; occurredAt: string; actor: string | null; reason: string | null }[];
 }
 
 export type SalesOrderRequest =
@@ -53,4 +53,4 @@ export type SalesOrderRequest =
   | { action: 'get'; id: string }
   | { action: 'preview'; input: SalesOrderInput; id?: string }
   | { action: 'save'; input: SalesOrderInput; id?: string }
-  | { action: 'advance'; id: string; status: SalesOrderStatus };
+  | { action: 'advance'; id: string; status: SalesOrderStatus; reason?: string };

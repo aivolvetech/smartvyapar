@@ -62,7 +62,7 @@ export class SalesBarcodeResolutionService {
       puom = db.prepare('SELECT * FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(productId, product.primaryUnitId) as any;
     }
 
-    const puomUnit = puom ? db.prepare('SELECT * FROM UnitOfMeasure WHERE id = ?').get(puom.uomId) as any : null;
+    const puomUnit = db.prepare('SELECT * FROM UnitOfMeasure WHERE id = ?').get(puom?.uomId ?? product.primaryUnitId) as any;
     const unitName = puomUnit ? puomUnit.shortName : null;
     const allowsDecimalQuantity = puomUnit ? Boolean(puomUnit.decimalAllowed) : false;
     const decimalPlaces = puomUnit ? (puomUnit.decimalPlaces ?? 0) : 0;

@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
-import { getDmsSession, loginDemo, logoutDemo } from '../services/dms-session.service';
+import { getDmsSession, loginDemo, logoutDemo, manageDmsUsers } from '../services/dms-session.service';
+import { DmsUserRequest } from '../../shared/models/dms-session';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { BankingRequest } from '../../shared/models/dms-banking';
 import { DmsBankingService } from '../services/dms-banking.service';
@@ -10,6 +11,13 @@ import { ShopRepository } from '../database/repositories/shop.repository';
 const banking = new DmsBankingService();
 
 export function registerDmsSessionIpc() {
+  handleBusinessIpc(IPC_CHANNELS.DMS_USERS, (event, request: DmsUserRequest) => {
+    try {
+      return { success: true, data: manageDmsUsers(event.sender.id, request) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Could not manage users.' };
+    }
+  });
   handleBusinessIpc(IPC_CHANNELS.DMS_REPORT, () => {
     try {
       const shop = new ShopRepository().getShop();

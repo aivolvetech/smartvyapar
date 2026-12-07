@@ -25,7 +25,7 @@ export class SalesOrderRepository {
       FROM SalesOrderLine l JOIN Product p ON p.id = l.productId
       JOIN UnitOfMeasure u ON u.id = l.unitId WHERE l.orderId = ? ORDER BY l.position
     `).all(id) as SalesOrderDetail['lines'];
-    order.history = db.prepare('SELECT status, occurredAt FROM SalesOrderEvent WHERE orderId = ? ORDER BY id')
+    order.history = db.prepare('SELECT status, occurredAt, actor, reason FROM SalesOrderEvent WHERE orderId = ? ORDER BY id')
       .all(id) as SalesOrderDetail['history'];
     return order;
   }
@@ -53,12 +53,13 @@ export class SalesOrderRepository {
     lines.forEach((line, index) => insert.run(id, index, line.productId, line.unitId, line.quantity, line.pricePaise));
   }
 
-  advance(id: string, status: SalesOrderStatus, invoiceId: string | null) {
+  advance(id: string, status: SalesOrderStatus, invoiceId: string | null, actor: string, reason: string | null) {
     getDatabaseConnection().prepare('UPDATE SalesOrder SET status = ?, invoiceId = ? WHERE id = ?').run(status, invoiceId, id);
-    this.recordEvent(id, status);
+    this.recordEvent(id, status, actor, reason);
   }
 
-  private recordEvent(id: string, status: SalesOrderStatus) {
-    getDatabaseConnection().prepare('INSERT INTO SalesOrderEvent (orderId, status) VALUES (?, ?)').run(id, status);
+  private recordEvent(id: string, status: SalesOrderStatus, actor: string | null = null, reason: string | null = null) {
+    getDatabaseConnection().prepare('INSERT INTO SalesOrderEvent (orderId, status, actor, reason) VALUES (?, ?, ?, ?)')
+      .run(id, status, actor, reason);
   }
 }

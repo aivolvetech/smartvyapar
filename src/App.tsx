@@ -92,6 +92,8 @@ declare global {
       dmsSession(): Promise<IPCResponse<import('../shared/models/dms-session').DmsSession>>;
       dmsLogin(username: string, password: string): Promise<IPCResponse<import('../shared/models/dms-session').DmsSession>>;
       dmsLogout(): Promise<IPCResponse<void>>;
+      dmsUsers(request: import('../shared/models/dms-session').DmsUserRequest):
+        Promise<IPCResponse<import('../shared/models/dms-session').DmsUserSummary[]>>;
       banking(request: import('../shared/models/dms-banking').BankingRequest):
         Promise<IPCResponse<import('../shared/models/dms-banking').BankingWorkspace>>;
       distributorReport(): Promise<IPCResponse<import('../shared/models/dms-report').DmsReport>>;
@@ -110,6 +112,7 @@ import SalesHistoryModule from './components/sales/SalesHistoryModule';
 import SalesOrderModule from './components/sales/SalesOrderModule';
 import BankingModule from './components/banking/BankingModule';
 import DmsDashboard from './components/reports/DmsDashboard';
+import DmsUsersModule from './components/settings/DmsUsersModule';
 import PrintableReceipt from './components/sales/PrintableReceipt';
 import DataManagementModule from './components/data-management/DataManagementModule';
 
@@ -914,6 +917,8 @@ type Tab =
   | 'billing'
   | 'sales'
   | 'sales-orders'
+  | 'e-invoice'
+  | 'users'
   | 'products'
   | 'inventory'
   | 'purchases'
@@ -1351,6 +1356,26 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
           <span className="app-title-text">Smart Vyapar</span>
         </div>
         <nav className="sidebar-menu">
+          {onLogout ? <>
+            <button type="button" className={`menu-item ${activeTab === 'dashboard' ? 'active' : ''}`}
+              onClick={() => setActiveTab('dashboard')}>Dashboard</button>
+            {([
+              ['Purchase', [['purchases', 'All Purchases']]],
+              ['Sales', [['sales-orders', 'All Orders'], ['sales', 'Sales Invoices'], ['billing', 'POS Billing'], ['e-invoice', 'E-Invoice · Coming Soon']]],
+              ['Inventory', [['inventory', 'Stock']]],
+              ['Banking', [['payments', 'Banking Workspace']]],
+              ['Masters', [['customers', 'Customers'], ['suppliers', 'Suppliers'], ['products', 'Products']]],
+              ['Reports', [['reports', 'Business Reports']]],
+              ['Settings', [['settings', 'Company Profile'], ['users', 'Users & Permissions'], ['data-management', 'Data Management'], ['import', 'Import Master Data']]],
+            ] satisfies [string, [Tab, string][]][]).map(([group, entries]) => <details key={group}
+              className="dms-nav-group" open={entries.some(([tab]) => tab === activeTab)}>
+              <summary className="menu-item">{group}</summary>
+              {entries.map(([tab, label]) => <button key={tab} type="button"
+                className={`menu-item dms-nav-child ${activeTab === tab ? 'active' : ''}`}
+                onClick={() => setActiveTab(tab)}>{label}</button>)}
+            </details>)}
+            <button type="button" className="menu-item" onClick={onLogout}>Sign out</button>
+          </> : <>
           <button
             type="button"
             className={`menu-item ${activeTab === 'dashboard' ? 'active' : ''}`}
@@ -1452,7 +1477,7 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
           >
             ⚙️ Shop Settings
           </button>
-          {onLogout && <button type="button" className="menu-item" onClick={onLogout}>Sign out</button>}
+          </>}
         </nav>
       </aside>
 
@@ -1466,6 +1491,8 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
               {activeTab === 'products' && 'Product Master'}
               {activeTab === 'sales' && 'Sales Invoices'}
               {activeTab === 'sales-orders' && 'Sales Orders'}
+              {activeTab === 'e-invoice' && 'E-Invoice'}
+              {activeTab === 'users' && 'Users & Permissions'}
               {activeTab === 'payments' && 'Banking'}
               {activeTab === 'inventory' && 'Inventory'}
               {activeTab === 'purchases' && 'Purchases'}
@@ -1787,6 +1814,10 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
             <SalesHistoryModule shopId={shop.id} onResume={(invoiceId) => { setResumeSalesInvoiceId(invoiceId); setActiveTab('billing'); }} onPrint={setPrintData} />
           )}
           {activeTab === 'sales-orders' && <SalesOrderModule onPos={() => setActiveTab('billing')} onInvoices={() => setActiveTab('sales')} />}
+          {activeTab === 'e-invoice' && <section className="card-surface">
+            <h2>Coming Soon</h2><p>Online GST E-Invoice Integration</p>
+          </section>}
+          {activeTab === 'users' && <DmsUsersModule />}
           {activeTab === 'payments' && <BankingModule />}
           {activeTab === 'reports' && <DmsDashboard reports />}
 

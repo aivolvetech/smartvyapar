@@ -34,6 +34,8 @@ export default function SalesOrderModule({ onPos, onInvoices, orderEntryOnly = f
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const [cancellationReason, setCancellationReason] = useState('');
 
   useEffect(() => {
     if (route !== 'LIST') return;
@@ -53,6 +55,7 @@ export default function SalesOrderModule({ onPos, onInvoices, orderEntryOnly = f
   }
 
   function navigate(next: typeof route) {
+    setCancelling(false);
     setError('');
     setRoute(next);
   }
@@ -168,14 +171,32 @@ export default function SalesOrderModule({ onPos, onInvoices, orderEntryOnly = f
         {details.invoiceNumber && <p>Invoice {onInvoices ? <button onClick={onInvoices}>{details.invoiceNumber}</button> : details.invoiceNumber}</p>}
         {details.status === 'DRAFT' && <button disabled={busy} onClick={() => edit(details)}>Edit Draft</button>}
         {actions[details.status]?.filter(([next]) => !orderEntryOnly || next === 'CONFIRMED').map(([next, label]) => <button key={next} disabled={busy} onClick={() => {
-          if ((next === 'INVOICED' || next === 'CANCELLED') && !window.confirm(`${label} for ${details.reference}?`)) return;
+          if (next === 'CANCELLED') {
+            setCancellationReason('');
+            setCancelling(true);
+            return;
+          }
+          if (next === 'INVOICED' && !window.confirm(`${label} for ${details.reference}?`)) return;
           void perform(async () => setDetails(await call<SalesOrderDetail>({ action: 'advance', id: details.id, status: next })));
         }}>{label}</button>)}
         <table className="data-table"><thead><tr><th>Product Code</th><th>UOM</th><th>Quantity</th></tr></thead>
           <tbody>{details.lines.map((line, index) => <tr key={index}><td>{line.productCode}</td><td>{line.uom}</td><td>{line.quantity}</td></tr>)}</tbody>
         </table>
+        {cancelling && ['DRAFT', 'CONFIRMED'].includes(details.status) && <form onSubmit={event => {
+          event.preventDefault();
+          void perform(async () => {
+            setDetails(await call<SalesOrderDetail>({ action: 'advance', id: details.id, status: 'CANCELLED', reason: cancellationReason }));
+            setCancelling(false);
+          });
+        }}>
+          <label>Cancellation reason <input required maxLength={500} value={cancellationReason}
+            onChange={event => setCancellationReason(event.target.value)} /></label>
+          <button disabled={busy || !cancellationReason.trim()}>Confirm Cancellation</button>
+          <button type="button" onClick={() => setCancelling(false)}>Keep Order</button>
+        </form>}
         <h3>Order History</h3>
-        <ul>{details.history.map((event, index) => <li key={index}>{event.status} · {event.occurredAt} UTC</li>)}</ul>
+        <ul>{details.history.map((event, index) => <li key={index}>{event.status} · {event.occurredAt} UTC
+          {event.actor && ` · ${event.actor}`}{event.reason && ` · ${event.reason}`}</li>)}</ul>
       </>}
     </div>
   </section>;

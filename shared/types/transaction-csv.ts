@@ -19,6 +19,7 @@ export interface TransactionCsvRequest {
   csv: string;
   mapping?: Record<string, string>;
   importDrafts?: boolean;
+  postPurchases?: boolean;
   skipBlocked?: boolean;
 }
 
@@ -39,6 +40,8 @@ export interface TransactionCsvGroup {
   duplicate: boolean;
   error?: string;
   draftId?: string;
+  postedId?: string;
+  total?: number;
 }
 
 export interface TransactionCsvResult {

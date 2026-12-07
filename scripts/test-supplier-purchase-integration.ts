@@ -403,6 +403,13 @@ async function runTests() {
   assert(supplierService.getSupplierById(supplierA.id)!.outstanding === payableBeforeImport + 295, 'Posting the imported draft updates supplier payable');
   assert(new SalesPriceResolutionService().resolvePrice({ shopId: shop.id, productId: productA.id }).sellingPrice === 150,
     'Posting a purchase preserves a single resolvable selling price for the base UOM');
+  const postCsv = csv.replaceAll('000123', 'POST-CSV-01');
+  const postedCsv = csvService.run({ csv: postCsv, mapping, importDrafts: true, skipBlocked: true, postPurchases: true });
+  assert(!!postedCsv.groups[0].postedId && !postedCsv.groups[1].postedId, 'Import and Post commits only valid invoices');
+  assert(inventoryService.getProductStock(productA.id).quantityOnHand === stockBeforeImport + 4, 'Import and Post adds stock once');
+  assert(supplierService.getSupplierById(supplierA.id)!.outstanding === payableBeforeImport + 590, 'Import and Post records payable once');
+  const repeatedPost = csvService.run({ csv: postCsv, mapping, importDrafts: true, skipBlocked: true, postPurchases: true });
+  assert(repeatedPost.groups[0].duplicate && !repeatedPost.groups[0].postedId, 'Repeated Import and Post cannot duplicate the invoice');
 
   await closeDatabaseConnection();
   console.log('\nALL SUPPLIER & PURCHASE INTEGRATION TESTS PASSED!');

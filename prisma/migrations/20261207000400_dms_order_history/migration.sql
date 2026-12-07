@@ -1,0 +1,2 @@
+ALTER TABLE SalesOrderEvent ADD COLUMN actor TEXT;
+ALTER TABLE SalesOrderEvent ADD COLUMN reason TEXT;

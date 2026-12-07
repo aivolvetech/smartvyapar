@@ -120,10 +120,14 @@ export class SalesOrderService {
     }).immediate();
   }
 
-  advance(id: string, status: SalesOrderStatus) {
+  advance(id: string, status: SalesOrderStatus, actor = 'Desktop', reason?: string) {
     return getDatabaseConnection().transaction(() => {
       const order = this.get(id);
       if (!transitions[order.status].includes(status)) throw new Error('Invalid order status transition.');
+      const cancellationReason = status === 'CANCELLED' && typeof reason === 'string' ? reason.trim() : '';
+      if (status === 'CANCELLED' && (!cancellationReason || cancellationReason.length > 500)) {
+        throw new Error('Enter a cancellation reason of up to 500 characters.');
+      }
       let invoiceId = order.invoiceId;
       if (status === 'CONFIRMED') this.preview(order, id);
       if (status === 'INVOICED') {
@@ -143,7 +147,7 @@ export class SalesOrderService {
       if (status === 'DISPATCHED' && (!invoiceId || this.sales.getDraft(invoiceId).invoice.status !== 'POSTED')) {
         throw new Error('Dispatch requires a posted invoice.');
       }
-      this.orders.advance(id, status, invoiceId);
+      this.orders.advance(id, status, invoiceId, actor, cancellationReason || null);
       return this.get(id);
     }).immediate();
   }

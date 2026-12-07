@@ -95,13 +95,15 @@ export class SalesPriceResolutionService {
         if (!pb || !pb.isActive || 
             (pb.effectiveFrom && pb.effectiveFrom > draftDate) || 
             (pb.effectiveTo && pb.effectiveTo < draftDate)) {
-          // Warning already registered by caller or step, avoid duplicates
+          if (!warnings.includes('CUSTOMER_PRICE_BOOK_INACTIVE')) warnings.push('CUSTOMER_PRICE_BOOK_INACTIVE');
         } else {
           // Resolve price in Customer Price Book
           const price = this.findPriceInBook(db, product.id, customer.priceBookId, draftDate, uomId);
           if (price) {
-            return this.buildResult(product.id, customer.priceBookId, pb.code, 'CUSTOMER_PRICE_BOOK', price, warnings);
+            return this.buildResult(product.id, customer.priceBookId, pb.code, 'CUSTOMER_PRICE_BOOK', price,
+              warnings.filter(warning => warning !== 'CUSTOMER_PRICE_NOT_FOUND'));
           }
+          if (!warnings.includes('CUSTOMER_PRICE_NOT_FOUND')) warnings.push('CUSTOMER_PRICE_NOT_FOUND');
         }
       }
     }

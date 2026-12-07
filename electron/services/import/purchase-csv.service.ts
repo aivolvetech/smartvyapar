@@ -97,6 +97,7 @@ export class PurchaseCsvService {
           invoiceDate: header.InvoiceDate, notes: header.Remarks, lines };
         const calculation = this.purchases.calculatePurchase(draft);
         calculation.lines.forEach((line, i) => { result.rows[i].amount = line.lineTotal; });
+        result.total = calculation.grandTotal;
         ready.set(result, draft);
       } catch (error) {
         result.error = error instanceof Error ? error.message : String(error);
@@ -105,9 +106,13 @@ export class PurchaseCsvService {
     if (request.importDrafts === true && (request.skipBlocked === true || ready.size === groups.size)) {
       for (const [result, draft] of ready) {
         try {
-          result.draftId = getDatabaseConnection().transaction(
-            () => this.purchases.createPurchaseDraft(draft).invoice.id,
-          ).immediate();
+          const id = getDatabaseConnection().transaction(() => {
+            const invoice = this.purchases.createPurchaseDraft(draft).invoice;
+            if (request.postPurchases === true) this.purchases.postPurchase(invoice.id);
+            return invoice.id;
+          }).immediate();
+          if (request.postPurchases === true) result.postedId = id;
+          else result.draftId = id;
         } catch (error) {
           result.error = error instanceof Error ? error.message : String(error);
         }

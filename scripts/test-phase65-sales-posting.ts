@@ -1,4 +1,5 @@
 import './mock-electron';
+import { throws } from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
 import { initializeDatabase } from '../electron/database/database-initializer';
@@ -686,6 +687,13 @@ async function runTests() {
     .get(product1.id) as { q: number }).q;
   const beforeOrder = stock();
   const order = orders.save(orderInput);
+  const orderToCancel = orders.save({ ...orderInput, reference: 'ORDER-CANCEL-AUDIT' });
+  throws(() => orders.advance(orderToCancel.id, 'CANCELLED', 'admin1'), /cancellation reason/);
+  const cancellation = orders.advance(orderToCancel.id, 'CANCELLED', 'admin1', 'Customer withdrew order');
+  assert(cancellation.status === 'CANCELLED' && cancellation.history.some(event =>
+    event.status === 'CANCELLED' && event.actor === 'admin1' && event.reason === 'Customer withdrew order'),
+  'Order cancellation preserves its reason and administrator');
+  throws(() => orders.advance(orderToCancel.id, 'INVOICED', 'admin1'), /Invalid order status/);
   assert(order.status === 'DRAFT' && stock() === beforeOrder, 'Manual order creates a separate stock-neutral draft');
   assert(orders.save({ ...orderInput, notes: 'Delivery on Tuesday' }, order.id).notes === 'Delivery on Tuesday', 'Draft order can be edited');
   assert(orders.advance(order.id, 'CONFIRMED').status === 'CONFIRMED' && stock() === beforeOrder, 'Confirming order does not move stock');
