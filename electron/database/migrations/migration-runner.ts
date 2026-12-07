@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { app } from 'electron';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { loadMigrations } from './migration-loader';
-import { computeFileChecksum } from './migration-checksum';
+import { computeFileChecksum, computeNormalizedFileChecksum } from './migration-checksum';
 import { ChecksumMismatchException, MigrationExecutionException } from './migration-errors';
 import { logInfo } from '../../utils/logger';
 
@@ -38,13 +38,14 @@ export async function runMigrations(db: Database.Database): Promise<void> {
   for (const migration of migrations) {
     const { name, sqlPath } = migration;
     const checksum = computeFileChecksum(sqlPath);
+    const normalizedChecksum = computeNormalizedFileChecksum(sqlPath);
 
     // Check if already applied
     const row = db.prepare('SELECT checksum FROM AppMigration WHERE migrationName = ?').get(name) as { checksum: string } | undefined;
 
     if (row) {
-      // Validate checksum
-      if (row.checksum !== checksum) {
+      // Validate checksum (accepting CRLF/LF line-ending equivalent)
+      if (row.checksum !== checksum && row.checksum !== normalizedChecksum) {
         if (!isAcceptedLegacyChecksum(name, row.checksum)) {
           throw new ChecksumMismatchException(name, row.checksum, checksum);
         }

@@ -5,6 +5,8 @@ export interface SalesOrderLineInput {
   uom: string;
   quantity: number;
   uploadedRate?: number;
+  discountPercent?: number;
+  extraDiscountPercent?: number;
 }
 
 export interface SalesOrderInput {
@@ -15,6 +17,7 @@ export interface SalesOrderInput {
   salesperson?: string;
   paymentTerms?: string;
   notes?: string;
+  retailerDiscountPercent?: number;
   lines: SalesOrderLineInput[];
 }
 
@@ -44,6 +47,7 @@ export interface SalesOrderDetail extends SalesOrderSummary {
   salesperson?: string;
   paymentTerms?: string;
   notes?: string;
+  retailerDiscountPercent?: number;
   lines: SalesOrderLineInput[];
   history: { status: SalesOrderStatus; occurredAt: string; actor: string | null; reason: string | null }[];
 }

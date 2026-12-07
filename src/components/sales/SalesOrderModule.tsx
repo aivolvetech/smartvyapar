@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  CheckCircle2, Download, Eye, FileSpreadsheet, FileText, Pencil, Plus, RefreshCw, ShoppingBag, Trash2, Upload, XCircle,
+  CheckCircle2, Download, Eye, FileSpreadsheet, FileText, Lock, Pencil, Plus, RefreshCw, ShoppingBag, Trash2, Upload, XCircle,
 } from 'lucide-react';
 import {
   SalesOrderDetail, SalesOrderInput, SalesOrderLine, SalesOrderLineInput, SalesOrderRequest, SalesOrderStatus, SalesOrderSummary,
@@ -25,17 +25,11 @@ const emptyOrder = (): SalesOrderInput => ({
 });
 
 const actions: Partial<Record<SalesOrderStatus, [SalesOrderStatus, string][]>> = {
-  DRAFT: [['CONFIRMED', 'Confirm Order'], ['CANCELLED', 'Cancel Draft']],
-  CONFIRMED: [['INVOICED', 'Post Credit Invoice'], ['CANCELLED', 'Cancel Order']],
-  INVOICED: [['DISPATCHED', 'Mark Dispatched']],
-  DISPATCHED: [['CLOSED', 'Close Order']],
+  DRAFT: [['INVOICED', 'Post Invoice'], ['CANCELLED', 'Cancel Order']],
+  CONFIRMED: [['INVOICED', 'Post Invoice'], ['CANCELLED', 'Cancel Order']],
 };
 
 type OrderTab = '' | 'DRAFT' | 'CONFIRMED' | 'INVOICED' | 'DISPATCHED' | 'CANCELLED';
-
-interface LineMeta {
-  discountPct: number;
-}
 
 async function call<T>(request: SalesOrderRequest): Promise<T> {
   const response = await window.smartVyapar.salesOrders(request);
@@ -57,7 +51,6 @@ export default function SalesOrderModule({
   const [route, setRoute] = useState<'LIST' | 'FORM' | 'DETAIL' | 'IMPORT'>('LIST');
   const [details, setDetails] = useState<SalesOrderDetail>();
   const [form, setForm] = useState<SalesOrderInput>(emptyOrder);
-  const [lineMeta, setLineMeta] = useState<LineMeta[]>([{ discountPct: 0 }]);
   const [stockLocation, setStockLocation] = useState('Main Warehouse');
   const [quote, setQuote] = useState<{ totalPaise: number; lines: SalesOrderLine[] }>();
   const [rows, setRows] = useState<SalesOrderSummary[]>([]);
@@ -192,11 +185,11 @@ export default function SalesOrderModule({
           salesperson: order.salesperson,
           paymentTerms: order.paymentTerms,
           notes: order.notes,
+          retailerDiscountPercent: order.retailerDiscountPercent ?? 0,
           lines: order.lines.length ? order.lines : [emptyLine()],
         }
       : emptyOrder();
     setForm(nextForm);
-    setLineMeta(nextForm.lines.map(() => ({ discountPct: 0 })));
     setQuote(undefined);
     navigate('FORM');
   }
@@ -213,12 +206,15 @@ export default function SalesOrderModule({
   }
 
   function addLine() {
-    setLineMeta((prev) => [...prev, { discountPct: 0 }]);
-    update({ lines: [...form.lines, emptyLine()] });
+    update({
+      lines: [
+        ...form.lines,
+        { ...emptyLine(), discountPercent: form.retailerDiscountPercent ?? 0, extraDiscountPercent: 0 },
+      ],
+    });
   }
 
   function removeLine(index: number) {
-    setLineMeta((prev) => prev.filter((_, i) => i !== index));
     update({ lines: form.lines.filter((_, position) => index !== position) });
   }
 
@@ -228,7 +224,12 @@ export default function SalesOrderModule({
       product?.units?.find((u) => u.isBaseUnit)?.shortName ||
       product?.units?.[0]?.shortName ||
       'PCS';
-    updateLine(index, { productCode, uom: defaultUom });
+    const existingDisc = form.lines[index]?.discountPercent;
+    updateLine(index, {
+      productCode,
+      uom: defaultUom,
+      discountPercent: existingDisc ?? form.retailerDiscountPercent ?? 0,
+    });
   }
 
   // Auto-refresh price & stock preview when form lines are valid
@@ -254,14 +255,14 @@ export default function SalesOrderModule({
     return () => window.clearTimeout(timer);
   }, [route, form, details?.id]);
 
-  function save(event: FormEvent, confirmAfterSave = false) {
+  function save(event: FormEvent, postInvoiceAfterSave = false) {
     event.preventDefault();
     void perform(async () => {
       const saved = await call<SalesOrderDetail>({ action: 'save', id: details?.id, input: form });
-      if (confirmAfterSave && saved.status === 'DRAFT') {
-        const confirmed = await call<SalesOrderDetail>({ action: 'advance', id: saved.id, status: 'CONFIRMED' });
-        setDetails(confirmed);
-        setToast(`Order ${confirmed.reference} confirmed.`);
+      if (postInvoiceAfterSave && saved.status === 'DRAFT') {
+        const invoiced = await call<SalesOrderDetail>({ action: 'advance', id: saved.id, status: 'INVOICED' });
+        setDetails(invoiced);
+        setToast(`Invoice ${invoiced.invoiceNumber ?? ''} posted & order locked.`);
       } else {
         setDetails(saved);
         setToast(`Draft order ${saved.reference} saved.`);
@@ -319,9 +320,8 @@ export default function SalesOrderModule({
     return {
       total: rows.length,
       draft: count('DRAFT'),
-      confirmed: count('CONFIRMED'),
       invoiced: count('INVOICED'),
-      pendingDispatch: count('INVOICED'),
+      cancelled: count('CANCELLED'),
     };
   }, [rows]);
 
@@ -334,7 +334,7 @@ export default function SalesOrderModule({
       const qLine = quote?.lines[idx];
       const rate = qLine ? qLine.pricePaise / 100 : (prod?.prices?.find((pr) => pr.priceType === 'SELLING')?.price ?? 0);
       const gross = rate * (line.quantity || 0);
-      const discPct = lineMeta[idx]?.discountPct ?? 0;
+      const discPct = Math.min(100, (line.discountPercent ?? form.retailerDiscountPercent ?? 0) + (line.extraDiscountPercent ?? 0));
       const disc = (gross * discPct) / 100;
       const taxable = Math.max(0, gross - disc);
       const taxPct = typeof prod?.taxRate === 'number' ? prod.taxRate : prod?.taxRate?.rate ?? 0;
@@ -343,12 +343,12 @@ export default function SalesOrderModule({
       gstTotal += (taxable * taxPct) / 100;
     });
     const taxableTotal = Math.max(0, subtotal - discountTotal);
-    const grandTotal = quote && discountTotal === 0 ? quote.totalPaise / 100 : taxableTotal + gstTotal;
+    const grandTotal = quote ? quote.totalPaise / 100 : taxableTotal + gstTotal;
     const isInterstate = Boolean(
       shopState && selectedCustomer?.state && shopState.toLowerCase() !== selectedCustomer.state.toLowerCase(),
     );
     return { subtotal, discountTotal, taxableTotal, gstTotal, grandTotal, isInterstate };
-  }, [form.lines, quote, products, lineMeta, shopState, selectedCustomer]);
+  }, [form.lines, form.retailerDiscountPercent, quote, products, shopState, selectedCustomer]);
 
   const columns: DataColumn<SalesOrderSummary>[] = [
     {
@@ -386,7 +386,14 @@ export default function SalesOrderModule({
       key: 'status',
       header: 'Order Status',
       sortValue: (r) => r.status,
-      render: (r) => <StatusBadge status={r.status} />,
+      render: (r) => (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <StatusBadge status={r.status} />
+          {(r.status === 'INVOICED' || r.status === 'CANCELLED') && (
+            <Lock size={13} color="#64748B" aria-label="Locked" />
+          )}
+        </span>
+      ),
     },
     {
       key: 'invoiceNumber',
@@ -486,10 +493,9 @@ export default function SalesOrderModule({
 
           <div className="sv-kpi-grid">
             <SummaryCard label="Total Orders" value={kpis.total} hint="Current page view" />
-            <SummaryCard label="Draft Orders" value={kpis.draft} hint="Awaiting confirmation" />
-            <SummaryCard label="Confirmed Orders" value={kpis.confirmed} hint="Ready for invoicing" />
-            <SummaryCard label="Invoiced Orders" value={kpis.invoiced} hint="Credit invoice posted" />
-            <SummaryCard label="Pending Dispatch" value={kpis.pendingDispatch} hint="Awaiting dispatch" />
+            <SummaryCard label="Draft Orders" value={kpis.draft} hint="Editable before posting" />
+            <SummaryCard label="Invoiced Orders" value={kpis.invoiced} hint="Invoice posted · Locked" />
+            <SummaryCard label="Cancelled Orders" value={kpis.cancelled} hint="Cancelled · Locked" />
           </div>
 
           <div className="sv-card">
@@ -502,9 +508,7 @@ export default function SalesOrderModule({
               items={[
                 { key: '', label: 'All' },
                 { key: 'DRAFT', label: 'Draft' },
-                { key: 'CONFIRMED', label: 'Confirmed' },
                 { key: 'INVOICED', label: 'Invoiced' },
-                { key: 'DISPATCHED', label: 'Dispatched' },
                 { key: 'CANCELLED', label: 'Cancelled' },
               ]}
             />
@@ -648,7 +652,30 @@ export default function SalesOrderModule({
                   <CustomerLookup
                     customers={customers}
                     value={form.retailerCode}
-                    onSelect={(code) => update({ retailerCode: code })}
+                    onSelect={(code, cust) => {
+                      const retDisc = cust?.defaultDiscountPercent ?? 0;
+                      update({
+                        retailerCode: code,
+                        retailerDiscountPercent: retDisc,
+                        lines: form.lines.map((l) => ({ ...l, discountPercent: retDisc })),
+                      });
+                    }}
+                  />
+                </FormField>
+                <FormField label="Retailer Discount (%)">
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={form.retailerDiscountPercent ?? 0}
+                    onChange={(e) => {
+                      const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                      update({
+                        retailerDiscountPercent: val,
+                        lines: form.lines.map((l) => ({ ...l, discountPercent: val })),
+                      });
+                    }}
                   />
                 </FormField>
                 <FormField label="Customer Code">
@@ -789,7 +816,8 @@ export default function SalesOrderModule({
                   { label: 'UOM' },
                   { label: 'Quantity', align: 'right' },
                   { label: 'Rate', align: 'right' },
-                  { label: 'Discount %', align: 'right' },
+                  { label: 'Retailer Disc %', align: 'right' },
+                  { label: 'Extra Disc %', align: 'right' },
                   { label: 'Taxable', align: 'right' },
                   { label: 'GST %', align: 'right' },
                   { label: 'Line Total', align: 'right' },
@@ -821,10 +849,12 @@ export default function SalesOrderModule({
                     ? qLine.pricePaise / 100
                     : (prod?.prices?.find((pr) => pr.priceType === 'SELLING')?.price ?? 0);
                   const gross = rate * (line.quantity || 0);
-                  const discPct = lineMeta[index]?.discountPct ?? 0;
-                  const taxable = Math.max(0, gross - (gross * discPct) / 100);
+                  const lineDiscPct = line.discountPercent ?? form.retailerDiscountPercent ?? 0;
+                  const extraDiscPct = line.extraDiscountPercent ?? 0;
+                  const effectiveDiscPct = Math.min(100, lineDiscPct + extraDiscPct);
+                  const taxable = Math.max(0, gross - (gross * effectiveDiscPct) / 100);
                   const taxRate = typeof prod?.taxRate === 'number' ? prod.taxRate : prod?.taxRate?.rate ?? 0;
-                  const lineTotal = qLine && discPct === 0 ? qLine.amount : taxable * (1 + taxRate / 100);
+                  const lineTotal = qLine ? qLine.amount : taxable * (1 + taxRate / 100);
 
                   return (
                     <tr key={index}>
@@ -869,18 +899,33 @@ export default function SalesOrderModule({
                         />
                       </td>
                       <td className="sv-num">{currency.format(rate)}</td>
-                      <td className="sv-num" style={{ width: 88 }}>
+                      <td className="sv-num" style={{ width: 92 }}>
                         <Input
-                          aria-label={`Discount % ${index + 1}`}
+                          aria-label={`Retailer Discount % ${index + 1}`}
                           type="number"
                           min="0"
                           max="100"
                           step="0.5"
-                          style={{ width: 78, textAlign: 'right' }}
-                          value={discPct}
+                          style={{ width: 82, textAlign: 'right' }}
+                          value={lineDiscPct}
                           onChange={(e) => {
                             const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
-                            setLineMeta((prev) => prev.map((m, i) => (i === index ? { ...m, discountPct: val } : m)));
+                            updateLine(index, { discountPercent: val });
+                          }}
+                        />
+                      </td>
+                      <td className="sv-num" style={{ width: 92 }}>
+                        <Input
+                          aria-label={`Extra Discount % ${index + 1}`}
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.5"
+                          style={{ width: 82, textAlign: 'right' }}
+                          value={extraDiscPct}
+                          onChange={(e) => {
+                            const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                            updateLine(index, { extraDiscountPercent: val });
                           }}
                         />
                       </td>
@@ -933,10 +978,12 @@ export default function SalesOrderModule({
                 <>
                   <Button onClick={() => navigate('LIST')}>Cancel</Button>
                   <Button type="submit" disabled={busy}>Save Draft</Button>
-                  <Button variant="primary" disabled={busy} onClick={(e) => save(e as unknown as FormEvent, true)}>
-                    <CheckCircle2 size={15} />
-                    <span>Confirm Order</span>
-                  </Button>
+                  {!orderEntryOnly && (
+                    <Button variant="primary" disabled={busy} onClick={(e) => save(e as unknown as FormEvent, true)}>
+                      <CheckCircle2 size={15} />
+                      <span>Post Invoice</span>
+                    </Button>
+                  )}
                 </>
               }
             />
@@ -953,6 +1000,12 @@ export default function SalesOrderModule({
             actions={
               <>
                 <Button onClick={() => navigate('LIST')}>Back to List</Button>
+                {(details.status === 'INVOICED' || details.status === 'CANCELLED') && (
+                  <span className="sv-badge sv-badge-neutral" title="Invoiced and cancelled orders are locked">
+                    <Lock size={13} />
+                    <span>Order Locked</span>
+                  </span>
+                )}
                 {details.status === 'DRAFT' && (
                   <Button disabled={busy} onClick={() => edit(details)}>
                     <Pencil size={14} />

@@ -12,6 +12,7 @@ export interface CustomerLookupRecord {
   state?: string | null;
   pincode?: string | null;
   creditLimit?: number | null;
+  defaultDiscountPercent?: number;
   outstanding?: number;
 }
 

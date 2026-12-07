@@ -37,6 +37,7 @@ export class CustomerRepository {
     country?: string;
     paymentTermsDays?: number;
     creditLimit?: number;
+    defaultDiscountPercent?: number;
     priceBookId?: string | null;
     notes?: string | null;
     isWalkIn?: number;
@@ -50,9 +51,9 @@ export class CustomerRepository {
           id, shopId, customerCode, normalizedCustomerCode, name, normalizedName, customerType,
           contactPerson, phone, normalizedPhone, alternatePhone, email, gstNumber, panNumber,
           billingAddressLine1, billingAddressLine2, shippingAddressLine1, shippingAddressLine2,
-          city, state, postalCode, country, paymentTermsDays, creditLimit, priceBookId,
+          city, state, postalCode, country, paymentTermsDays, creditLimit, defaultDiscountPercent, priceBookId,
           notes, isWalkIn, isActive, createdAt, updatedAt, version
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1)
       `).run(
         id,
         input.shopId,
@@ -78,6 +79,7 @@ export class CustomerRepository {
         input.country ?? 'India',
         input.paymentTermsDays ?? 0,
         input.creditLimit ?? 0,
+        input.defaultDiscountPercent ?? 0,
         input.priceBookId ?? null,
         input.notes ?? null,
         input.isWalkIn ?? 0,
@@ -133,6 +135,7 @@ export class CustomerRepository {
       country?: string;
       paymentTermsDays?: number;
       creditLimit?: number;
+      defaultDiscountPercent?: number;
       priceBookId?: string | null;
       notes?: string | null;
     }
@@ -166,6 +169,7 @@ export class CustomerRepository {
           country = COALESCE(?, country),
           paymentTermsDays = COALESCE(?, paymentTermsDays),
           creditLimit = COALESCE(?, creditLimit),
+          defaultDiscountPercent = COALESCE(?, defaultDiscountPercent),
           priceBookId = ?,
           notes = ?,
           updatedAt = ?,
@@ -192,6 +196,7 @@ export class CustomerRepository {
         input.country ?? null,
         input.paymentTermsDays ?? null,
         input.creditLimit ?? null,
+        input.defaultDiscountPercent ?? null,
         input.priceBookId !== undefined ? input.priceBookId : existing.priceBookId,
         input.notes !== undefined ? input.notes : existing.notes,
         now,

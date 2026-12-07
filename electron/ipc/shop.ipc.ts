@@ -1,9 +1,11 @@
 import { ShopService } from '../services/shop.service';
+import { NumberSeriesRepository } from '../database/repositories/number-series.repository';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse, ShopData, ShopCreateInput } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
 
 const shopService = new ShopService();
+const numberSeriesRepo = new NumberSeriesRepository();
 
 export function registerShopIpc() {
   handleBusinessIpc(IPC_CHANNELS.SHOP_GET, async (event): Promise<IPCResponse<ShopData | null>> => {
@@ -74,6 +76,28 @@ export function registerShopIpc() {
     } catch (err) {
       logError('IPC shop:create failed', err);
       return { success: false, error: 'The shop details could not be saved to the database.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.NUMBER_SERIES_GET, async (event, documentType?: string) => {
+    if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
+    try {
+      const shop = await shopService.getShop();
+      if (!shop) return { success: false, error: 'Shop profile is not configured.' };
+      return { success: true, data: numberSeriesRepo.get(shop.id, documentType || 'SALES_INVOICE') };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to load number series.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.NUMBER_SERIES_SAVE, async (event, payload: any) => {
+    if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
+    try {
+      const shop = await shopService.getShop();
+      if (!shop) return { success: false, error: 'Shop profile is not configured.' };
+      return { success: true, data: numberSeriesRepo.save(shop.id, payload) };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to save number series.' };
     }
   });
 }

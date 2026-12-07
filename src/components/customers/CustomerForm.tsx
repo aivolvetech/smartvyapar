@@ -34,6 +34,9 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
   // Terms & Limits
   const [paymentTermsDays, setPaymentTermsDays] = useState(customer?.paymentTermsDays ? String(customer.paymentTermsDays) : '0');
   const [creditLimit, setCreditLimit] = useState(customer?.creditLimit ? String(customer.creditLimit) : '0');
+  const [defaultDiscountPercent, setDefaultDiscountPercent] = useState(
+    customer?.defaultDiscountPercent ? String(customer.defaultDiscountPercent) : '0',
+  );
   const [priceBookId, setPriceBookId] = useState(customer?.priceBookId || '');
   const [notes, setNotes] = useState(customer?.notes || '');
 
@@ -114,6 +117,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
       country: country.trim() || 'India',
       paymentTermsDays: Number(paymentTermsDays) || 0,
       creditLimit: Number(creditLimit) || 0,
+      defaultDiscountPercent: Math.min(100, Math.max(0, Number(defaultDiscountPercent) || 0)),
       priceBookId: priceBookId || undefined,
       notes: notes.trim() || undefined,
     };
@@ -305,6 +309,22 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
             className="form-input"
             value={creditLimit}
             onChange={e => setCreditLimit(e.target.value)}
+            disabled={isWalkIn || submitting}
+          />
+        </div>
+
+        <div>
+          <label style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+            Default Discount (%)
+          </label>
+          <input
+            type="number"
+            min="0"
+            max="100"
+            step="0.5"
+            className="form-input"
+            value={defaultDiscountPercent}
+            onChange={e => setDefaultDiscountPercent(e.target.value)}
             disabled={isWalkIn || submitting}
           />
         </div>

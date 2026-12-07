@@ -26,6 +26,7 @@ export function mapRowToCustomer(row: any): Customer {
     country: row.country || 'India',
     paymentTermsDays: row.paymentTermsDays ?? 0,
     creditLimit: row.creditLimit ?? 0,
+    defaultDiscountPercent: row.defaultDiscountPercent ?? 0,
     priceBookId: row.priceBookId || null,
     notes: row.notes || null,
     isWalkIn: Boolean(row.isWalkIn),

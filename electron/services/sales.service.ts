@@ -8,6 +8,7 @@ import { ProductBarcodeRepository } from '../database/repositories/product-barco
 import { UnitOfMeasureRepository } from '../database/repositories/unit-of-measure.repository';
 import { TaxRateRepository } from '../database/repositories/tax-rate.repository';
 import { DocumentSequenceRepository } from '../database/repositories/document-sequence.repository';
+import { NumberSeriesRepository } from '../database/repositories/number-series.repository';
 import { InventoryTransactionRepository } from '../database/repositories/inventory-transaction.repository';
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { ShopRepository } from '../database/repositories/shop.repository';
@@ -55,6 +56,7 @@ export class SalesService {
   private priceResolutionService = new SalesPriceResolutionService();
   private barcodeResolutionService = new SalesBarcodeResolutionService();
   private sequenceRepo = new DocumentSequenceRepository();
+  private numberSeriesRepo = new NumberSeriesRepository();
   private inventoryTxRepo = new InventoryTransactionRepository();
   private customerLedgerRepo = new CustomerLedgerRepository();
   private shopRepo = new ShopRepository();
@@ -1557,9 +1559,8 @@ export class SalesService {
         }
       }
 
-      // 6. Draw Official sequence
-      const year = new Date(invoice.invoiceDate).getFullYear();
-      const invoiceNumber = this.sequenceRepo.next('SALES_INVOICE', String(year), `INV-${year}-`, 6);
+      // 6. Draw Official sequence from configurable Number Series
+      const invoiceNumber = this.numberSeriesRepo.nextFormattedNumber(invoice.shopId, 'SALES_INVOICE', invoice.invoiceDate);
 
       // 7. Update SalesInvoice
       const nonCreditPaidPaise = cashAllocatedPaise + cardAllocatedPaise + upiAllocatedPaise + bankTransferAllocatedPaise;

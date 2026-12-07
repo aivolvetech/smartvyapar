@@ -120,6 +120,7 @@ import SalesOrderModule from './components/sales/SalesOrderModule';
 import BankingModule from './components/banking/BankingModule';
 import DmsDashboard from './components/reports/DmsDashboard';
 import DmsUsersModule from './components/settings/DmsUsersModule';
+import NumberSeriesSettings from './components/settings/NumberSeriesSettings';
 import AccountsModule from './components/accounts/AccountsModule';
 import CommercialNotesModule from './components/accounts/CommercialNotesModule';
 import { WorkspaceHeader, WorkspacePage } from './components/workspace/Workspace';
@@ -1679,7 +1680,8 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
             </div>
           )}
           {dmsRoute === 'settings-users' && <DmsUsersModule />}
-          {(dmsRoute === 'settings-invoice' || dmsRoute === 'settings-number-series') && (
+          {dmsRoute === 'settings-number-series' && <NumberSeriesSettings />}
+          {dmsRoute === 'settings-invoice' && (
             <PendingModuleView title={routeMeta.label} description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
           )}
           {dmsRoute === 'settings-import' && (

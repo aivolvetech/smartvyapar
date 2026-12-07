@@ -131,6 +131,7 @@ export class CustomerService {
       country: input.country,
       paymentTermsDays: validated.paymentTermsDays,
       creditLimit: validated.creditLimit,
+      defaultDiscountPercent: Math.min(100, Math.max(0, Number(input.defaultDiscountPercent ?? 0) || 0)),
       priceBookId: input.priceBookId,
       notes: input.notes,
       isWalkIn: 0,
@@ -205,6 +206,7 @@ export class CustomerService {
       country: input.country,
       paymentTermsDays: validated.paymentTermsDays,
       creditLimit: validated.creditLimit,
+      defaultDiscountPercent: input.defaultDiscountPercent !== undefined ? Math.min(100, Math.max(0, Number(input.defaultDiscountPercent) || 0)) : existing.defaultDiscountPercent,
       priceBookId: input.priceBookId,
       notes: input.notes,
     });

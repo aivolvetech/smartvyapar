@@ -175,7 +175,7 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
       { id: 'settings-company', label: 'Company Profile', group: 'Settings', description: 'Distributor business profile, GSTIN, and UPI settings.' },
       { id: 'settings-users', label: 'Users & Permissions', group: 'Settings', description: 'Manage local DMS operators, roles, and passwords.' },
       { id: 'settings-invoice', label: 'Invoice Settings', group: 'Settings', description: 'Invoice print layout, terms, and tax display preferences.', statusTag: 'Pending' },
-      { id: 'settings-number-series', label: 'Number Series', group: 'Settings', description: 'Document prefix and numbering sequence rules.', statusTag: 'Pending' },
+      { id: 'settings-number-series', label: 'Number Series', group: 'Settings', description: 'Configure invoice prefix, financial year code, and sequence length (e.g. INPA/2526/00001).' },
       { id: 'settings-import', label: 'Import Master Data', group: 'Settings', description: 'Bulk import products, customers, and suppliers from CSV/Excel.' },
       { id: 'settings-backup', label: 'Backup & Restore', group: 'Settings', description: 'Full data export, re-import, and encrypted backup management.' },
     ],

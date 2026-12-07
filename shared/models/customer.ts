@@ -39,6 +39,7 @@ export interface Customer {
   country: string;
   paymentTermsDays: number;
   creditLimit: number;
+  defaultDiscountPercent: number;
   priceBookId: string | null;
   notes: string | null;
   isWalkIn: boolean;
@@ -99,6 +100,7 @@ export interface CreateCustomerInput {
   postalCode?: string;
   country?: string;
   paymentTermsDays?: number;
+  defaultDiscountPercent?: number;
   creditLimit?: number;
   priceBookId?: string;
   notes?: string;

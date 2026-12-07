@@ -502,6 +502,9 @@ export const IPC_CHANNELS = {
   // Import
   IMPORT_SELECT_FILE: 'import:selectFile',
   IMPORT_REGISTER_DROPPED_FILE: 'import:registerDroppedFile',
+  // Settings / Number Series
+  NUMBER_SERIES_GET: 'settings:numberSeries:get',
+  NUMBER_SERIES_SAVE: 'settings:numberSeries:save',
   IMPORT_GET_TEMPLATES: 'import:getTemplates',
   IMPORT_GET_COLUMNS: 'import:getColumns',
   IMPORT_CREATE_JOB: 'import:createJob',

@@ -1,0 +1,20 @@
+ALTER TABLE Customer ADD COLUMN defaultDiscountPercent REAL NOT NULL DEFAULT 0;
+
+ALTER TABLE SalesOrder ADD COLUMN retailerDiscountPercent REAL NOT NULL DEFAULT 0;
+
+ALTER TABLE SalesOrderLine ADD COLUMN discountPercent REAL NOT NULL DEFAULT 0;
+ALTER TABLE SalesOrderLine ADD COLUMN extraDiscountPercent REAL NOT NULL DEFAULT 0;
+
+CREATE TABLE NumberSeriesConfig (
+  id TEXT PRIMARY KEY,
+  shopId TEXT NOT NULL REFERENCES Shop(id),
+  documentType TEXT NOT NULL,
+  prefix TEXT NOT NULL DEFAULT 'INPA',
+  separator TEXT NOT NULL DEFAULT '/',
+  includeFy INTEGER NOT NULL DEFAULT 1,
+  fyOverride TEXT,
+  paddingLength INTEGER NOT NULL DEFAULT 5,
+  nextNumber INTEGER NOT NULL DEFAULT 1,
+  updatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (shopId, documentType)
+);

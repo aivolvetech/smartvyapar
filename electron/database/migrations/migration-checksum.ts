@@ -5,3 +5,8 @@ export function computeFileChecksum(filePath: string): string {
   const content = fs.readFileSync(filePath, 'utf8');
   return crypto.createHash('sha256').update(content, 'utf8').digest('hex');
 }
+
+export function computeNormalizedFileChecksum(filePath: string): string {
+  const content = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
+  return crypto.createHash('sha256').update(content, 'utf8').digest('hex');
+}

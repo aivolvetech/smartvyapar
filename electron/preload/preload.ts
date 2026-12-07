@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   // Shop
   getShop:    ()                       => ipcRenderer.invoke(IPC_CHANNELS.SHOP_GET),
   createShop: (input: ShopCreateInput) => ipcRenderer.invoke(IPC_CHANNELS.SHOP_CREATE, input),
+  getNumberSeries: (documentType?: string) => ipcRenderer.invoke(IPC_CHANNELS.NUMBER_SERIES_GET, documentType),
+  saveNumberSeries: (payload: any) => ipcRenderer.invoke(IPC_CHANNELS.NUMBER_SERIES_SAVE, payload),
 
   // Unit of Measure
   listUnits:  (activeOnly?: boolean)            => ipcRenderer.invoke(IPC_CHANNELS.UNIT_LIST,   { activeOnly }),

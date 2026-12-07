@@ -14,9 +14,9 @@ import { SalesPriceResolutionService } from './sales-price-resolution.service';
 import { SalesService } from './sales.service';
 
 const transitions: Record<SalesOrderStatus, SalesOrderStatus[]> = {
-  DRAFT: ['CONFIRMED', 'CANCELLED'],
+  DRAFT: ['INVOICED', 'CONFIRMED', 'CANCELLED'],
   CONFIRMED: ['INVOICED', 'CANCELLED'],
-  INVOICED: ['DISPATCHED'],
+  INVOICED: [],
   DISPATCHED: ['CLOSED'],
   CLOSED: [],
   CANCELLED: [],
@@ -91,9 +91,13 @@ export class SalesOrderService {
         const pricePaise = Math.round(resolved.sellingPrice * 100);
         if (line.uploadedRate !== undefined && (!Number.isFinite(line.uploadedRate) || line.uploadedRate < 0 ||
             Math.abs(line.uploadedRate - pricePaise / 100) > 1e-8)) throw new Error('Selling rate differs from the configured price.');
+        const discPct = Math.min(100, Math.max(0, Number(line.discountPercent ?? input.retailerDiscountPercent ?? customer.defaultDiscountPercent ?? 0)));
+        const extraDiscPct = Math.min(100, Math.max(0, Number(line.extraDiscountPercent ?? 0)));
+        const effectiveDiscPct = Math.min(100, discPct + extraDiscPct);
         cart.push({ productId: product.id, unitId: unit.id, quantity, provisionalUnitPrice: pricePaise / 100,
-          provisionalDiscountType: 'NONE', provisionalDiscountValue: 0 });
-        return { ...line, productId: product.id, productName: product.name, unitId: unit.id, pricePaise, available, amount: 0 };
+          provisionalDiscountType: effectiveDiscPct > 0 ? 'PERCENT' : 'NONE', provisionalDiscountValue: effectiveDiscPct });
+        return { ...line, productId: product.id, productName: product.name, unitId: unit.id, pricePaise, available, amount: 0,
+          discountPercent: discPct, extraDiscountPercent: extraDiscPct };
       } catch (error) {
         throw new Error(`Line ${index + 1}: ${error instanceof Error ? error.message : String(error)}`);
       }
