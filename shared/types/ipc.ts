@@ -428,6 +428,11 @@ export interface IPCResponse<T> {
 // IPC Channel Registry
 // --------------------------------------------------------------------------
 export const IPC_CHANNELS = {
+  DMS_SESSION: 'dms:session',
+  DMS_LOGIN: 'dms:login',
+  DMS_LOGOUT: 'dms:logout',
+  BANKING_WORKSPACE: 'dms:banking',
+  DMS_REPORT: 'dms:report',
   // App
   APP_GET_INFO: 'app:getInfo',
   // Shop
@@ -480,6 +485,9 @@ export const IPC_CHANNELS = {
   SUPPLIER_OUTSTANDING: 'supplier:outstanding',
   // Purchase
   PURCHASE_LIST: 'purchase:list',
+  PURCHASE_CSV: 'purchase:csv',
+  SALES_ORDER: 'salesOrder:action',
+  SALES_ORDER_CSV: 'salesOrder:csv',
   PURCHASE_GET_BY_ID: 'purchase:getById',
   PURCHASE_CREATE_DRAFT: 'purchase:createDraft',
   PURCHASE_UPDATE_DRAFT: 'purchase:updateDraft',

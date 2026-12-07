@@ -189,15 +189,17 @@ export class SalesPriceResolutionService {
       return fromValid && toValid && priceValid;
     });
 
-    if (validPrices.length === 0) {
+    const explicit = validPrices.filter(price => price.uomId === uomId);
+    const candidates = explicit.length ? explicit : validPrices;
+    if (candidates.length === 0) {
       return null;
     }
 
-    if (validPrices.length >= 2) {
+    if (candidates.length >= 2) {
       throw new Error(`PRICE_CONFLICT: Multiple overlapping active prices found for Product ID ${productId} in PriceBook ${priceBookId} on ${draftDate}.`);
     }
 
-    return validPrices[0];
+    return candidates[0];
   }
 
   private buildResult(

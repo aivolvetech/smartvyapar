@@ -60,7 +60,7 @@ export class PurchaseCalculationService {
     }
 
     const rawLines = lines.map(line => this.calculateLine(line, this.isInterState(shop.gstNumber, supplier.state, shop.address, supplier.gstNumber)));
-    const subtotal = money(rawLines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0));
+    const subtotal = money(rawLines.reduce((sum, line) => sum + money(line.transactionQuantity * line.unitPrice), 0));
     const lineDiscountTotal = money(rawLines.reduce((sum, line) => sum + line.discountAmount, 0));
     const preInvoiceTaxable = money(rawLines.reduce((sum, line) => sum + line.taxableAmount, 0));
     const invoiceDiscountType = input.invoiceDiscountType || 'NONE';
@@ -123,7 +123,7 @@ export class PurchaseCalculationService {
     // Resolve conversion factor
     let conversionFactor = 1.0;
     if (selectedUnitId !== product.primaryUnitId) {
-      const mapping = db.prepare('SELECT conversionFactor FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1').get(product.id, selectedUnitId) as any;
+      const mapping = db.prepare('SELECT conversionFactor FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1 AND purchaseAllowed = 1').get(product.id, selectedUnitId) as { conversionFactor: number } | undefined;
       if (!mapping) {
         throw new Error('Selected unit of measure is not allowed or inactive for product.');
       }

@@ -14,6 +14,9 @@ import { UnitOfMeasureRepository } from '../electron/database/repositories/unit-
 import { TaxRateRepository } from '../electron/database/repositories/tax-rate.repository';
 import { ProductBarcodeRepository } from '../electron/database/repositories/product-barcode.repository';
 import { SalesService } from '../electron/services/sales.service';
+import { SalesOrderService } from '../electron/services/sales-order.service';
+import { SalesCsvService } from '../electron/services/import/sales-csv.service';
+import { DmsBankingService } from '../electron/services/dms-banking.service';
 import { InventoryTransactionRepository } from '../electron/database/repositories/inventory-transaction.repository';
 
 function assert(condition: boolean, msg: string) {
@@ -671,6 +674,64 @@ async function runTests() {
   
   const checkEmptyPost = db.prepare("SELECT COUNT(*) as c FROM SalesInvoice WHERE id = ?").get(emptyDraftId) as { c: number };
   assert(checkEmptyPost.c === 0, 'Empty draft safely removed by cleanup');
+
+  const orders = new SalesOrderService();
+  const csvOrders = new SalesCsvService();
+  const orderDate = new Date().toISOString().slice(0, 10);
+  const orderInput = {
+    retailerCode: customer.customerCode, reference: 'MANUAL-01', orderDate,
+    lines: [{ productCode: 'PROD-A', uom: 'KG', quantity: 1 }],
+  };
+  const stock = () => (db.prepare('SELECT SUM(quantity) q FROM InventoryTransaction WHERE productId = ?')
+    .get(product1.id) as { q: number }).q;
+  const beforeOrder = stock();
+  const order = orders.save(orderInput);
+  assert(order.status === 'DRAFT' && stock() === beforeOrder, 'Manual order creates a separate stock-neutral draft');
+  assert(orders.save({ ...orderInput, notes: 'Delivery on Tuesday' }, order.id).notes === 'Delivery on Tuesday', 'Draft order can be edited');
+  assert(orders.advance(order.id, 'CONFIRMED').status === 'CONFIRMED' && stock() === beforeOrder, 'Confirming order does not move stock');
+  const invoiced = orders.advance(order.id, 'INVOICED');
+  assert(!!invoiced.invoiceId && stock() === beforeOrder - 1, 'Order uses POS posting and deducts stock once');
+  const dispatch = orders.advance(order.id, 'DISPATCHED');
+  assert(dispatch.status === 'DISPATCHED' && stock() === beforeOrder - 1, 'Dispatch does not deduct stock');
+  const closed = orders.advance(order.id, 'CLOSED');
+  assert(closed.history.length === 5 && closed.status === 'CLOSED', 'Order history records all lifecycle transitions');
+  const csv = [
+    'ExternalOrderReference,RetailerCode,OrderDate,ProductCode,UOM,Quantity,SellingRate',
+    `CSV-01,${customer.customerCode},${orderDate},PROD-A,KG,1,100`,
+    `BAD-01,${customer.customerCode},${orderDate},PROD-A,KG,1,1`,
+  ].join('\r\n');
+  const mapping = Object.fromEntries(csvOrders.run({ csv }).headers.map(header => [header, header]));
+  const imported = csvOrders.run({ csv, mapping, importDrafts: true, skipBlocked: true });
+  assert(!!imported.groups[0].draftId && !imported.groups[1].draftId && stock() === beforeOrder - 1,
+    'Sales CSV imports drafts and blocks unauthorized pricing');
+  assert(csvOrders.run({ csv, mapping }).groups[0].duplicate, 'Repeated order reference is detected');
+
+  const bank = new DmsBankingService();
+  const bankAccount = bank.run({ action: 'account', name: 'Demo Bank', kind: 'BANK' }, 'banking').accounts[0];
+  const bankingInput = { action: 'payment' as const, invoiceId: invoiced.invoiceId!, accountId: bankAccount.id,
+    mode: 'NEFT' as const, amount: 20, date: orderDate, reference: 'DEMO-NEFT-01' };
+  const before = salesService.getDraft(invoiced.invoiceId!).invoice.outstandingAmount;
+  const banking = bank.run(bankingInput, 'banking');
+  assert(banking.accounts[0].balancePaise === 2000 && banking.invoices.find(item => item.id === invoiced.invoiceId)?.outstandingAmount === before - 20,
+    'Manual banking payment is allocated against the invoice and recorded in the bank ledger');
+  try {
+    bank.run(bankingInput, 'banking');
+    assert(false, 'Duplicate bank reference should be refused');
+  } catch {
+    assert(salesService.getDraft(invoiced.invoiceId!).invoice.outstandingAmount === before - 20, 'Duplicate bank reference rolls back invoice allocation');
+  }
+  try {
+    bank.run({ ...bankingInput, reference: 'DEMO-NEFT-02', amount: before + 1 }, 'banking');
+    assert(false, 'Excess payment should be refused');
+  } catch {
+    assert(bank.run({ action: 'list' }, 'banking').accounts[0].balancePaise === 2000, 'Over-allocation leaves bank ledger unchanged');
+  }
+  const paymentMovement = banking.movements[0];
+  assert(!!bank.run({ action: 'reconcile', id: paymentMovement.id }, 'banking').movements[0].reconciledAt,
+    'Manual reconciliation records a timestamp');
+  const reversal = bank.run({ action: 'reverse', id: paymentMovement.id, reason: 'Incorrect bank reference' }, 'banking');
+  assert(reversal.accounts[0].balancePaise === 0 && reversal.invoices.find(item => item.id === invoiced.invoiceId)?.outstandingAmount === before,
+    'Payment reversal creates offsetting entries and restores outstanding');
 
   console.log('\n==================================================');
   console.log('ALL PHASE 6.5 POSTING INTEGRATION TESTS PASSED!');

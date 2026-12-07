@@ -1,5 +1,4 @@
-import { ipcMain } from 'electron';
-import { isTrustedSender } from './security';
+import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse, ProductListFilter } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
 
@@ -18,7 +17,7 @@ const productService  = new ProductService();
 export function registerProductIpc() {
 
   // ---- Unit of Measure ----
-  ipcMain.handle(IPC_CHANNELS.UNIT_LIST, async (event, payload?: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.UNIT_LIST, async (event, payload?: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const units = await unitService.listUnits(payload?.activeOnly ?? false);
@@ -29,7 +28,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.UNIT_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.UNIT_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid payload.' };
@@ -42,7 +41,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.UNIT_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.UNIT_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id || typeof payload !== 'object') return { success: false, error: 'Invalid payload.' };
@@ -57,7 +56,7 @@ export function registerProductIpc() {
   });
 
   // ---- Category ----
-  ipcMain.handle(IPC_CHANNELS.CATEGORY_LIST, async (event, payload?: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CATEGORY_LIST, async (event, payload?: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const cats = await categoryService.listCategories(payload?.activeOnly ?? false);
@@ -68,7 +67,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CATEGORY_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CATEGORY_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid payload.' };
@@ -81,7 +80,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CATEGORY_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CATEGORY_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id) return { success: false, error: 'Invalid payload.' };
@@ -96,7 +95,7 @@ export function registerProductIpc() {
   });
 
   // ---- Brand ----
-  ipcMain.handle(IPC_CHANNELS.BRAND_LIST, async (event, payload?: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.BRAND_LIST, async (event, payload?: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const brands = await brandService.listBrands(payload?.activeOnly ?? false);
@@ -107,7 +106,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.BRAND_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.BRAND_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid payload.' };
@@ -120,7 +119,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.BRAND_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.BRAND_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id) return { success: false, error: 'Invalid payload.' };
@@ -135,7 +134,7 @@ export function registerProductIpc() {
   });
 
   // ---- Tax Rate ----
-  ipcMain.handle(IPC_CHANNELS.TAX_RATE_LIST, async (event, payload?: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.TAX_RATE_LIST, async (event, payload?: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const rates = await taxRateService.listTaxRates(payload?.activeOnly ?? false);
@@ -147,7 +146,7 @@ export function registerProductIpc() {
   });
 
   // ---- Product ----
-  ipcMain.handle(IPC_CHANNELS.PRODUCT_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PRODUCT_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid filter payload.' };
@@ -171,7 +170,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PRODUCT_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PRODUCT_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (typeof payload !== 'string' || !payload) return { success: false, error: 'Product ID required.' };
@@ -184,7 +183,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PRODUCT_GET_BY_BARCODE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PRODUCT_GET_BY_BARCODE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (typeof payload !== 'string' || !payload) return { success: false, error: 'Barcode required.' };
@@ -196,7 +195,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PRODUCT_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PRODUCT_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid creation payload.' };
@@ -210,7 +209,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PRODUCT_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PRODUCT_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id || !payload?.product) return { success: false, error: 'Invalid update payload.' };
@@ -224,7 +223,7 @@ export function registerProductIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PRODUCT_SET_ACTIVE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PRODUCT_SET_ACTIVE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id || typeof payload.isActive !== 'boolean') return { success: false, error: 'Invalid payload.' };

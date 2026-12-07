@@ -1,6 +1,6 @@
-import { ipcMain, dialog, BrowserWindow } from 'electron';
+import { dialog, BrowserWindow } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
-import { isTrustedSender } from './security';
+import { handleBusinessIpc, isTrustedSender } from './security';
 import { BulkImportService } from '../services/import/bulk-import.service';
 import { ImportTemplateService } from '../services/import/import-template.service';
 import { ImportType, ImportMapping, ImportDuplicatePolicy, ImportTransactionMode } from '../../shared/types/import';
@@ -12,7 +12,7 @@ export function registerImportIpc(): void {
   const service = new BulkImportService();
 
   // 1. Select Import File (Native Dialog)
-  ipcMain.handle(IPC_CHANNELS.IMPORT_SELECT_FILE, async (event) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_SELECT_FILE, async (event) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
 
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -47,7 +47,7 @@ export function registerImportIpc(): void {
   });
 
   // 2. Get Templates
-  ipcMain.handle(IPC_CHANNELS.IMPORT_GET_TEMPLATES, async (event, importType: ImportType) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_GET_TEMPLATES, async (event, importType: ImportType) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       return { success: true, data: service.getTemplates(importType) };
@@ -57,7 +57,7 @@ export function registerImportIpc(): void {
   });
 
   // 2b. Get Columns Definitions
-  ipcMain.handle(IPC_CHANNELS.IMPORT_GET_COLUMNS, async (event, importType: ImportType) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_GET_COLUMNS, async (event, importType: ImportType) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       return { success: true, data: ImportTemplateService.getColumnDefinitions(importType) };
@@ -67,7 +67,7 @@ export function registerImportIpc(): void {
   });
 
   // 3. Create Import Job
-  ipcMain.handle(IPC_CHANNELS.IMPORT_CREATE_JOB, async (event, payload: {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_CREATE_JOB, async (event, payload: {
     importType: ImportType;
     fileName: string;
     fileHash: string;
@@ -84,7 +84,7 @@ export function registerImportIpc(): void {
   });
 
   // 4. Parse Import Job (populates rows)
-  ipcMain.handle(IPC_CHANNELS.IMPORT_PARSE_JOB, async (event, payload: { jobId: string; token: string; worksheetName?: string }) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_PARSE_JOB, async (event, payload: { jobId: string; token: string; worksheetName?: string }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       service.parseAndPrepareJob(payload.jobId, payload.token, payload.worksheetName);
@@ -95,7 +95,7 @@ export function registerImportIpc(): void {
   });
 
   // 5. Get Mapping Profile
-  ipcMain.handle(IPC_CHANNELS.IMPORT_MAPPING_PROFILE, async (event, payload: { jobId: string; token: string }) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_MAPPING_PROFILE, async (event, payload: { jobId: string; token: string }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       const mapping = service.getColumnMappingProfile(payload.jobId, payload.token);
@@ -106,7 +106,7 @@ export function registerImportIpc(): void {
   });
 
   // 6. Validate Import Job
-  ipcMain.handle(IPC_CHANNELS.IMPORT_VALIDATE, async (event, payload: { jobId: string; mapping: ImportMapping }) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_VALIDATE, async (event, payload: { jobId: string; mapping: ImportMapping }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       const validation = service.validateJob(payload.jobId, payload.mapping);
@@ -117,7 +117,7 @@ export function registerImportIpc(): void {
   });
 
   // 7. Set Duplicate Policy
-  ipcMain.handle(IPC_CHANNELS.IMPORT_DUPLICATE_POLICY, async (event, payload: { jobId: string; policy: ImportDuplicatePolicy }) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_DUPLICATE_POLICY, async (event, payload: { jobId: string; policy: ImportDuplicatePolicy }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       service.setDuplicatePolicy(payload.jobId, payload.policy);
@@ -128,7 +128,7 @@ export function registerImportIpc(): void {
   });
 
   // 8. Execute Import
-  ipcMain.handle(IPC_CHANNELS.IMPORT_EXECUTE, async (event, payload: { jobId: string; transactionMode: ImportTransactionMode }) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_EXECUTE, async (event, payload: { jobId: string; transactionMode: ImportTransactionMode }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       // Execute import is asynchronous to avoid freezing renderer
@@ -144,7 +144,7 @@ export function registerImportIpc(): void {
   });
 
   // 9. Cancel Import Job
-  ipcMain.handle(IPC_CHANNELS.IMPORT_CANCEL, async (event, jobId: string) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_CANCEL, async (event, jobId: string) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       service.cancelImportJob(jobId);
@@ -155,7 +155,7 @@ export function registerImportIpc(): void {
   });
 
   // 10. Get Import History
-  ipcMain.handle(IPC_CHANNELS.IMPORT_HISTORY, async (event, filter: any) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_HISTORY, async (event, filter: any) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       return { success: true, data: service.getHistory(filter) };
@@ -165,7 +165,7 @@ export function registerImportIpc(): void {
   });
 
   // 11. Get Job Result
-  ipcMain.handle(IPC_CHANNELS.IMPORT_RESULT, async (event, jobId: string) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_RESULT, async (event, jobId: string) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       return { success: true, data: service.getJobResult(jobId) };
@@ -175,7 +175,7 @@ export function registerImportIpc(): void {
   });
 
   // 12. Get Rows Preview
-  ipcMain.handle(IPC_CHANNELS.IMPORT_PREVIEW, async (event, payload: { jobId: string; pageIndex?: number; pageSize?: number }) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_PREVIEW, async (event, payload: { jobId: string; pageIndex?: number; pageSize?: number }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       const preview = service.getRowsPreview(payload.jobId, payload.pageIndex, payload.pageSize);
@@ -186,7 +186,7 @@ export function registerImportIpc(): void {
   });
 
   // 13. Export Errors CSV string
-  ipcMain.handle(IPC_CHANNELS.IMPORT_ERRORS_CSV, async (event, jobId: string) => {
+  handleBusinessIpc(IPC_CHANNELS.IMPORT_ERRORS_CSV, async (event, jobId: string) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
       return { success: true, data: service.getJobErrorsCsv(jobId) };

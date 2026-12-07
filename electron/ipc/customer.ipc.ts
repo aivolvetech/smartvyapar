@@ -1,5 +1,4 @@
-import { ipcMain } from 'electron';
-import { isTrustedSender } from './security';
+import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse, CustomerFilter } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
 import { CustomerService } from '../services/customer.service';
@@ -30,7 +29,7 @@ function customerFilter(payload: any): CustomerFilter {
 }
 
 export function registerCustomerIpc() {
-  ipcMain.handle(IPC_CHANNELS.CUSTOMER_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: customerService.listCustomers(customerFilter(payload)) };
@@ -40,7 +39,7 @@ export function registerCustomerIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CUSTOMER_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: customerService.getCustomerById(String(payload || '')) };
@@ -50,7 +49,7 @@ export function registerCustomerIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CUSTOMER_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid customer payload.' };
@@ -62,7 +61,7 @@ export function registerCustomerIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CUSTOMER_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id) return { success: false, error: 'Customer ID is required.' };
@@ -75,7 +74,7 @@ export function registerCustomerIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CUSTOMER_SET_ACTIVE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_SET_ACTIVE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id || typeof payload.isActive !== 'boolean') return { success: false, error: 'Invalid customer status payload.' };
@@ -86,7 +85,7 @@ export function registerCustomerIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CUSTOMER_OUTSTANDING, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_OUTSTANDING, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: ledgerService.outstanding(String(payload || '')) };
@@ -96,7 +95,7 @@ export function registerCustomerIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CUSTOMER_LEDGER, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_LEDGER, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.customerId) return { success: false, error: 'Customer ID is required.' };
@@ -109,7 +108,7 @@ export function registerCustomerIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CUSTOMER_POST_OPENING, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_POST_OPENING, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid opening balance payload.' };
@@ -120,7 +119,7 @@ export function registerCustomerIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object' || !payload.customerId) {

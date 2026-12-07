@@ -1,5 +1,4 @@
-import { ipcMain } from 'electron';
-import { isTrustedSender } from './security';
+import { handleBusinessIpc, isTrustedSender } from './security';
 import {
   IPC_CHANNELS,
   IPCResponse,
@@ -10,10 +9,13 @@ import { logError, logInfo } from '../utils/logger';
 import { SupplierService } from '../services/supplier.service';
 import { PurchaseService } from '../services/purchase.service';
 import { SupplierLedgerService } from '../services/supplier-ledger.service';
+import { PurchaseCsvService } from '../services/import/purchase-csv.service';
+import { TransactionCsvRequest, TransactionCsvResult } from '../../shared/types/transaction-csv';
 
 const supplierService = new SupplierService();
 const purchaseService = new PurchaseService();
 const supplierLedgerService = new SupplierLedgerService();
+const purchaseCsv = new PurchaseCsvService();
 
 function supplierFilter(payload: any): SupplierFilter {
   return {
@@ -41,7 +43,15 @@ function purchaseFilter(payload: any): PurchaseFilter {
 }
 
 export function registerSupplierPurchaseIpc() {
-  ipcMain.handle(IPC_CHANNELS.SUPPLIER_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PURCHASE_CSV, (event, request: TransactionCsvRequest): IPCResponse<TransactionCsvResult> => {
+    if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
+    try {
+      return { success: true, data: purchaseCsv.run(request) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Purchase CSV processing failed.' };
+    }
+  });
+  handleBusinessIpc(IPC_CHANNELS.SUPPLIER_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: supplierService.listSuppliers(supplierFilter(payload)) };
@@ -51,7 +61,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SUPPLIER_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SUPPLIER_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: supplierService.getSupplierById(String(payload || '')) };
@@ -61,7 +71,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SUPPLIER_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SUPPLIER_CREATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid supplier payload.' };
@@ -73,7 +83,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SUPPLIER_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SUPPLIER_UPDATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id) return { success: false, error: 'Supplier ID is required.' };
@@ -85,7 +95,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SUPPLIER_SET_ACTIVE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SUPPLIER_SET_ACTIVE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id || typeof payload.isActive !== 'boolean') return { success: false, error: 'Invalid supplier status payload.' };
@@ -96,7 +106,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SUPPLIER_OUTSTANDING, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SUPPLIER_OUTSTANDING, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: supplierLedgerService.outstanding(String(payload || '')) };
@@ -106,7 +116,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PURCHASE_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PURCHASE_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: purchaseService.listPurchases(purchaseFilter(payload)) };
@@ -116,7 +126,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PURCHASE_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PURCHASE_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: purchaseService.getPurchaseById(String(payload || '')) };
@@ -126,7 +136,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PURCHASE_CREATE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PURCHASE_CREATE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: purchaseService.createPurchaseDraft(payload) };
@@ -136,7 +146,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PURCHASE_UPDATE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PURCHASE_UPDATE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id) return { success: false, error: 'Purchase ID is required.' };
@@ -148,7 +158,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PURCHASE_DELETE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PURCHASE_DELETE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       purchaseService.deletePurchaseDraft(String(payload || ''));
@@ -159,7 +169,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PURCHASE_CALCULATE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PURCHASE_CALCULATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: purchaseService.calculatePurchase(payload) };
@@ -169,7 +179,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PURCHASE_POST, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PURCHASE_POST, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: purchaseService.postPurchase(String(payload || '')) };
@@ -179,7 +189,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PURCHASE_CANCEL, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PURCHASE_CANCEL, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id) return { success: false, error: 'Purchase ID is required.' };
@@ -190,7 +200,7 @@ export function registerSupplierPurchaseIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PURCHASE_DASHBOARD, async (event): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PURCHASE_DASHBOARD, async (event): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: purchaseService.getPurchaseDashboardSummary() };

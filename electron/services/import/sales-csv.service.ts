@@ -1,0 +1,91 @@
+import * as XLSX from 'xlsx';
+import { SalesOrderInput } from '../../../shared/models/sales-order';
+import { SALES_CSV_COLUMNS, SALES_CSV_REQUIRED, TransactionCsvGroup, TransactionCsvRequest, TransactionCsvResult } from '../../../shared/types/transaction-csv';
+import { SalesOrderService } from '../sales-order.service';
+
+type CsvOrder = Record<typeof SALES_CSV_COLUMNS[number], string>;
+
+export class SalesCsvService {
+  private readonly orders = new SalesOrderService();
+
+  run(request: TransactionCsvRequest): TransactionCsvResult {
+    if (typeof request?.csv !== 'string' || !request.csv.trim() || Buffer.byteLength(request.csv) > 2_000_000) {
+      throw new Error('Select a nonempty UTF-8 CSV file up to 2 MB.');
+    }
+    const workbook = XLSX.read(request.csv.replace(/^\uFEFF/, ''), {
+      type: 'string', raw: true, FS: ',', cellFormula: false, sheetRows: 5002,
+    });
+    const records = XLSX.utils.sheet_to_json<string[]>(workbook.Sheets[workbook.SheetNames[0]], {
+      header: 1, blankrows: true, defval: '',
+    });
+    const headers = (records.shift() ?? []).map(cell => String(cell).trim());
+    if (headers.length > 100 || headers.some(header => !header) || new Set(headers).size !== headers.length) {
+      throw new Error('CSV must have up to 100 distinct, nonempty column headers.');
+    }
+    if (records.length > 5000) throw new Error('CSV may contain at most 5,000 data records.');
+    if (!records.some(row => row.some(cell => String(cell).trim()))) throw new Error('CSV contains no data records.');
+    if (!request.mapping) return { headers, groups: [] };
+    const indexes = new Map(SALES_CSV_COLUMNS.map(column => [column, headers.indexOf(request.mapping?.[column] ?? '')]));
+    const missing = SALES_CSV_REQUIRED.filter(column => indexes.get(column) === -1);
+    if (missing.length) throw new Error(`Map required columns: ${missing.join(', ')}.`);
+    const mapped = [...indexes.values()].filter(index => index >= 0);
+    if (new Set(mapped).size !== mapped.length) throw new Error('Map each CSV column to at most one field.');
+
+    const groups = new Map<string, { result: TransactionCsvGroup; header: CsvOrder; input: SalesOrderInput }>();
+    records.forEach((cells, position) => {
+      if (!cells.some(cell => String(cell).trim())) return;
+      const row = Object.fromEntries(SALES_CSV_COLUMNS.map(column => [column, String(cells[indexes.get(column)!] ?? '').trim()])) as CsvOrder;
+      const { RetailerCode: party, ExternalOrderReference: reference, ProductCode: product, Quantity: quantity } = row;
+      const key = party && reference ? JSON.stringify([party.toLowerCase().replace(/\s+/g, ' '), reference.toLowerCase()]) : String(position);
+      let group = groups.get(key);
+      if (!group) {
+        group = {
+          result: { reference, party, rows: [], duplicate: false }, header: row,
+          input: { retailerCode: party, reference, orderDate: row.OrderDate, deliveryDate: row.PreferredDeliveryDate,
+            salesperson: row.SalespersonCode, paymentTerms: row.PaymentTerms, notes: row.Remarks, lines: [] },
+        };
+        groups.set(key, group);
+      }
+      const preview = { rowNumber: position + 2, reference, party, product, quantity, error: undefined as string | undefined };
+      group.result.rows.push(preview);
+      const consistent: (keyof CsvOrder)[] = ['OrderDate', 'PreferredDeliveryDate', 'SalespersonCode', 'PaymentTerms', 'Remarks', 'WarehouseCode'];
+      if (!party || !reference) preview.error = 'Retailer and external order reference are required.';
+      else if (consistent.some(column => row[column] !== group.header[column])) preview.error = 'Order header fields disagree across rows.';
+      else if (row.WarehouseCode && row.WarehouseCode.toUpperCase() !== 'MAIN') preview.error = 'Use MAIN for the existing stock pool.';
+      else if (row.DiscountPercent && !/^0+(\.0+)?$/.test(row.DiscountPercent)) preview.error = 'Discount overrides are unavailable for order imports.';
+      else if (!/^\d+(\.\d+)?$/.test(quantity)) preview.error = 'Enter a positive decimal quantity.';
+      else if (row.SellingRate && !/^\d+(\.\d{1,2})?$/.test(row.SellingRate)) preview.error = 'Selling rate must have at most two decimal places.';
+      group.input.lines.push({ productCode: product, uom: row.UOM, quantity: Number(quantity),
+        uploadedRate: row.SellingRate ? Number(row.SellingRate) : undefined });
+    });
+
+    const ready = new Map<TransactionCsvGroup, SalesOrderInput>();
+    for (const { result, input } of groups.values()) {
+      if (result.rows.some(row => row.error)) {
+        result.error = 'Correct the invalid rows before importing this order.';
+        continue;
+      }
+      try {
+        const preview = this.orders.preview(input);
+        preview.lines.forEach((line, index) => { result.rows[index].amount = line.amount; });
+        ready.set(result, input);
+      } catch (error) {
+        result.error = error instanceof Error ? error.message : String(error);
+        result.duplicate = result.error === 'Order reference already exists for this retailer.';
+        const line = /^Line (\d+):/.exec(result.error);
+        if (line) result.rows[Number(line[1]) - 1].error = result.error;
+      }
+    }
+
+    if (request.importDrafts === true && (request.skipBlocked === true || ready.size === groups.size)) {
+      for (const [result, input] of ready) {
+        try {
+          result.draftId = this.orders.save(input).id;
+        } catch (error) {
+          result.error = error instanceof Error ? error.message : String(error);
+        }
+      }
+    }
+    return { headers, groups: [...groups.values()].map(group => group.result) };
+  }
+}

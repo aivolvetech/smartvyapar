@@ -1,13 +1,12 @@
-import { ipcMain } from 'electron';
 import { AppService } from '../services/app.service';
-import { isTrustedSender } from './security';
+import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse, AppInfo } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
 
 const appService = new AppService();
 
 export function registerAppIpc() {
-  ipcMain.handle(IPC_CHANNELS.APP_GET_INFO, async (event): Promise<IPCResponse<AppInfo>> => {
+  handleBusinessIpc(IPC_CHANNELS.APP_GET_INFO, async (event): Promise<IPCResponse<AppInfo>> => {
     if (!isTrustedSender(event)) {
       return { success: false, error: 'Access denied: Untrusted application frame.' };
     }
@@ -22,7 +21,7 @@ export function registerAppIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.DB_STATUS, async (event): Promise<IPCResponse<{ state: 'CONNECTED' | 'MIGRATING' | 'ERROR'; encrypted: boolean; offline: boolean }>> => {
+  handleBusinessIpc(IPC_CHANNELS.DB_STATUS, async (event): Promise<IPCResponse<{ state: 'CONNECTED' | 'MIGRATING' | 'ERROR'; encrypted: boolean; offline: boolean }>> => {
     if (!isTrustedSender(event)) {
       return { success: false, error: 'Access denied: Untrusted application frame.' };
     }
@@ -49,7 +48,7 @@ export function registerAppIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PRINT_WINDOW, async (event, payload: { html: string }): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.PRINT_WINDOW, async (event, payload: { html: string }): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) {
       return { success: false, error: 'Access denied: Untrusted application frame.' };
     }

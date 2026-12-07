@@ -84,6 +84,17 @@ declare global {
       validateImportFile(mode: string, skipUnchanged: boolean): Promise<IPCResponse<any>>;
       executeImportPlan(jobId: string): Promise<IPCResponse<any>>;
       downloadImportErrors(jobId: string): Promise<IPCResponse<any>>;
+      purchaseCsv(request: import('../shared/types/transaction-csv').TransactionCsvRequest):
+        Promise<IPCResponse<import('../shared/types/transaction-csv').TransactionCsvResult>>;
+      salesOrderCsv(request: import('../shared/types/transaction-csv').TransactionCsvRequest):
+        Promise<IPCResponse<import('../shared/types/transaction-csv').TransactionCsvResult>>;
+      salesOrders(request: import('../shared/models/sales-order').SalesOrderRequest): Promise<IPCResponse<unknown>>;
+      dmsSession(): Promise<IPCResponse<import('../shared/models/dms-session').DmsSession>>;
+      dmsLogin(username: string, password: string): Promise<IPCResponse<import('../shared/models/dms-session').DmsSession>>;
+      dmsLogout(): Promise<IPCResponse<void>>;
+      banking(request: import('../shared/models/dms-banking').BankingRequest):
+        Promise<IPCResponse<import('../shared/models/dms-banking').BankingWorkspace>>;
+      distributorReport(): Promise<IPCResponse<import('../shared/models/dms-report').DmsReport>>;
     };
   }
 }
@@ -96,6 +107,9 @@ import BulkImportModule from './components/import/BulkImportModule';
 import CustomerModule from './components/customers/CustomerModule';
 import BillingModule from './components/pos/BillingModule';
 import SalesHistoryModule from './components/sales/SalesHistoryModule';
+import SalesOrderModule from './components/sales/SalesOrderModule';
+import BankingModule from './components/banking/BankingModule';
+import DmsDashboard from './components/reports/DmsDashboard';
 import PrintableReceipt from './components/sales/PrintableReceipt';
 import DataManagementModule from './components/data-management/DataManagementModule';
 
@@ -899,6 +913,7 @@ type Tab =
   | 'dashboard'
   | 'billing'
   | 'sales'
+  | 'sales-orders'
   | 'products'
   | 'inventory'
   | 'purchases'
@@ -911,7 +926,7 @@ type Tab =
   | 'data-management'
   | 'settings';
 
-export default function App() {
+export default function App({ onLogout }: { onLogout?: () => void }) {
   const [startupState, setStartupState] = useState<StartupState>('APP_STARTING');
   const [dbStatus, setDbStatus] = useState<{ state: string; encrypted: boolean; offline: boolean } | null>(null);
   const [shop, setShop] = useState<ShopData | null>(null);
@@ -1355,8 +1370,10 @@ export default function App() {
             className={`menu-item ${activeTab === 'sales' ? 'active' : ''}`}
             onClick={() => setActiveTab('sales')}
           >
-            🧾 Sales History
+            🧾 Sales Invoices
           </button>
+          <button type="button" className={`menu-item ${activeTab === 'sales-orders' ? 'active' : ''}`}
+            onClick={() => setActiveTab('sales-orders')}>Sales Orders</button>
           <button
             type="button"
             className={`menu-item ${activeTab === 'products' ? 'active' : ''}`}
@@ -1409,10 +1426,10 @@ export default function App() {
           </button>
           <button
             type="button"
-            className={`menu-item coming-soon ${activeTab === 'payments' ? 'active' : ''}`}
+            className={`menu-item ${activeTab === 'payments' ? 'active' : ''}`}
             onClick={() => setActiveTab('payments')}
           >
-            💳 Payments <span className="menu-item-badge">Soon</span>
+            💳 Banking
           </button>
           <button
             type="button"
@@ -1423,10 +1440,10 @@ export default function App() {
           </button>
           <button
             type="button"
-            className={`menu-item coming-soon ${activeTab === 'reports' ? 'active' : ''}`}
+            className={`menu-item ${activeTab === 'reports' ? 'active' : ''}`}
             onClick={() => setActiveTab('reports')}
           >
-            📈 Reports <span className="menu-item-badge">Soon</span>
+            📈 Reports
           </button>
           <button
             type="button"
@@ -1435,6 +1452,7 @@ export default function App() {
           >
             ⚙️ Shop Settings
           </button>
+          {onLogout && <button type="button" className="menu-item" onClick={onLogout}>Sign out</button>}
         </nav>
       </aside>
 
@@ -1446,7 +1464,9 @@ export default function App() {
               {activeTab === 'dashboard' && 'Dashboard'}
               {activeTab === 'billing' && 'Billing / POS'}
               {activeTab === 'products' && 'Product Master'}
-              {activeTab === 'sales' && 'Sales History'}
+              {activeTab === 'sales' && 'Sales Invoices'}
+              {activeTab === 'sales-orders' && 'Sales Orders'}
+              {activeTab === 'payments' && 'Banking'}
               {activeTab === 'inventory' && 'Inventory'}
               {activeTab === 'purchases' && 'Purchases'}
               {activeTab === 'suppliers' && 'Suppliers'}
@@ -1454,7 +1474,8 @@ export default function App() {
               {activeTab === 'settings' && 'Shop Profile Settings'}
               {activeTab === 'import' && 'Bulk Data Import'}
               {activeTab === 'data-management' && 'Data Management — Export & Import'}
-              {activeTab !== 'dashboard' && activeTab !== 'billing' && activeTab !== 'sales' && activeTab !== 'products' && activeTab !== 'inventory' && activeTab !== 'purchases' && activeTab !== 'suppliers' && activeTab !== 'customers' && activeTab !== 'settings' && activeTab !== 'import' && activeTab !== 'data-management' && 'Coming Soon'}
+              {activeTab === 'reports' && 'Reports'}
+              {activeTab === 'expenses' && 'Coming Soon'}
             </h2>
             <span className="header-subtitle">{shop?.name}</span>
           </div>
@@ -1468,6 +1489,7 @@ export default function App() {
 
         {/* Tab Route Containers */}
         <main className="page-container">
+          {activeTab === 'dashboard' && onLogout && <DmsDashboard />}
           {activeTab === 'dashboard' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
               {/* Sales Snapshot Section */}
@@ -1764,6 +1786,9 @@ export default function App() {
           {activeTab === 'sales' && shop && (
             <SalesHistoryModule shopId={shop.id} onResume={(invoiceId) => { setResumeSalesInvoiceId(invoiceId); setActiveTab('billing'); }} onPrint={setPrintData} />
           )}
+          {activeTab === 'sales-orders' && <SalesOrderModule onPos={() => setActiveTab('billing')} onInvoices={() => setActiveTab('sales')} />}
+          {activeTab === 'payments' && <BankingModule />}
+          {activeTab === 'reports' && <DmsDashboard reports />}
 
           {activeTab === 'import' && (
             <BulkImportModule preselectedType={preselectedImportType} onClearPreselect={() => setPreselectedImportType(null)} />
@@ -1773,7 +1798,7 @@ export default function App() {
             <DataManagementModule />
           )}
 
-          {activeTab !== 'dashboard' && activeTab !== 'products' && activeTab !== 'inventory' && activeTab !== 'purchases' && activeTab !== 'suppliers' && activeTab !== 'customers' && activeTab !== 'import' && activeTab !== 'data-management' && activeTab !== 'settings' && activeTab !== 'billing' && activeTab !== 'sales' && (
+          {activeTab === 'expenses' && (
             <div className="coming-soon-container">
               <div className="coming-soon-logo">📦</div>
               <h3 style={{ fontSize: '1.4rem', color: 'white', margin: 0 }}>

@@ -1,5 +1,4 @@
-import { ipcMain } from 'electron';
-import { isTrustedSender } from './security';
+import { handleBusinessIpc, isTrustedSender } from './security';
 import {
   CreateInventoryAdjustmentInput,
   InventoryMovementFilter,
@@ -25,7 +24,7 @@ function pageSize(value: any): number {
 }
 
 export function registerInventoryIpc() {
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_SUMMARY, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_SUMMARY, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const filter: InventorySummaryFilter = {
@@ -45,7 +44,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_PRODUCT_STOCK, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_PRODUCT_STOCK, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (typeof payload !== 'string' || !payload.trim()) return { success: false, error: 'Product ID is required.' };
@@ -56,7 +55,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_MOVEMENTS, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_MOVEMENTS, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const filter: InventoryMovementFilter = {
@@ -79,7 +78,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_POST_OPENING, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_POST_OPENING, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       logInfo('IPC Invoked: inventory:postOpening');
@@ -90,7 +89,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_POST_ADJUSTMENT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_POST_ADJUSTMENT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!['ADJUSTMENT_IN', 'ADJUSTMENT_OUT'].includes(payload?.adjustmentType)) {
@@ -105,7 +104,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_POST_DAMAGE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_POST_DAMAGE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       logInfo('IPC Invoked: inventory:postDamage');
@@ -116,7 +115,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_POST_EXPIRY, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_POST_EXPIRY, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       logInfo('IPC Invoked: inventory:postExpiry');
@@ -127,7 +126,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_POST_LOSS, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_POST_LOSS, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       logInfo('IPC Invoked: inventory:postLoss');
@@ -138,7 +137,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_REVERSE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_REVERSE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       logInfo('IPC Invoked: inventory:reverse');
@@ -149,7 +148,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_DASHBOARD, async (event): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_DASHBOARD, async (event): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: inventoryService.getInventoryDashboardSummary() };
@@ -159,7 +158,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_SUGGESTIVE_STOCK, async (event, settings: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_SUGGESTIVE_STOCK, async (event, settings: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: inventoryService.getSuggestiveStock(settings || {}) };
@@ -169,7 +168,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_APPLY_SUGGESTED_REORDER, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_APPLY_SUGGESTED_REORDER, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: inventoryService.applySuggestedReorder(payload.productId, payload.reorderLevel) };
@@ -179,7 +178,7 @@ export function registerInventoryIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.INVENTORY_APPLY_ALL_SUGGESTED_REORDER, async (event, items: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_APPLY_ALL_SUGGESTED_REORDER, async (event, items: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: inventoryService.applyAllSuggestedReorder(items) };

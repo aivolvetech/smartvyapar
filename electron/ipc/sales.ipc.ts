@@ -1,17 +1,55 @@
-import { ipcMain } from 'electron';
-import { isTrustedSender } from './security';
+import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
 import { SalesService } from '../services/sales.service';
 import { SalesBarcodeResolutionService } from '../services/sales-barcode-resolution.service';
 import { POSProductSearchService } from '../services/pos-product-search.service';
+import { SalesOrderService } from '../services/sales-order.service';
+import { SalesCsvService } from '../services/import/sales-csv.service';
+import { SalesOrderRequest } from '../../shared/models/sales-order';
+import { TransactionCsvRequest, TransactionCsvResult } from '../../shared/types/transaction-csv';
 
 const salesService = new SalesService();
 const barcodeResolutionService = new SalesBarcodeResolutionService();
 const productSearchService = new POSProductSearchService();
+const orders = new SalesOrderService();
+const ordersCsv = new SalesCsvService();
 
 export function registerSalesIpc() {
-  ipcMain.handle(IPC_CHANNELS.SALES_HISTORY, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SALES_ORDER, (event, request: SalesOrderRequest): IPCResponse<unknown> => {
+    if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
+    try {
+      switch (request.action) {
+        case 'list': {
+          if (!Number.isSafeInteger(request.page) || request.page < 1 || request.page > 100000) throw new Error('Invalid page.');
+          return { success: true, data: orders.list(request.search, request.page, request.status) };
+        }
+        case 'get':
+          return { success: true, data: orders.get(request.id) };
+        case 'preview': {
+          const { totalPaise, lines } = orders.preview(request.input, request.id);
+          return { success: true, data: { totalPaise, lines } };
+        }
+        case 'save':
+          return { success: true, data: orders.save(request.input, request.id) };
+        case 'advance':
+          return { success: true, data: orders.advance(request.id, request.status) };
+        default:
+          throw new Error('Unknown sales order action.');
+      }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Sales order action failed.' };
+    }
+  });
+  handleBusinessIpc(IPC_CHANNELS.SALES_ORDER_CSV, (event, request: TransactionCsvRequest): IPCResponse<TransactionCsvResult> => {
+    if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
+    try {
+      return { success: true, data: ordersCsv.run(request) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Sales order CSV processing failed.' };
+    }
+  });
+  handleBusinessIpc(IPC_CHANNELS.SALES_HISTORY, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const shopId = typeof payload?.shopId === 'string' ? payload.shopId.trim() : '';
@@ -44,7 +82,7 @@ export function registerSalesIpc() {
   });
 
   // Existing Sales Draft (Phase 6.3)
-  ipcMain.handle(IPC_CHANNELS.SALES_CREATE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SALES_CREATE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.shopId || !payload?.customerId) {
@@ -59,7 +97,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SALES_GET_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SALES_GET_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       let id = '';
@@ -80,7 +118,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SALES_LIST_DRAFTS, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SALES_LIST_DRAFTS, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const shopId = String(payload || '');
@@ -94,7 +132,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SALES_SAVE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SALES_SAVE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = String(payload?.id || '');
@@ -112,7 +150,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SALES_HOLD_BILL, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SALES_HOLD_BILL, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       let id = '';
@@ -133,7 +171,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SALES_RESUME_BILL, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SALES_RESUME_BILL, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       let id = '';
@@ -154,7 +192,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SALES_DELETE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SALES_DELETE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       let id = '';
@@ -176,7 +214,7 @@ export function registerSalesIpc() {
   });
 
   // POS / Billing (Phase 6.4) IPC Handlers
-  ipcMain.handle(IPC_CHANNELS.POS_SEARCH_PRODUCTS, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_SEARCH_PRODUCTS, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.shopId) return { success: false, error: 'Shop ID is required.' };
@@ -195,7 +233,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_RESOLVE_BARCODE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_RESOLVE_BARCODE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.shopId || !payload?.barcode) {
@@ -214,7 +252,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_LIST_HELD, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_LIST_HELD, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.shopId) return { success: false, error: 'Shop ID is required.' };
@@ -226,7 +264,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_REPRICE_CART, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_REPRICE_CART, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.invoiceId || !payload?.customerId) {
@@ -240,7 +278,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_CREATE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_CREATE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.shopId || !payload?.customerId) {
@@ -254,7 +292,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_GET_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_GET_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = String(payload?.id || '');
@@ -268,7 +306,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_SAVE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_SAVE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = String(payload?.id || '');
@@ -282,7 +320,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_ADD_LINE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_ADD_LINE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = String(payload?.id || '');
@@ -296,7 +334,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_UPDATE_LINE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_UPDATE_LINE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = String(payload?.id || '');
@@ -311,7 +349,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_REMOVE_LINE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_REMOVE_LINE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = String(payload?.id || '');
@@ -325,7 +363,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_HOLD_BILL, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_HOLD_BILL, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = String(payload?.id || '');
@@ -339,7 +377,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_RESUME_BILL, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_RESUME_BILL, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = String(payload?.id || '');
@@ -353,7 +391,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_DELETE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_DELETE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = String(payload?.id || '');
@@ -367,7 +405,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_POST_SALE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_POST_SALE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = String(payload?.id || '');
@@ -388,7 +426,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_CALCULATE_CART, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_CALCULATE_CART, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const { shopId, customerId, lines, invoiceDiscountType, invoiceDiscountValue } = payload || {};
@@ -404,7 +442,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_RECEIVE_PAYMENT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_RECEIVE_PAYMENT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const { invoiceId, paymentMode, amount, referenceNumber, paymentContext } = payload || {};
@@ -420,7 +458,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.POS_CANCEL_SALE, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.POS_CANCEL_SALE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const { invoiceId, reason, version } = payload || {};
@@ -436,7 +474,7 @@ export function registerSalesIpc() {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.SALES_DASHBOARD, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.SALES_DASHBOARD, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const { shopId, dateFrom, dateTo, rangeType } = payload || {};

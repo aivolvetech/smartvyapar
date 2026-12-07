@@ -1,6 +1,6 @@
-import { ipcMain, dialog } from 'electron';
+import { dialog } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
-import { isTrustedSender } from './security';
+import { handleBusinessIpc, isTrustedSender } from './security';
 import { DataExportService } from '../services/data-export.service';
 import { DataImportService } from '../services/data-import.service';
 
@@ -9,7 +9,7 @@ export function registerDataManagementIpc(): void {
   const importService = new DataImportService();
 
   // 1. Export Data
-  ipcMain.handle(IPC_CHANNELS.DATA_EXPORT, async (event, payload: { scope: string }): Promise<any> => {
+  handleBusinessIpc(IPC_CHANNELS.DATA_EXPORT, async (event, payload: { scope: string }): Promise<any> => {
     if (!isTrustedSender(event)) {
       return { success: false, error: 'Unauthorized IPC sender blocked.' };
     }
@@ -33,7 +33,7 @@ export function registerDataManagementIpc(): void {
   });
 
   // 2. Validate Import File & Generate Preview
-  ipcMain.handle(IPC_CHANNELS.DATA_IMPORT_PREVIEW, async (event, payload: { mode: 'CREATE_AND_UPDATE' | 'CREATE_ONLY' | 'UPDATE_ONLY'; skipUnchanged: boolean }): Promise<any> => {
+  handleBusinessIpc(IPC_CHANNELS.DATA_IMPORT_PREVIEW, async (event, payload: { mode: 'CREATE_AND_UPDATE' | 'CREATE_ONLY' | 'UPDATE_ONLY'; skipUnchanged: boolean }): Promise<any> => {
     if (!isTrustedSender(event)) {
       return { success: false, error: 'Unauthorized IPC sender blocked.' };
     }
@@ -58,7 +58,7 @@ export function registerDataManagementIpc(): void {
   });
 
   // 3. Execute Import Plan
-  ipcMain.handle(IPC_CHANNELS.DATA_IMPORT_EXECUTE, async (event, payload: { jobId: string }): Promise<any> => {
+  handleBusinessIpc(IPC_CHANNELS.DATA_IMPORT_EXECUTE, async (event, payload: { jobId: string }): Promise<any> => {
     if (!isTrustedSender(event)) {
       return { success: false, error: 'Unauthorized IPC sender blocked.' };
     }
@@ -72,7 +72,7 @@ export function registerDataManagementIpc(): void {
   });
 
   // 4. Download Import Errors
-  ipcMain.handle(IPC_CHANNELS.DATA_IMPORT_DOWNLOAD_ERRORS, async (event, payload: { jobId: string }): Promise<any> => {
+  handleBusinessIpc(IPC_CHANNELS.DATA_IMPORT_DOWNLOAD_ERRORS, async (event, payload: { jobId: string }): Promise<any> => {
     if (!isTrustedSender(event)) {
       return { success: false, error: 'Unauthorized IPC sender blocked.' };
     }

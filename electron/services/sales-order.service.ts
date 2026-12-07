@@ -1,0 +1,156 @@
+import { randomUUID } from 'crypto';
+import { getDatabaseConnection } from '../database/database-connection';
+import { CustomerRepository } from '../database/repositories/customer.repository';
+import { ProductRepository } from '../database/repositories/product.repository';
+import { SalesOrderRepository } from '../database/repositories/sales-order.repository';
+import { ShopRepository } from '../database/repositories/shop.repository';
+import { UnitOfMeasureRepository } from '../database/repositories/unit-of-measure.repository';
+import { SalesOrderInput, SalesOrderLine, SalesOrderStatus } from '../../shared/models/sales-order';
+import { POSCartLineInput } from '../../shared/types/pos';
+import { ConversionEngineService } from './conversion-engine.service';
+import { CustomerLedgerService } from './customer-ledger.service';
+import { InventoryService } from './inventory.service';
+import { SalesPriceResolutionService } from './sales-price-resolution.service';
+import { SalesService } from './sales.service';
+
+const transitions: Record<SalesOrderStatus, SalesOrderStatus[]> = {
+  DRAFT: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['INVOICED', 'CANCELLED'],
+  INVOICED: ['DISPATCHED'],
+  DISPATCHED: ['CLOSED'],
+  CLOSED: [],
+  CANCELLED: [],
+};
+
+const code = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
+const isDate = (value: string) => {
+  const date = new Date(value);
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
+
+export class SalesOrderService {
+  private readonly orders = new SalesOrderRepository();
+  private readonly shop = new ShopRepository();
+  private readonly customers = new CustomerRepository();
+  private readonly products = new ProductRepository();
+  private readonly units = new UnitOfMeasureRepository();
+  private readonly sales = new SalesService();
+  private readonly pricing = new SalesPriceResolutionService();
+  private readonly conversion = new ConversionEngineService();
+  private readonly inventory = new InventoryService();
+  private readonly ledger = new CustomerLedgerService();
+
+  list(search: string, page: number, status: string) {
+    return this.orders.list(this.shopId(), search.trim().toLowerCase(), page, status);
+  }
+
+  get(id: string) {
+    return this.orders.get(this.shopId(), id);
+  }
+
+  preview(input: SalesOrderInput, existingId?: string, pricingDate = input.orderDate) {
+    const shopId = this.shopId();
+    const customer = this.customers.findByNormalizedCode(shopId, input.retailerCode.trim().toLowerCase());
+    if (!customer?.isActive || customer.isWalkIn) throw new Error('Retailer code must identify an active retailer.');
+    const reference = input.reference.trim();
+    if (!reference || reference.length > 100) throw new Error('An order reference of up to 100 characters is required.');
+    if (this.orders.duplicate(shopId, customer.id, reference, existingId)) throw new Error('Order reference already exists for this retailer.');
+    if (!isDate(input.orderDate)) throw new Error('Enter a valid order date.');
+    if (input.deliveryDate && (!isDate(input.deliveryDate) || input.deliveryDate < input.orderDate)) {
+      throw new Error('Delivery date must be on or after the order date.');
+    }
+    if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > 500) {
+      throw new Error('An order must contain 1 to 500 lines.');
+    }
+
+    const baseByProduct = new Map<string, number>();
+    const cart: POSCartLineInput[] = [];
+    const lines: SalesOrderLine[] = input.lines.map((line, index) => {
+      try {
+        const product = this.products.findByNormalizedCode(code(line.productCode));
+        if (!product?.isActive) throw new Error(`Unknown or inactive product "${line.productCode}".`);
+        const unit = this.units.findByNormalizedShortName(code(line.uom));
+        if (!unit?.isActive) throw new Error('UOM must identify an active unit.');
+        const mapping = unit.id === product.primaryUnitId ? { conversionFactor: 1 } : getDatabaseConnection()
+          .prepare('SELECT conversionFactor FROM ProductUOM WHERE productId = ? AND uomId = ? AND isActive = 1 AND salesAllowed = 1')
+          .get(product.id, unit.id) as { conversionFactor: number } | undefined;
+        if (!mapping) throw new Error('This product cannot be sold in the selected UOM.');
+        const { quantity } = line;
+        if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1e9 ||
+            quantity !== Number(quantity.toFixed(unit.decimalAllowed ? unit.decimalPlaces : 0))) {
+          throw new Error('Quantity is outside the range or precision permitted for this UOM.');
+        }
+        const base = this.conversion.convertToBaseQuantity(quantity, mapping.conversionFactor, unit.decimalAllowed, unit.decimalPlaces);
+        if (base <= 0) throw new Error('Quantity rounds to zero in the base unit.');
+        const required = (baseByProduct.get(product.id) ?? 0) + base;
+        baseByProduct.set(product.id, required);
+        const available = product.trackInventory ? this.inventory.getProductStock(product.id).quantityOnHand : 0;
+        if (product.trackInventory && required - available > 1e-6) throw new Error(`Insufficient stock. Available base quantity: ${available}.`);
+        const resolved = this.pricing.resolvePrice({ shopId, customerId: customer.id, productId: product.id,
+          uomId: unit.id, draftDate: pricingDate });
+        const pricePaise = Math.round(resolved.sellingPrice * 100);
+        if (line.uploadedRate !== undefined && (!Number.isFinite(line.uploadedRate) || line.uploadedRate < 0 ||
+            Math.abs(line.uploadedRate - pricePaise / 100) > 1e-8)) throw new Error('Selling rate differs from the configured price.');
+        cart.push({ productId: product.id, unitId: unit.id, quantity, provisionalUnitPrice: pricePaise / 100,
+          provisionalDiscountType: 'NONE', provisionalDiscountValue: 0 });
+        return { ...line, productId: product.id, productName: product.name, unitId: unit.id, pricePaise, available, amount: 0 };
+      } catch (error) {
+        throw new Error(`Line ${index + 1}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+    const calculated = this.sales.calculatePOSCartInMem(shopId, customer.id, cart, 'NONE', 0);
+    lines.forEach((line, i) => { line.amount = calculated.lines[i].lineTotal; });
+    const totalPaise = Math.round(calculated.grandTotal * 100);
+    if (!Number.isSafeInteger(totalPaise) || totalPaise < 0) throw new Error('Order total is outside the supported range.');
+    const outstanding = this.ledger.outstanding(customer.id).outstanding;
+    if (customer.creditLimit > 0 && Math.round(outstanding * 100) + totalPaise > Math.round(customer.creditLimit * 100)) {
+      throw new Error('Order exceeds the configured retailer credit limit.');
+    }
+    return { shopId, customer, reference, totalPaise, lines, cart };
+  }
+
+  save(input: SalesOrderInput, id?: string) {
+    return getDatabaseConnection().transaction(() => {
+      if (id && this.get(id).status !== 'DRAFT') throw new Error('Only draft orders can be edited.');
+      const preview = this.preview(input, id);
+      const orderId = id ?? randomUUID();
+      this.orders.save(orderId, preview.shopId, preview.customer.id, { ...input, reference: preview.reference },
+        preview.totalPaise, preview.lines, !!id);
+      return this.get(orderId);
+    }).immediate();
+  }
+
+  advance(id: string, status: SalesOrderStatus) {
+    return getDatabaseConnection().transaction(() => {
+      const order = this.get(id);
+      if (!transitions[order.status].includes(status)) throw new Error('Invalid order status transition.');
+      let invoiceId = order.invoiceId;
+      if (status === 'CONFIRMED') this.preview(order, id);
+      if (status === 'INVOICED') {
+        const date = new Date().toISOString().slice(0, 10);
+        const preview = this.preview(order, id, date);
+        const draft = this.sales.createDraftForPOS(preview.shopId, preview.customer.id);
+        const due = new Date(date);
+        due.setUTCDate(due.getUTCDate() + preview.customer.paymentTermsDays);
+        const updated = this.sales.saveDraftFromPOS(draft.id, {
+          customerId: preview.customer.id, invoiceDate: date, dueDate: due.toISOString().slice(0, 10),
+          invoiceDiscountType: 'NONE', invoiceDiscountValue: 0,
+          notes: `Order ${order.reference}${order.notes ? '\n' + order.notes : ''}`, lines: preview.cart,
+        });
+        const payments = updated.cart.grandTotal > 0 ? [{ paymentMode: 'CREDIT', amount: updated.cart.grandTotal }] : [];
+        invoiceId = this.sales.postSale(draft.id, payments, updated.version).invoice.id;
+      }
+      if (status === 'DISPATCHED' && (!invoiceId || this.sales.getDraft(invoiceId).invoice.status !== 'POSTED')) {
+        throw new Error('Dispatch requires a posted invoice.');
+      }
+      this.orders.advance(id, status, invoiceId);
+      return this.get(id);
+    }).immediate();
+  }
+
+  private shopId(): string {
+    const shop = this.shop.getShop();
+    if (!shop) throw new Error('Set up the distributor profile before creating orders.');
+    return shop.id;
+  }
+}

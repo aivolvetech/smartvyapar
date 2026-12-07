@@ -271,6 +271,7 @@ export class PurchaseService {
     const baseUnitPrice = unitPrice / conversionFactor;
     const baseMrp = mrp / conversionFactor;
     this.pricing.updateDefaultPrice(product.id, {
+      uomId: product.primaryUnitId,
       purchasePrice: baseUnitPrice,
       sellingPrice: current.sellingPrice ?? product.cachedSellingPrice ?? 0,
       mrp: current.mrp ?? product.cachedMrp ?? baseMrp ?? 0,

@@ -12,6 +12,8 @@ import { SupplierService } from '../electron/services/supplier.service';
 import { PurchaseService } from '../electron/services/purchase.service';
 import { SupplierLedgerService } from '../electron/services/supplier-ledger.service';
 import { SupplierRepository } from '../electron/database/repositories/supplier.repository';
+import { PurchaseCsvService } from '../electron/services/import/purchase-csv.service';
+import { SalesPriceResolutionService } from '../electron/services/sales-price-resolution.service';
 
 function assert(condition: boolean, msg: string) {
   if (!condition) {
@@ -369,6 +371,38 @@ async function runTests() {
   // Verify foreign key integrity check
   const fk = db.prepare('PRAGMA foreign_key_check').all() as any[];
   assert(fk.length === 0, 'Foreign key validation passes');
+
+  const csvService = new PurchaseCsvService();
+  const csv = [
+    'SupplierCode,SupplierInvoiceNumber,InvoiceDate,ProductCode,UOM,Quantity,PurchaseRate,GSTPercent',
+    'SUP-A,000123,2026-12-07,ITEM-A,PCS,2,100,18',
+    'SUP-A,000123,2026-12-07,ITEM-S,PCS,1,50,18',
+    'SUP-A,BLOCKED,2026-12-07,ITEM-A,PCS,1,100,18',
+    'SUP-A,BLOCKED,2026-12-07,MISSING,PCS,1,100,18',
+  ].join('\r\n');
+  const mapping = Object.fromEntries(csvService.run({ csv }).headers.map(header => [header, header]));
+  const preview = csvService.run({ csv, mapping });
+  assert(preview.groups.length === 2 && preview.groups[0].reference === '000123', 'CSV groups invoices and preserves reference zeros');
+  assert(preview.groups[0].rows[0].amount === 236, 'CSV preview calculates GST in the backend');
+  assert(preview.groups[1].rows[1].rowNumber === 5 && !!preview.groups[1].rows[1].error, 'CSV reports unknown product on the corresponding record');
+  const noSkip = csvService.run({ csv, mapping, importDrafts: true });
+  assert(noSkip.groups.every(group => !group.draftId), 'CSV import requires explicit permission to skip blocked invoices');
+  const stockBeforeImport = inventoryService.getProductStock(productA.id).quantityOnHand;
+  const payableBeforeImport = supplierService.getSupplierById(supplierA.id)!.outstanding;
+  const imported = csvService.run({ csv, mapping, importDrafts: true, skipBlocked: true });
+  const importedId = imported.groups[0].draftId!;
+  const importedDraft = purchaseService.getPurchaseById(importedId);
+  assert(importedDraft?.invoice.status === 'DRAFT' && importedDraft.lines.length === 2, 'CSV creates a complete draft invoice');
+  assert(!imported.groups[1].draftId, 'CSV does not partially import blocked invoices');
+  assert(inventoryService.getProductStock(productA.id).quantityOnHand === stockBeforeImport, 'CSV draft does not move stock');
+  assert(supplierService.getSupplierById(supplierA.id)!.outstanding === payableBeforeImport, 'CSV draft does not move supplier ledger');
+  const replay = csvService.run({ csv, mapping, importDrafts: true, skipBlocked: true });
+  assert(replay.groups[0].duplicate && !replay.groups[0].draftId, 'Repeated CSV cannot create a duplicate invoice');
+  purchaseService.postPurchase(importedId);
+  assert(inventoryService.getProductStock(productA.id).quantityOnHand === stockBeforeImport + 2, 'Posting the imported draft moves stock');
+  assert(supplierService.getSupplierById(supplierA.id)!.outstanding === payableBeforeImport + 295, 'Posting the imported draft updates supplier payable');
+  assert(new SalesPriceResolutionService().resolvePrice({ shopId: shop.id, productId: productA.id }).sellingPrice === 150,
+    'Posting a purchase preserves a single resolvable selling price for the base UOM');
 
   await closeDatabaseConnection();
   console.log('\nALL SUPPLIER & PURCHASE INTEGRATION TESTS PASSED!');

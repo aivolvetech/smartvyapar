@@ -91,6 +91,18 @@ contextBridge.exposeInMainWorld('smartVyapar', {
 
   // Purchase
   getPurchases: (filter: PurchaseFilter) => ipcRenderer.invoke(IPC_CHANNELS.PURCHASE_LIST, filter),
+  purchaseCsv: (request: import('../../shared/types/transaction-csv').TransactionCsvRequest) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PURCHASE_CSV, request),
+  dmsSession: () => ipcRenderer.invoke(IPC_CHANNELS.DMS_SESSION),
+  dmsLogin: (username: string, password: string) => ipcRenderer.invoke(IPC_CHANNELS.DMS_LOGIN, { username, password }),
+  dmsLogout: () => ipcRenderer.invoke(IPC_CHANNELS.DMS_LOGOUT),
+  banking: (request: import('../../shared/models/dms-banking').BankingRequest) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BANKING_WORKSPACE, request),
+  distributorReport: () => ipcRenderer.invoke(IPC_CHANNELS.DMS_REPORT),
+  salesOrders: (request: import('../../shared/models/sales-order').SalesOrderRequest) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_ORDER, request),
+  salesOrderCsv: (request: import('../../shared/types/transaction-csv').TransactionCsvRequest) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_ORDER_CSV, request),
   getPurchaseById: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.PURCHASE_GET_BY_ID, id),
   createPurchaseDraft: (input: PurchaseDraftInput) => ipcRenderer.invoke(IPC_CHANNELS.PURCHASE_CREATE_DRAFT, input),
   updatePurchaseDraft: (id: string, input: PurchaseDraftInput) => ipcRenderer.invoke(IPC_CHANNELS.PURCHASE_UPDATE_DRAFT, { id, ...input }),

@@ -12,6 +12,9 @@ import { registerImportIpc } from '../ipc/import.ipc';
 import { registerCustomerIpc } from '../ipc/customer.ipc';
 import { registerSalesIpc } from '../ipc/sales.ipc';
 import { registerDataManagementIpc } from '../ipc/data-management.ipc';
+import { registerDmsSessionIpc } from '../ipc/dms-session.ipc';
+import { isDmsDemo, seedDemoUsers } from '../services/dms-session.service';
+import { seedDmsDemo } from '../services/dms-seed.service';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -62,7 +65,18 @@ function ensureMainWindowVisibleAndFocused() {
   mainWindow.focus();
 }
 
-if (process.env.SMART_VYAPAR_ELECTRON_SMOKE === 'true') {
+if (isDmsDemo) {
+  const smokeProfile = process.env.SMART_VYAPAR_ELECTRON_SMOKE === 'true' &&
+    process.env.SMART_VYAPAR_ELECTRON_SMOKE_USER_DATA;
+  const profileName = process.argv.find(arg => arg.startsWith('--dms-demo-profile='))?.split('=')[1];
+  const demoRoot = path.join(app.getPath('appData'), 'Smart Vyapar Distributor Demo');
+  const demoPath = profileName && /^[a-zA-Z0-9_-]{1,48}$/.test(profileName)
+    ? path.join(demoRoot, 'profiles', profileName)
+    : demoRoot;
+  app.setPath('userData', smokeProfile
+    ? path.resolve(smokeProfile)
+    : demoPath);
+} else if (process.env.SMART_VYAPAR_ELECTRON_SMOKE === 'true') {
   app.setPath(
     'userData',
     process.env.SMART_VYAPAR_ELECTRON_SMOKE_USER_DATA
@@ -114,6 +128,11 @@ if (!gotSingleInstanceLock) {
       }
 
       // 7. Register Secure IPC Handlers
+      if (isDmsDemo) {
+        seedDemoUsers();
+        await seedDmsDemo();
+      }
+      registerDmsSessionIpc();
       registerAppIpc();
       registerShopIpc();
       registerProductIpc();

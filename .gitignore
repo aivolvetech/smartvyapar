@@ -58,6 +58,7 @@ main.js
 test-data/temp-imports/
 test-data/electron-*-smoke*/
 test-data/customer-ui-smoke-userData/
+test-data/dms-smoke/
 test-data/userData/
 test-data/*/smart-vyapar.db*
 test-data/*/*.safety-backup*

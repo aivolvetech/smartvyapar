@@ -14,6 +14,7 @@ import { ShopRepository } from '../database/repositories/shop.repository';
 import { mapRowToSalesPayment } from '../database/repositories/row-mappers/sales.mapper';
 import { SalesPriceResolutionService } from './sales-price-resolution.service';
 import { SalesBarcodeResolutionService } from './sales-barcode-resolution.service';
+import { CustomerLedgerService } from './customer-ledger.service';
 import { resolveEffectiveNegativeStock } from './stock-policy';
 import {
   SalesInvoice,
@@ -959,7 +960,7 @@ export class SalesService {
 
       // Enforce decimal checks
       const product = this.productRepo.findById(line.productId)!;
-      const unit = product.primaryUnitId ? this.unitRepo.findById(product.primaryUnitId) : null;
+      const unit = this.unitRepo.findById(line.unitId || product.primaryUnitId);
       const decimalAllowed = unit ? Boolean(unit.decimalAllowed) : false;
       const decimalPlaces = unit ? (unit.decimalPlaces ?? 0) : 0;
 
@@ -978,7 +979,11 @@ export class SalesService {
         }
       }
 
-      line.quantity = input.quantity;
+      const conversionFactor = line.conversionFactor ?? 1;
+      const baseQuantity = Number((input.quantity * conversionFactor).toFixed(6));
+      line.transactionQuantity = input.quantity;
+      line.baseQuantity = baseQuantity;
+      line.quantity = baseQuantity;
       line.unitPrice = input.provisionalUnitPrice;
       line.discountType = input.provisionalDiscountType;
       line.discountValue = input.provisionalDiscountValue;
@@ -1793,13 +1798,14 @@ export class SalesService {
     paymentMode: 'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER',
     amount: number,
     referenceNumber?: string | null,
-    paymentContext?: { upiConfirmed?: boolean; confirmedUpiAmount?: number }
+    paymentContext?: { upiConfirmed?: boolean; confirmedUpiAmount?: number },
+    manual?: { id: string; date: string; modeLabel: string }
   ): SalesInvoiceDetail {
     const db = getDatabaseConnection();
 
     return db.transaction(() => {
       const now = new Date().toISOString();
-      const today = now.substring(0, 10);
+      const today = manual?.date ?? now.substring(0, 10);
 
       // 1. Read invoice
       const invoice = this.salesInvoiceRepo.findById(invoiceId);
@@ -1842,12 +1848,13 @@ export class SalesService {
       }
 
       const inputPaise = Math.round(amount * 100);
+      if (inputPaise <= 0) throw new Error('PAYMENT_AMOUNT_INVALID');
       if (inputPaise > outstandingPaise) {
         throw new Error('PAYMENT_EXCEEDS_OUTSTANDING');
       }
 
       // 6. UPI QR validation
-      if (paymentMode === 'UPI') {
+      if (paymentMode === 'UPI' && !manual) {
         if (!shop.merchantUpiId || !shop.merchantUpiId.trim()) {
           throw new Error('UPI_NOT_CONFIGURED');
         }
@@ -1857,7 +1864,7 @@ export class SalesService {
       }
 
       // 7. Insert SalesPayment
-      const paymentId = crypto.randomUUID();
+      const paymentId = manual?.id ?? crypto.randomUUID();
       db.prepare(`
         INSERT INTO SalesPayment (
           id, salesInvoiceId, paymentMode, amount, referenceNumber, paymentDate, status, notes, idempotencyKey, createdAt, paymentSource
@@ -1866,7 +1873,7 @@ export class SalesService {
         paymentId,
         invoice.id,
         paymentMode,
-        amount,
+        inputPaise / 100,
         referenceNumber || null,
         today,
         now
@@ -1877,13 +1884,13 @@ export class SalesService {
         customerId: invoice.customerId,
         shopId: invoice.shopId,
         entryType: 'RECEIPT',
-        referenceType: 'SALES_INVOICE',
-        referenceId: invoice.id,
+        referenceType: manual ? 'SALES_PAYMENT' : 'SALES_INVOICE',
+        referenceId: manual ? paymentId : invoice.id,
         referenceNumber: invoice.invoiceNumber,
         debitAmount: 0,
-        creditAmount: amount,
+        creditAmount: inputPaise / 100,
         occurredAt: today,
-        notes: `Outstanding recovery via ${paymentMode}`
+        notes: manual ? `Manually recorded ${manual.modeLabel} receipt` : `Outstanding recovery via ${paymentMode}`
       });
 
       // 9. Recalculate paid & outstanding fields
@@ -1906,6 +1913,34 @@ export class SalesService {
       this.salesInvoiceRepo.update(invoice);
 
       return this.getDraft(invoiceId, shop.id);
+    })();
+  }
+
+  public reverseDmsReceipt(paymentId: string, reason: string): void {
+    const db = getDatabaseConnection();
+    db.transaction(() => {
+      const payment = db.prepare(`
+        SELECT p.salesInvoiceId, p.amount FROM SalesPayment p JOIN BankMovement m ON m.paymentId = p.id
+        WHERE p.id = ? AND p.status = 'CAPTURED'
+      `).get(paymentId) as { salesInvoiceId: string; amount: number } | undefined;
+      const invoice = payment && this.salesInvoiceRepo.findById(payment.salesInvoiceId);
+      if (!payment || !invoice || invoice.status !== 'POSTED' || !invoice.invoiceNumber) {
+        throw new Error('Receipt is unavailable for reversal.');
+      }
+      if (!reason.trim()) throw new Error('Enter a reversal reason.');
+      const paid = Math.round(invoice.paidAmount * 100) - Math.round(payment.amount * 100);
+      if (paid < 0) throw new Error('Receipt amount exceeds the invoice paid amount.');
+      const now = new Date().toISOString();
+      new CustomerLedgerService().recordReceiptReversal({
+        customerId: invoice.customerId, shopId: invoice.shopId, paymentId, invoiceId: invoice.id,
+        invoiceNumber: invoice.invoiceNumber, amount: payment.amount, occurredAt: now, reason,
+      });
+      db.prepare("UPDATE SalesPayment SET status = 'REVERSED' WHERE id = ?").run(paymentId);
+      invoice.paidAmount = paid / 100;
+      invoice.outstandingAmount = (Math.round(invoice.grandTotal * 100) - paid) / 100;
+      invoice.paymentStatus = paid ? 'PARTIALLY_PAID' : 'UNPAID';
+      invoice.updatedAt = now;
+      this.salesInvoiceRepo.update(invoice);
     })();
   }
 
@@ -1937,6 +1972,17 @@ export class SalesService {
       }
       if (!reason || !reason.trim()) {
         throw new Error('CANCELLATION_REASON_REQUIRED');
+      }
+      if (db.prepare(`SELECT 1 FROM SalesPayment p JOIN BankMovement m ON m.paymentId = p.id
+        WHERE p.salesInvoiceId = ? AND p.status = 'CAPTURED'`).get(invoiceId)) {
+        throw new Error('Reverse the allocated bank receipts before cancelling this invoice.');
+      }
+      const order = db.prepare('SELECT id, status FROM SalesOrder WHERE invoiceId = ?')
+        .get(invoiceId) as { id: string; status: string } | undefined;
+      if (order && order.status !== 'INVOICED') throw new Error('A dispatched or closed order requires a sales return.');
+      if (order) {
+        db.prepare("UPDATE SalesOrder SET status = 'CANCELLED' WHERE id = ?").run(order.id);
+        db.prepare("INSERT INTO SalesOrderEvent (orderId, status) VALUES (?, 'CANCELLED')").run(order.id);
       }
 
       // 3. Customer & Shop details
