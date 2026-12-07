@@ -12,6 +12,7 @@ export function mapRowToProduct(row: any): Product {
     description: row.description || null,
     categoryId: row.categoryId || null,
     brandId: row.brandId || null,
+    defaultSupplierId: row.defaultSupplierId || null,
     primaryUnitId: row.primaryUnitId,
     hsnSacCode: row.hsnSacCode || null,
     taxRateId: row.taxRateId || null,

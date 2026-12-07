@@ -3,6 +3,16 @@ export interface DmsReportValue {
   value: number;
 }
 
+export interface SupplierProductSaleRow {
+  supplierId: string;
+  supplierName: string;
+  productId: string;
+  productCode: string;
+  productName: string;
+  quantity: number;
+  salesAmount: number;
+}
+
 export interface DmsReport {
   today: string;
   sales: number;
@@ -24,6 +34,8 @@ export interface DmsReport {
   topProducts: DmsReportValue[];
   topRetailers: DmsReportValue[];
   salespersonSales: DmsReportValue[];
+  supplierSales: DmsReportValue[];
+  supplierProductSales: SupplierProductSaleRow[];
   aging: DmsReportValue[];
   paymentModes: DmsReportValue[];
 }

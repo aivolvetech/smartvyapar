@@ -10,6 +10,7 @@ export interface Product {
   description: string | null;
   categoryId: string | null;
   brandId: string | null;
+  defaultSupplierId?: string | null;
   primaryUnitId: string;
   hsnSacCode: string | null;
   taxRateId: string | null;
@@ -42,6 +43,7 @@ export interface CreateProductInput {
   description?: string;
   categoryId?: string;
   brandId?: string;
+  defaultSupplierId?: string | null;
   primaryUnitId: string;
   hsnSacCode?: string;
   taxRateId?: string;
@@ -64,6 +66,7 @@ export interface UpdateProductInput {
   description?: string | null;
   categoryId?: string | null;
   brandId?: string | null;
+  defaultSupplierId?: string | null;
   primaryUnitId?: string;
   hsnSacCode?: string | null;
   taxRateId?: string | null;

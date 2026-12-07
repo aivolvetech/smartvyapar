@@ -215,6 +215,8 @@ export interface ProductData {
   categoryName: string | null;
   brandId: string | null;
   brandName: string | null;
+  defaultSupplierId?: string | null;
+  defaultSupplierName?: string | null;
   primaryUnitId: string;
   unitName: string | null;
   unitShortName: string | null;
@@ -253,6 +255,7 @@ export interface ProductListItem {
   name: string;
   categoryName: string | null;
   brandName: string | null;
+  defaultSupplierName?: string | null;
   unitShortName: string | null;
   hsnSacCode: string | null;
   taxRateName: string | null;
@@ -277,6 +280,7 @@ export interface CreateProductRequest {
     description?: string;
     categoryId?: string;
     brandId?: string;
+    defaultSupplierId?: string | null;
     primaryUnitId: string;
     hsnSacCode?: string;
     taxRateId?: string;

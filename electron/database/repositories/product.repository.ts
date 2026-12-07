@@ -92,6 +92,7 @@ export class ProductRepository {
   public getDetailLookups(id: string): {
     categoryName: string | null;
     brandName: string | null;
+    defaultSupplierName: string | null;
     unitName: string | null;
     unitShortName: string | null;
     taxRateName: string | null;
@@ -103,6 +104,7 @@ export class ProductRepository {
         SELECT
           c.name AS categoryName,
           b.name AS brandName,
+          s.name AS defaultSupplierName,
           u.name AS unitName,
           u.shortName AS unitShortName,
           tr.name AS taxRateName,
@@ -110,12 +112,14 @@ export class ProductRepository {
         FROM Product p
         LEFT JOIN ProductCategory c ON c.id = p.categoryId
         LEFT JOIN Brand b ON b.id = p.brandId
+        LEFT JOIN Supplier s ON s.id = p.defaultSupplierId
         LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
         LEFT JOIN TaxRate tr ON tr.id = p.taxRateId
         WHERE p.id = ?
       `).get(id) as {
         categoryName?: string;
         brandName?: string;
+        defaultSupplierName?: string;
         unitName?: string;
         unitShortName?: string;
         taxRateName?: string;
@@ -125,6 +129,7 @@ export class ProductRepository {
       return {
         categoryName: row?.categoryName || null,
         brandName: row?.brandName || null,
+        defaultSupplierName: row?.defaultSupplierName || null,
         unitName: row?.unitName || null,
         unitShortName: row?.unitShortName || null,
         taxRateName: row?.taxRateName || null,
@@ -205,6 +210,7 @@ export class ProductRepository {
           p.id, p.productCode, p.name,
           c.name AS categoryName,
           b.name AS brandName,
+          s.name AS defaultSupplierName,
           u.shortName AS unitShortName,
           p.hsnSacCode,
           tr.name AS taxRateName,
@@ -220,6 +226,7 @@ export class ProductRepository {
         FROM Product p
         LEFT JOIN ProductCategory c ON c.id = p.categoryId
         LEFT JOIN Brand b ON b.id = p.brandId
+        LEFT JOIN Supplier s ON s.id = p.defaultSupplierId
         LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
         LEFT JOIN TaxRate tr ON tr.id = p.taxRateId
         ${where}
@@ -233,6 +240,7 @@ export class ProductRepository {
         name: row.name,
         categoryName: row.categoryName || null,
         brandName: row.brandName || null,
+        defaultSupplierName: row.defaultSupplierName || null,
         unitShortName: row.unitShortName || null,
         hsnSacCode: row.hsnSacCode || null,
         taxRateName: row.taxRateName || null,
@@ -266,13 +274,13 @@ export class ProductRepository {
       db.prepare(`
         INSERT INTO Product (
           id, productCode, normalizedProductCode, name, normalizedName,
-          printName, description, categoryId, brandId, primaryUnitId,
+          printName, description, categoryId, brandId, defaultSupplierId, primaryUnitId,
           hsnSacCode, taxRateId, productType, trackInventory, allowNegativeStock,
           negativeStockPolicy, minimumStockLevel, reorderLevel, maximumStockLevel,
           sku, normalizedSku, defaultSalesUomId, defaultPurchaseUomId, isActive, version, createdAt, updatedAt
         ) VALUES (
           ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?, 1, 1, ?, ?
@@ -280,7 +288,7 @@ export class ProductRepository {
       `).run(
         input.id, input.productCode, normCode, input.name, normName,
         input.printName || null, input.description || null,
-        input.categoryId || null, input.brandId || null, input.primaryUnitId,
+        input.categoryId || null, input.brandId || null, input.defaultSupplierId || null, input.primaryUnitId,
         input.hsnSacCode || null, input.taxRateId || null,
         input.productType || 'GOODS',
         input.trackInventory !== false ? 1 : 0,
@@ -311,6 +319,7 @@ export class ProductRepository {
       const description   = input.description   !== undefined ? input.description   : existing.description;
       const categoryId    = input.categoryId    !== undefined ? input.categoryId    : existing.categoryId;
       const brandId       = input.brandId       !== undefined ? input.brandId       : existing.brandId;
+      const defaultSupplierId = input.defaultSupplierId !== undefined ? input.defaultSupplierId : existing.defaultSupplierId;
       const primaryUnitId = input.primaryUnitId !== undefined ? input.primaryUnitId : existing.primaryUnitId;
       const hsnSacCode    = input.hsnSacCode    !== undefined ? input.hsnSacCode    : existing.hsnSacCode;
       const taxRateId     = input.taxRateId     !== undefined ? input.taxRateId     : existing.taxRateId;
@@ -336,7 +345,7 @@ export class ProductRepository {
       db.prepare(`
         UPDATE Product SET
           productCode=?, normalizedProductCode=?, name=?, normalizedName=?,
-          printName=?, description=?, categoryId=?, brandId=?, primaryUnitId=?,
+          printName=?, description=?, categoryId=?, brandId=?, defaultSupplierId=?, primaryUnitId=?,
           hsnSacCode=?, taxRateId=?, productType=?, trackInventory=?, allowNegativeStock=?,
           negativeStockPolicy=?, minimumStockLevel=?, reorderLevel=?, maximumStockLevel=?,
           sku=?, normalizedSku=?, defaultSalesUomId=?, defaultPurchaseUomId=?, isActive=?, version=version+1, updatedAt=?
@@ -344,7 +353,7 @@ export class ProductRepository {
       `).run(
         productCode, normalizeStr(productCode), name, normalizeStr(name),
         printName || null, description || null,
-        categoryId || null, brandId || null, primaryUnitId,
+        categoryId || null, brandId || null, defaultSupplierId || null, primaryUnitId,
         hsnSacCode || null, taxRateId || null,
         productType, trackInventory ? 1 : 0, allowNegativeStock ? 1 : 0,
         negativeStockPolicy || 'INHERIT',

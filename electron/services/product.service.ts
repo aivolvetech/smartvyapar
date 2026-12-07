@@ -83,6 +83,8 @@ export class ProductService {
       categoryName: null, // enriched via SQL in list queries; single-get enrichment below
       brandId: product.brandId,
       brandName: null,
+      defaultSupplierId: product.defaultSupplierId ?? null,
+      defaultSupplierName: null,
       primaryUnitId: product.primaryUnitId,
       unitName: null,
       unitShortName: null,
@@ -127,6 +129,7 @@ export class ProductService {
     const lookups = this._productRepo.getDetailLookups(product.id);
     data.categoryName = lookups.categoryName;
     data.brandName = lookups.brandName;
+    data.defaultSupplierName = lookups.defaultSupplierName;
     data.unitName = lookups.unitName;
     data.unitShortName = lookups.unitShortName;
     data.taxRateName = lookups.taxRateName;

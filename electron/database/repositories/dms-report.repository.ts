@@ -1,6 +1,6 @@
 import { getDatabaseConnection } from '../database-connection';
 import { InventoryReportRepository } from './inventory-report.repository';
-import { DmsReport, DmsReportValue } from '../../../shared/models/dms-report';
+import { DmsReport, DmsReportValue, SupplierProductSaleRow } from '../../../shared/models/dms-report';
 
 export class DmsReportRepository {
   overview(shopId: string, today: string): DmsReport {
@@ -51,6 +51,29 @@ export class DmsReportRepository {
       salespersonSales: series(`SELECT COALESCE(NULLIF(o.salesperson, ''), 'Unassigned') label, SUM(i.grandTotal) value
         FROM SalesOrder o JOIN SalesInvoice i ON i.id = o.invoiceId
         WHERE o.shopId = ? AND i.status = 'POSTED' GROUP BY label ORDER BY value DESC LIMIT 20`, shopId),
+      supplierSales: series(`SELECT COALESCE(s.name, 'Untagged Supplier') label, SUM(l.lineTotal) value
+        FROM SalesInvoiceLine l
+        JOIN SalesInvoice i ON i.id = l.salesInvoiceId
+        JOIN Product p ON p.id = l.productId
+        LEFT JOIN Supplier s ON s.id = p.defaultSupplierId
+        WHERE i.shopId = ? AND i.status = 'POSTED'
+        GROUP BY COALESCE(s.id, 'UNTAGGED') ORDER BY value DESC LIMIT 25`, shopId),
+      supplierProductSales: db.prepare(`
+        SELECT COALESCE(s.id, 'UNTAGGED') AS supplierId,
+               COALESCE(s.name, 'Untagged Supplier') AS supplierName,
+               p.id AS productId,
+               p.productCode AS productCode,
+               MAX(l.productNameSnapshot) AS productName,
+               SUM(l.quantity) AS quantity,
+               SUM(l.lineTotal) AS salesAmount
+        FROM SalesInvoiceLine l
+        JOIN SalesInvoice i ON i.id = l.salesInvoiceId
+        JOIN Product p ON p.id = l.productId
+        LEFT JOIN Supplier s ON s.id = p.defaultSupplierId
+        WHERE i.shopId = ? AND i.status = 'POSTED'
+        GROUP BY COALESCE(s.id, 'UNTAGGED'), p.id
+        ORDER BY salesAmount DESC LIMIT 200
+      `).all(shopId) as SupplierProductSaleRow[],
       aging: series(`SELECT CASE
         WHEN days <= 0 THEN 'Current'
         WHEN days <= 30 THEN '1–30 days'

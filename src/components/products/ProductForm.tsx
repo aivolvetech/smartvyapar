@@ -23,6 +23,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
   const [units, setUnits]       = useState<UnitOfMeasureData[]>([]);
   const [categories, setCats]   = useState<ProductCategoryData[]>([]);
   const [brands, setBrands]     = useState<BrandData[]>([]);
+  const [suppliers, setSuppliers] = useState<{ id: string; name: string; supplierCode?: string }[]>([]);
   const [taxRates, setTaxRates] = useState<TaxRateData[]>([]);
 
   // Form fields — Section 1: Basic
@@ -35,6 +36,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
   // Section 2: Classification
   const [categoryId, setCategoryId]   = useState('');
   const [brandId, setBrandId]         = useState('');
+  const [defaultSupplierId, setDefaultSupplierId] = useState('');
   const [primaryUnitId, setUnitId]    = useState('');
 
   // Multi-UOM state
@@ -100,12 +102,14 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
       sv.listCategories(true),
       sv.listBrands(true),
       sv.listTaxRates(true),
+      sv.getSuppliers ? sv.getSuppliers({ page: 1, pageSize: 250, isActive: true }) : Promise.resolve({ success: true, data: { items: [] } }),
       productId ? sv.getProductById(productId) : Promise.resolve({ success: true, data: null }),
-    ]).then(([uRes, cRes, bRes, tRes, pRes]) => {
+    ]).then(([uRes, cRes, bRes, tRes, supRes, pRes]) => {
       if (uRes.success) setUnits(uRes.data || []);
       if (cRes.success) setCats(cRes.data || []);
       if (bRes.success) setBrands(bRes.data || []);
       if (tRes.success) setTaxRates(tRes.data || []);
+      if (supRes?.success) setSuppliers(supRes.data?.items || []);
 
       if (productId && pRes.success && pRes.data) {
         const p: ProductData = pRes.data;
@@ -116,6 +120,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
         setSku(p.sku || '');
         setCategoryId(p.categoryId || '');
         setBrandId(p.brandId || '');
+        setDefaultSupplierId(p.defaultSupplierId || '');
         setUnitId(p.primaryUnitId);
         setHsnSac(p.hsnSacCode || '');
         setTaxRateId(p.taxRateId || '');
@@ -236,6 +241,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
         description: description.trim() || undefined,
         categoryId: categoryId || undefined,
         brandId: brandId || undefined,
+        defaultSupplierId: defaultSupplierId || undefined,
         primaryUnitId,
         hsnSacCode: hsnSacCode.trim() || undefined,
         taxRateId: taxRateId || undefined,
@@ -395,6 +401,14 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
               value={brandId} onChange={e => setBrandId(e.target.value)} disabled={submitting}>
               <option value="">— No Brand —</option>
               {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor="pf-supplier">Tagged Supplier (Optional)</label>
+            <select id="pf-supplier" className="form-select"
+              value={defaultSupplierId} onChange={e => setDefaultSupplierId(e.target.value)} disabled={submitting}>
+              <option value="">— No Supplier Tagged —</option>
+              {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}{s.supplierCode ? ` (${s.supplierCode})` : ''}</option>)}
             </select>
           </div>
         </div>
