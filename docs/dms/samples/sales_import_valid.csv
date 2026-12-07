@@ -1,0 +1,4 @@
+ExternalOrderReference,RetailerCode,OrderDate,SalespersonCode,WarehouseCode,ProductCode,UOM,Quantity,SellingRate,DiscountPercent,PreferredDeliveryDate,PaymentTerms,Remarks
+DMS-S-001,RTL-1,2026-12-07,REP-1,MAIN,SKU-1,PCS,2,51,0,2026-12-08,15 days,Demo order
+DMS-S-001,RTL-1,2026-12-07,REP-1,MAIN,SKU-2,PCS,1,52,0,2026-12-08,15 days,Demo order
+DMS-S-002,RTL-2,2026-12-07,REP-2,MAIN,SKU-3,PCS,3,53,0,2026-12-08,15 days,Demo order

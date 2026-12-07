@@ -10,12 +10,14 @@ const run = fs.mkdtempSync(path.join(smokeRoot, 'run-'));
 const userData = path.join(run, 'user-data');
 const evidence = path.join(run, 'evidence');
 fs.mkdirSync(evidence);
-const executable = process.argv[2] || path.join(root, 'dist-package', 'dms-verified', 'win-unpacked', 'Smart Vyapar.exe');
+const executable = process.argv.slice(2).find(arg => !arg.startsWith('--'))
+  || path.join(root, 'dist-package', 'distributor-demo', 'win-unpacked', 'Smart Vyapar Distributor Demo.exe');
+const seedOnly = process.argv.includes('--seed-only');
 const log = fs.openSync(path.join(run, 'electron.txt'), 'w');
 const env = { ...process.env, SMART_VYAPAR_ELECTRON_SMOKE: 'true', SMART_VYAPAR_ELECTRON_SMOKE_USER_DATA: userData };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.SMART_VYAPAR_TEST;
-const app = spawn(executable, ['--dms-demo', '--remote-debugging-port=0', '--disable-gpu'], {
+const app = spawn(executable, ['--remote-debugging-port=0', '--disable-gpu'], {
   cwd: root,
   env,
   stdio: ['ignore', log, log],
@@ -129,6 +131,10 @@ async function runSmoke() {
   assert.equal(report.data.activeRetailers, 50);
   assert.ok(report.data.purchases > 0 && report.data.sales > 0 && report.data.collection > 0);
   await screenshot('01-admin-dashboard');
+  if (seedOnly) {
+    results.push('Seeded isolated encrypted demo profile without running transaction scenarios');
+    return;
+  }
   await evaluate("Array.from(document.querySelectorAll('nav button')).find(button => button.textContent.includes('Purchases')).click()");
   await button('Import Purchase CSV');
   await upload('purchase.csv', 'SupplierCode,SupplierInvoiceNumber,InvoiceDate,ProductCode,UOM,Quantity,PurchaseRate\nSUP-1,SMOKE-P-1,2026-12-07,SKU-1,PCS,2,41');
@@ -183,9 +189,10 @@ async function runSmoke() {
   results.push('Banking user records and allocates a partial receipt through authenticated IPC');
 }
 
-runSmoke().then(() => {
+runSmoke().then(async () => {
   fs.writeFileSync(path.join(evidence, 'results.json'), JSON.stringify({ results, userData }, null, 2));
   console.log(`PASS. Evidence: ${evidence}`);
+  await send('Browser.close').catch(() => undefined);
 }).catch(error => {
   console.error(error);
   console.error(`Evidence and Electron log: ${run}`);

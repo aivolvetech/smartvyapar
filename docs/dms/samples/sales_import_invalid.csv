@@ -1,0 +1,4 @@
+ExternalOrderReference,RetailerCode,OrderDate,WarehouseCode,ProductCode,UOM,Quantity,SellingRate
+DMS-S-BAD,RTL-1,2026-12-07,MAIN,SKU-1,PCS,1,1
+DMS-S-BAD,RTL-1,2026-12-07,MAIN,UNKNOWN,PCS,5,52
+DMS-S-SHORT,RTL-2,2026-12-07,MAIN,SKU-1,PCS,9999,51

@@ -1,5 +1,5 @@
 param(
-  [string] $Executable = (Join-Path $PSScriptRoot '..\dist-package\dms-verified\win-unpacked\Smart Vyapar.exe'),
+  [string] $Executable = (Join-Path $PSScriptRoot '..\dist-package\distributor-demo\win-unpacked\Smart Vyapar Distributor Demo.exe'),
   [ValidatePattern('^[a-zA-Z0-9_-]{1,48}$')]
   [string] $Profile
 )

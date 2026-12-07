@@ -1,8 +1,13 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
+import { existsSync } from 'fs';
+import path from 'path';
 import { getDatabaseConnection } from '../database/database-connection';
 import { DmsRole, DmsSession } from '../../shared/models/dms-session';
 
-export const isDmsDemo = process.argv.includes('--dms-demo') && process.env.SMART_VYAPAR_TEST !== 'true';
+const hasDemoResource = typeof process.resourcesPath === 'string' &&
+  existsSync(path.join(process.resourcesPath, 'dms-demo.profile'));
+export const isDmsDemo = process.env.SMART_VYAPAR_TEST !== 'true' &&
+  (hasDemoResource || process.argv.includes('--dms-demo'));
 const sessions = new Map<number, NonNullable<DmsSession['user']>>();
 const attempts = new Map<number, { count: number; unlockAt: number }>();
 

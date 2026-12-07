@@ -1,0 +1,2 @@
+SupplierCode,SupplierInvoiceNumber,InvoiceDate,WarehouseCode,ProductCode,UOM,Quantity,PurchaseRate,GSTPercent
+SUP-1,SEED-1,2026-12-07,MAIN,SKU-1,PCS,30,41,5

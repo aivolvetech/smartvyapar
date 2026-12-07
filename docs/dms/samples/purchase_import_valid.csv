@@ -1,0 +1,4 @@
+SupplierCode,SupplierInvoiceNumber,InvoiceDate,WarehouseCode,ProductCode,UOM,Quantity,PurchaseRate,DiscountPercent,GSTPercent,Remarks
+SUP-1,DMS-P-001,2026-12-07,MAIN,SKU-1,PCS,12,41,0,5,Demo restock
+SUP-1,DMS-P-001,2026-12-07,MAIN,SKU-2,PCS,6,42,0,5,Demo restock
+SUP-2,DMS-P-002,2026-12-07,MAIN,SKU-3,PCS,8,43,0,5,Demo restock
