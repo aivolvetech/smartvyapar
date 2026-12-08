@@ -6,6 +6,7 @@ import { UnitOfMeasureService }    from '../services/unit-of-measure.service';
 import { ProductCategoryService }  from '../services/product-category.service';
 import { BrandService }            from '../services/brand.service';
 import { TaxRateService }          from '../services/tax-rate.service';
+import { PriceBookRepository } from '../database/repositories/price-book.repository';
 import { ProductService }          from '../services/product.service';
 
 const unitService     = new UnitOfMeasureService();
@@ -15,6 +16,23 @@ const taxRateService  = new TaxRateService();
 const productService  = new ProductService();
 
 export function registerProductIpc() {
+  const priceBooks = new PriceBookRepository();
+  handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_LIST, () => {
+    try {
+      return { success: true, data: priceBooks.list() };
+    } catch (error) {
+      logError('IPC priceBook:list failed', error);
+      return { success: false, error: 'Could not load price books.' };
+    }
+  });
+  handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_PRICES, (_event, id: string, search: string, page: number) => {
+    try {
+      return { success: true, data: priceBooks.prices(id, search, page) };
+    } catch (error) {
+      logError('IPC priceBook:prices failed', error);
+      return { success: false, error: 'Could not load prices for this book.' };
+    }
+  });
 
   // ---- Unit of Measure ----
   handleBusinessIpc(IPC_CHANNELS.UNIT_LIST, async (event, payload?: any): Promise<IPCResponse<any>> => {

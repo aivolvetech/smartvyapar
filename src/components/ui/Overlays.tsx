@@ -125,31 +125,33 @@ export function Modal({
   onClose,
   children,
   maxWidth = 560,
+  dismissible = true,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
   maxWidth?: number;
+  dismissible?: boolean;
 }) {
   useEffect(() => {
-    if (!open) return;
+    if (!open || !dismissible) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, dismissible]);
 
   if (!open) return null;
   return createPortal(
-    <div className="sv-backdrop" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="sv-backdrop" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => dismissible && e.target === e.currentTarget && onClose()}>
       <div className="sv-modal" style={{ maxWidth }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <h2 className="sv-section-title" style={{ margin: 0 }}>{title}</h2>
-          <Button size="sm" variant="ghost" aria-label="Close" onClick={onClose}>
+          {dismissible && <Button size="sm" variant="ghost" aria-label="Close" onClick={onClose}>
             <X size={16} />
-          </Button>
+          </Button>}
         </div>
         {children}
       </div>

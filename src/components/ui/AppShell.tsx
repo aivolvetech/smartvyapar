@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 
 export function AppShell({
@@ -6,18 +6,23 @@ export function AppShell({
   sidebar,
   header,
   children,
+  scrollKey,
 }: {
+  scrollKey?: string;
   collapsed?: boolean;
   sidebar: ReactNode;
   header: ReactNode;
   children: ReactNode;
 }) {
+  const main = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { main.current?.scrollTo({ top: 0, left: 0 }); }, [scrollKey]);
+
   return (
     <div className={`sv-shell dms-workspace${collapsed ? ' is-collapsed' : ''}`}>
       {sidebar}
       <div className="sv-main">
         {header}
-        <main className="sv-main-scroll">{children}</main>
+        <main className="sv-main-scroll" ref={main}>{children}</main>
       </div>
     </div>
   );

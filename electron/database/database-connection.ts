@@ -17,8 +17,7 @@ export function isConnected(): boolean {
   return activeConnection !== null;
 }
 
-export async function openDatabaseConnection(key: string): Promise<Database.Database> {
-  const dbPath = getDatabasePath();
+export function openEncryptedDatabaseAt(dbPath: string, key: string): Database.Database {
   
   try {
     const db = new Database(dbPath);
@@ -45,8 +44,6 @@ export async function openDatabaseConnection(key: string): Promise<Database.Data
     db.pragma(`foreign_keys = ${DATABASE_CONFIG.foreignKeys}`);
     db.pragma(`busy_timeout = ${DATABASE_CONFIG.busyTimeout}`);
     
-    activeConnection = db;
-    logInfo('SQLCipher connection established and verified.');
     return db;
   } catch (err: any) {
     if (err instanceof WrongKeyError || err instanceof DatabaseCorruptedException) {
@@ -54,6 +51,12 @@ export async function openDatabaseConnection(key: string): Promise<Database.Data
     }
     throw new DatabaseConnectionError(err.message || String(err));
   }
+}
+
+export async function openDatabaseConnection(key: string): Promise<Database.Database> {
+  activeConnection = openEncryptedDatabaseAt(getDatabasePath(), key);
+  logInfo('SQLCipher connection established and verified.');
+  return activeConnection;
 }
 
 export async function closeDatabaseConnection(): Promise<void> {

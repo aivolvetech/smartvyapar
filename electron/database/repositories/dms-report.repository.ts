@@ -1,91 +1,366 @@
 import { getDatabaseConnection } from '../database-connection';
 import { InventoryReportRepository } from './inventory-report.repository';
-import { DmsReport, DmsReportValue, SupplierProductSaleRow } from '../../../shared/models/dms-report';
+import {
+  DmsReport,
+  DmsReportFilter,
+  DmsReportValue,
+  RecentOrderRow,
+  SalespersonPerformanceRow,
+  SalesVsPurchasePoint,
+  SupplierProductSaleRow,
+} from '../../../shared/models/dms-report';
+
+function resolvePeriod(today: string, filter?: DmsReportFilter): { from: string; to: string } {
+  const range = filter?.dateRange || 'month';
+  if (range === 'today') return { from: today, to: today };
+  if (range === 'custom' && filter?.dateFrom && filter?.dateTo) {
+    return filter.dateFrom <= filter.dateTo
+      ? { from: filter.dateFrom, to: filter.dateTo }
+      : { from: filter.dateTo, to: filter.dateFrom };
+  }
+  const d = new Date(`${today}T00:00:00Z`);
+  if (range === 'week') {
+    d.setUTCDate(d.getUTCDate() - 6);
+    return { from: d.toISOString().slice(0, 10), to: today };
+  }
+  // Default: This Month (1st of month to today)
+  const monthStart = `${today.slice(0, 7)}-01`;
+  return { from: monthStart, to: today };
+}
 
 export class DmsReportRepository {
-  overview(shopId: string, today: string): DmsReport {
+  overview(shopId: string, today: string, filter?: DmsReportFilter): DmsReport {
     const db = getDatabaseConnection();
-    const total = (sql: string, ...args: string[]) => (db.prepare(sql).get(...args) as { value: number }).value;
-    const series = (sql: string, ...args: string[]) => db.prepare(sql).all(...args) as DmsReportValue[];
-    const date = new Date(today);
-    date.setUTCDate(date.getUTCDate() - 29);
-    const periodStart = date.toISOString().slice(0, 10);
+    const { from, to } = resolvePeriod(today, filter);
+    const salesperson = filter?.salesperson?.trim() || '';
+
+    const scalar = (sql: string, ...args: (string | number)[]) =>
+      (db.prepare(sql).get(...args) as { value: number } | undefined)?.value ?? 0;
+    const series = (sql: string, ...args: (string | number)[]) =>
+      db.prepare(sql).all(...args) as DmsReportValue[];
+
+    const chartStartDate = new Date(`${today}T00:00:00Z`);
+    chartStartDate.setUTCDate(chartStartDate.getUTCDate() - 29);
+    const chartFrom = from < chartStartDate.toISOString().slice(0, 10) ? from : chartStartDate.toISOString().slice(0, 10);
+
     const inventory = new InventoryReportRepository().dashboardSummary(shopId);
+
+    const salespersonList = (
+      db
+        .prepare(
+          `SELECT DISTINCT COALESCE(NULLIF(TRIM(salesperson), ''), 'Unassigned') AS name
+           FROM SalesOrder WHERE shopId = ?
+           UNION SELECT 'Unassigned' FROM SalesInvoice i WHERE i.shopId = ? AND i.status = 'POSTED'
+             AND NOT EXISTS (SELECT 1 FROM SalesOrder o WHERE o.invoiceId = i.id)
+           ORDER BY name ASC`,
+        )
+        .all(shopId, shopId) as { name: string }[]
+    ).map((r) => r.name);
+
+    const spFilterSql = salesperson
+      ? `AND COALESCE((SELECT NULLIF(TRIM(so.salesperson), '') FROM SalesOrder so WHERE so.invoiceId = i.id), 'Unassigned') = ?`
+      : '';
+    const spArgs = salesperson ? [salesperson] : [];
+
+    const orderSpSql = salesperson
+      ? `AND COALESCE(NULLIF(TRIM(salesperson), ''), 'Unassigned') = ?`
+      : '';
+
+    const sales = scalar(
+      `SELECT COALESCE(SUM(i.grandTotal), 0) AS value
+       FROM SalesInvoice i
+       WHERE i.shopId = ? AND i.status = 'POSTED' AND i.invoiceDate BETWEEN ? AND ? ${spFilterSql}`,
+      shopId,
+      from,
+      to,
+      ...spArgs,
+    );
+
+    const salesCount = scalar(
+      `SELECT COUNT(*) AS value
+       FROM SalesInvoice i
+       WHERE i.shopId = ? AND i.status = 'POSTED' AND i.invoiceDate BETWEEN ? AND ? ${spFilterSql}`,
+      shopId,
+      from,
+      to,
+      ...spArgs,
+    );
+
+    const purchases = scalar(
+      `SELECT COALESCE(SUM(grandTotal), 0) AS value
+       FROM PurchaseInvoice
+       WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
+      shopId,
+      from,
+      to,
+    );
+
+    const purchaseCount = scalar(
+      `SELECT COUNT(*) AS value
+       FROM PurchaseInvoice
+       WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
+      shopId,
+      from,
+      to,
+    );
+
+    const orders = scalar(
+      `SELECT COUNT(*) AS value
+       FROM SalesOrder
+       WHERE shopId = ? AND orderDate BETWEEN ? AND ? AND status <> 'CANCELLED' ${orderSpSql}`,
+      shopId,
+      from,
+      to,
+      ...spArgs,
+    );
+
+    const draftOrders = scalar(
+      `SELECT COUNT(*) AS value FROM SalesOrder WHERE shopId = ? AND status = 'DRAFT' ${orderSpSql}`,
+      shopId,
+      ...spArgs,
+    );
+
+    const collection = scalar(
+      `SELECT COALESCE(SUM(p.amount), 0) AS value
+       FROM SalesPayment p
+       JOIN SalesInvoice i ON i.id = p.salesInvoiceId
+       WHERE i.shopId = ? AND p.paymentDate BETWEEN ? AND ? AND p.status = 'CAPTURED' AND p.paymentMode <> 'CREDIT' ${spFilterSql}`,
+      shopId,
+      from,
+      to,
+      ...spArgs,
+    );
+
+    // Sales vs Purchases daily series
+    const salesDailyRows = db
+      .prepare(
+        `SELECT i.invoiceDate AS date, COALESCE(SUM(i.grandTotal), 0) AS value
+         FROM SalesInvoice i
+         WHERE i.shopId = ? AND i.status = 'POSTED' AND i.invoiceDate BETWEEN ? AND ? ${spFilterSql}
+         GROUP BY i.invoiceDate ORDER BY i.invoiceDate ASC`,
+      )
+      .all(shopId, chartFrom, to, ...spArgs) as { date: string; value: number }[];
+
+    const purchaseDailyRows = db
+      .prepare(
+        `SELECT invoiceDate AS date, COALESCE(SUM(grandTotal), 0) AS value
+         FROM PurchaseInvoice
+         WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?
+         GROUP BY invoiceDate ORDER BY invoiceDate ASC`,
+      )
+      .all(shopId, chartFrom, to) as { date: string; value: number }[];
+
+    const dailyMap = new Map<string, { sales: number; purchases: number }>();
+    salesDailyRows.forEach((r) => {
+      dailyMap.set(r.date, { sales: r.value, purchases: 0 });
+    });
+    purchaseDailyRows.forEach((r) => {
+      const prev = dailyMap.get(r.date) ?? { sales: 0, purchases: 0 };
+      dailyMap.set(r.date, { ...prev, purchases: r.value });
+    });
+    const salesVsPurchases: SalesVsPurchasePoint[] = Array.from(dailyMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-14)
+      .map(([date, vals]) => {
+        const d = new Date(`${date}T00:00:00Z`);
+        const label = Number.isFinite(d.getTime())
+          ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+          : date;
+        return { date, label, sales: vals.sales, purchases: vals.purchases };
+      });
+
+    const postedReturns = `FROM SalesReturn r JOIN SalesInvoice i ON i.id = r.salesInvoiceId
+      LEFT JOIN SalesOrder o ON o.invoiceId = i.id
+      WHERE r.shopId = ? AND r.status = 'POSTED' AND r.returnDate BETWEEN ? AND ? ${spFilterSql}`;
+    const { salesReturns, salesReturnCount } = db.prepare(`
+      SELECT COALESCE(SUM(ROUND(r.grandTotal * 100)), 0) / 100.0 AS salesReturns, COUNT(*) AS salesReturnCount
+      ${postedReturns}`).get(shopId, from, to, ...spArgs) as { salesReturns: number; salesReturnCount: number };
+
+    // Recognize posted invoices and credits on their respective document dates.
+    const rawSpPerf = db
+      .prepare(
+        `WITH entries AS (
+          SELECT COALESCE(NULLIF(TRIM(o.salesperson), ''), 'Unassigned') AS salesperson,
+                 1 AS orders, ROUND(i.grandTotal * 100) AS paise
+          FROM SalesInvoice i LEFT JOIN SalesOrder o ON o.invoiceId = i.id
+          WHERE i.shopId = ? AND i.status = 'POSTED' AND i.invoiceDate BETWEEN ? AND ? ${spFilterSql}
+          UNION ALL
+          SELECT COALESCE(NULLIF(TRIM(o.salesperson), ''), 'Unassigned'), 0, -ROUND(r.grandTotal * 100)
+          ${postedReturns}
+        )
+        SELECT salesperson, SUM(orders) AS orders, SUM(paise) / 100.0 AS salesAmount
+        FROM entries GROUP BY salesperson ORDER BY salesAmount DESC, salesperson`,
+      )
+      .all(shopId, from, to, ...spArgs, shopId, from, to, ...spArgs) as { salesperson: string; orders: number; salesAmount: number }[];
+
+    const salespersonPerformance: SalespersonPerformanceRow[] = rawSpPerf.map((row, idx) => ({
+      rank: idx + 1,
+      salesperson: row.salesperson,
+      orders: row.orders,
+      salesAmount: row.salesAmount,
+      targetAmount: null,
+      achievementPct: null,
+    }));
+
+    const recentOrders = db
+      .prepare(
+        `SELECT o.id, o.reference, c.name AS customerName,
+                COALESCE(NULLIF(TRIM(o.salesperson), ''), 'Unassigned') AS salesperson,
+                o.totalPaise, o.status, o.orderDate
+         FROM SalesOrder o
+         JOIN Customer c ON c.id = o.customerId
+         WHERE o.shopId = ? ${orderSpSql}
+         ORDER BY o.createdAt DESC, o.rowid DESC LIMIT 8`,
+      )
+      .all(shopId, ...spArgs) as RecentOrderRow[];
+
+    const overdueRow = db
+      .prepare(
+        `SELECT COALESCE(SUM(outstandingAmount), 0) AS amount,
+                COUNT(DISTINCT customerId) AS customerCount
+         FROM SalesInvoice
+         WHERE shopId = ? AND status = 'POSTED' AND outstandingAmount > 0
+           AND julianday(?) - julianday(COALESCE(dueDate, invoiceDate)) > 0`,
+      )
+      .get(shopId, today) as { amount: number; customerCount: number } | undefined;
+
     return {
       today,
-      sales: total("SELECT COALESCE(SUM(grandTotal), 0) value FROM SalesInvoice WHERE shopId = ? AND status = 'POSTED' AND invoiceDate = ?", shopId, today),
-      purchases: total("SELECT COALESCE(SUM(grandTotal), 0) value FROM PurchaseInvoice WHERE shopId = ? AND status = 'POSTED' AND invoiceDate = ?", shopId, today),
-      orders: total("SELECT COUNT(*) value FROM SalesOrder WHERE shopId = ? AND orderDate = ? AND status <> 'CANCELLED'", shopId, today),
-      inventoryValue: total(`SELECT COALESCE(SUM(stock * COALESCE(cachedPurchasePrice, 0)), 0) value FROM (
-        SELECT SUM(t.quantity) stock, p.cachedPurchasePrice FROM InventoryTransaction t JOIN Product p ON p.id = t.productId
-        WHERE t.shopId = ? GROUP BY p.id)`, shopId),
-      receivables: total(`SELECT COALESCE(SUM(balance),0) value FROM (
-        SELECT SUM(debitAmount - creditAmount) balance FROM CustomerLedgerEntry WHERE shopId = ?
-        GROUP BY customerId HAVING balance > 0)`, shopId),
-      payables: total(`SELECT COALESCE(SUM(balance),0) value FROM (
-        SELECT SUM(creditAmount - debitAmount) balance FROM SupplierLedgerEntry WHERE shopId = ?
-        GROUP BY supplierId HAVING balance > 0)`, shopId),
-      collection: total(`SELECT COALESCE(SUM(p.amount),0) value FROM SalesPayment p JOIN SalesInvoice i ON i.id = p.salesInvoiceId
-        WHERE i.shopId = ? AND p.paymentDate = ? AND p.status = 'CAPTURED' AND p.paymentMode <> 'CREDIT'`, shopId, today),
-      pendingDispatch: total("SELECT COUNT(*) value FROM SalesOrder WHERE shopId = ? AND status = 'INVOICED'", shopId),
-      pendingOrders: total("SELECT COUNT(*) value FROM SalesOrder WHERE shopId = ? AND status IN ('DRAFT', 'CONFIRMED')", shopId),
-      cashBalance: total(`SELECT COALESCE(SUM(m.amountPaise), 0) / 100.0 value FROM BankMovement m
-        JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND a.kind = 'CASH'`, shopId),
-      bankBalance: total(`SELECT COALESCE(SUM(m.amountPaise), 0) / 100.0 value FROM BankMovement m
-        JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND a.kind = 'BANK'`, shopId),
+      periodFrom: from,
+      periodTo: to,
+      sales,
+      salesCount,
+      purchases,
+      purchaseCount,
+      orders,
+      draftOrders,
+      inventoryValue: scalar(
+        `SELECT COALESCE(SUM(stock * COALESCE(cachedPurchasePrice, 0)), 0) AS value FROM (
+           SELECT SUM(t.quantity) stock, p.cachedPurchasePrice
+           FROM InventoryTransaction t JOIN Product p ON p.id = t.productId
+           WHERE t.shopId = ? GROUP BY p.id
+         )`,
+        shopId,
+      ),
+      activeProducts: scalar(`SELECT COUNT(*) AS value FROM Product WHERE isActive = 1`),
+      receivables: scalar(
+        `SELECT COALESCE(SUM(balance), 0) AS value FROM (
+           SELECT SUM(debitAmount - creditAmount) balance FROM CustomerLedgerEntry WHERE shopId = ?
+           GROUP BY customerId HAVING balance > 0
+         )`,
+        shopId,
+      ),
+      payables: scalar(
+        `SELECT COALESCE(SUM(balance), 0) AS value FROM (
+           SELECT SUM(creditAmount - debitAmount) balance FROM SupplierLedgerEntry WHERE shopId = ?
+           GROUP BY supplierId HAVING balance > 0
+         )`,
+        shopId,
+      ),
+      collection,
+      overdueAmount: overdueRow?.amount ?? 0,
+      overdueCustomerCount: overdueRow?.customerCount ?? 0,
+      pendingDispatch: scalar("SELECT COUNT(*) AS value FROM SalesOrder WHERE shopId = ? AND status = 'INVOICED'", shopId),
+      pendingOrders: scalar("SELECT COUNT(*) AS value FROM SalesOrder WHERE shopId = ? AND status IN ('DRAFT', 'CONFIRMED')", shopId),
+      cashBalance: scalar(
+        `SELECT COALESCE(SUM(m.amountPaise), 0) / 100.0 AS value FROM BankMovement m
+         JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND a.kind = 'CASH'`,
+        shopId,
+      ),
+      bankBalance: scalar(
+        `SELECT COALESCE(SUM(m.amountPaise), 0) / 100.0 AS value FROM BankMovement m
+         JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND a.kind = 'BANK'`,
+        shopId,
+      ),
       lowStock: inventory.lowStockProducts,
-      activeRetailers: total('SELECT COUNT(*) value FROM Customer WHERE shopId = ? AND isActive = 1 AND isWalkIn = 0', shopId),
-      dailySales: series(`SELECT invoiceDate label, SUM(grandTotal) value FROM SalesInvoice
-        WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ? GROUP BY label ORDER BY label`, shopId, periodStart, today),
-      monthlySales: series(`SELECT substr(invoiceDate,1,7) label, SUM(grandTotal) value FROM SalesInvoice
-        WHERE shopId = ? AND status = 'POSTED' GROUP BY label ORDER BY label DESC LIMIT 12`, shopId),
-      monthlyPurchases: series(`SELECT substr(invoiceDate,1,7) label, SUM(grandTotal) value FROM PurchaseInvoice
-        WHERE shopId = ? AND status = 'POSTED' GROUP BY label ORDER BY label DESC LIMIT 12`, shopId),
-      topProducts: series(`SELECT MAX(l.productNameSnapshot) label, SUM(l.lineTotal) value
-        FROM SalesInvoiceLine l JOIN SalesInvoice i ON i.id = l.salesInvoiceId
-        WHERE i.shopId = ? AND i.status = 'POSTED' GROUP BY l.productId ORDER BY value DESC LIMIT 10`, shopId),
-      topRetailers: series(`SELECT MAX(c.name) label, SUM(i.grandTotal) value
-        FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId
-        WHERE i.shopId = ? AND i.status = 'POSTED' AND c.isWalkIn = 0
-        GROUP BY c.id ORDER BY value DESC LIMIT 10`, shopId),
-      salespersonSales: series(`SELECT COALESCE(NULLIF(o.salesperson, ''), 'Unassigned') label, SUM(i.grandTotal) value
-        FROM SalesOrder o JOIN SalesInvoice i ON i.id = o.invoiceId
-        WHERE o.shopId = ? AND i.status = 'POSTED' GROUP BY label ORDER BY value DESC LIMIT 20`, shopId),
-      supplierSales: series(`SELECT COALESCE(s.name, 'Untagged Supplier') label, SUM(l.lineTotal) value
-        FROM SalesInvoiceLine l
-        JOIN SalesInvoice i ON i.id = l.salesInvoiceId
-        JOIN Product p ON p.id = l.productId
-        LEFT JOIN Supplier s ON s.id = p.defaultSupplierId
-        WHERE i.shopId = ? AND i.status = 'POSTED'
-        GROUP BY COALESCE(s.id, 'UNTAGGED') ORDER BY value DESC LIMIT 25`, shopId),
-      supplierProductSales: db.prepare(`
-        SELECT COALESCE(s.id, 'UNTAGGED') AS supplierId,
-               COALESCE(s.name, 'Untagged Supplier') AS supplierName,
-               p.id AS productId,
-               p.productCode AS productCode,
-               MAX(l.productNameSnapshot) AS productName,
-               SUM(l.quantity) AS quantity,
-               SUM(l.lineTotal) AS salesAmount
-        FROM SalesInvoiceLine l
-        JOIN SalesInvoice i ON i.id = l.salesInvoiceId
-        JOIN Product p ON p.id = l.productId
-        LEFT JOIN Supplier s ON s.id = p.defaultSupplierId
-        WHERE i.shopId = ? AND i.status = 'POSTED'
-        GROUP BY COALESCE(s.id, 'UNTAGGED'), p.id
-        ORDER BY salesAmount DESC LIMIT 200
-      `).all(shopId) as SupplierProductSaleRow[],
-      aging: series(`SELECT CASE
-        WHEN days <= 0 THEN 'Current'
-        WHEN days <= 30 THEN '1–30 days'
-        WHEN days <= 60 THEN '31–60 days'
-        ELSE '61+ days' END label, SUM(outstandingAmount) value
-        FROM (SELECT julianday(?) - julianday(COALESCE(dueDate, invoiceDate)) days, outstandingAmount
-          FROM SalesInvoice WHERE shopId = ? AND status = 'POSTED' AND outstandingAmount > 0)
-        GROUP BY label ORDER BY MIN(days)`, today, shopId),
-      paymentModes: series(`SELECT COALESCE(m.mode, p.paymentMode) label, SUM(p.amount) value
-        FROM SalesPayment p JOIN SalesInvoice i ON i.id = p.salesInvoiceId LEFT JOIN BankMovement m ON m.paymentId = p.id
-        WHERE i.shopId = ? AND p.status = 'CAPTURED' AND p.paymentMode <> 'CREDIT'
-        GROUP BY label ORDER BY value DESC`, shopId),
+      activeRetailers: scalar('SELECT COUNT(*) AS value FROM Customer WHERE shopId = ? AND isActive = 1 AND isWalkIn = 0', shopId),
+      salespersons: salespersonList,
+      dailySales: salesDailyRows.map((r) => ({ label: r.date, value: r.value })),
+      salesVsPurchases,
+      monthlySales: series(
+        `SELECT substr(invoiceDate,1,7) label, SUM(grandTotal) value FROM SalesInvoice
+         WHERE shopId = ? AND status = 'POSTED' GROUP BY label ORDER BY label DESC LIMIT 12`,
+        shopId,
+      ),
+      monthlyPurchases: series(
+        `SELECT substr(invoiceDate,1,7) label, SUM(grandTotal) value FROM PurchaseInvoice
+         WHERE shopId = ? AND status = 'POSTED' GROUP BY label ORDER BY label DESC LIMIT 12`,
+        shopId,
+      ),
+      topProducts: series(
+        `SELECT MAX(l.productNameSnapshot) label, SUM(l.lineTotal) value
+         FROM SalesInvoiceLine l JOIN SalesInvoice i ON i.id = l.salesInvoiceId
+         WHERE i.shopId = ? AND i.status = 'POSTED' AND i.invoiceDate BETWEEN ? AND ? ${spFilterSql}
+         GROUP BY l.productId ORDER BY value DESC LIMIT 10`,
+        shopId,
+        from,
+        to,
+        ...spArgs,
+      ),
+      topRetailers: series(
+        `SELECT MAX(c.name) label, SUM(i.grandTotal) value
+         FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId
+         WHERE i.shopId = ? AND i.status = 'POSTED' AND c.isWalkIn = 0
+         GROUP BY c.id ORDER BY value DESC LIMIT 10`,
+        shopId,
+      ),
+      salespersonSales: salespersonPerformance.map((s) => ({ label: s.salesperson, value: s.salesAmount })),
+      salespersonPerformance,
+      salesReturns,
+      salesReturnCount,
+      recentOrders,
+      supplierSales: series(
+        `SELECT COALESCE(s.name, 'Untagged Supplier') label, SUM(l.lineTotal) value
+         FROM SalesInvoiceLine l
+         JOIN SalesInvoice i ON i.id = l.salesInvoiceId
+         JOIN Product p ON p.id = l.productId
+         LEFT JOIN Supplier s ON s.id = p.defaultSupplierId
+         WHERE i.shopId = ? AND i.status = 'POSTED'
+         GROUP BY COALESCE(s.id, 'UNTAGGED') ORDER BY value DESC LIMIT 25`,
+        shopId,
+      ),
+      supplierProductSales: db
+        .prepare(
+          `SELECT COALESCE(s.id, 'UNTAGGED') AS supplierId,
+                  COALESCE(s.name, 'Untagged Supplier') AS supplierName,
+                  p.id AS productId,
+                  p.productCode AS productCode,
+                  MAX(l.productNameSnapshot) AS productName,
+                  SUM(l.quantity) AS quantity,
+                  SUM(l.lineTotal) AS salesAmount
+           FROM SalesInvoiceLine l
+           JOIN SalesInvoice i ON i.id = l.salesInvoiceId
+           JOIN Product p ON p.id = l.productId
+           LEFT JOIN Supplier s ON s.id = p.defaultSupplierId
+           WHERE i.shopId = ? AND i.status = 'POSTED'
+           GROUP BY COALESCE(s.id, 'UNTAGGED'), p.id
+           ORDER BY salesAmount DESC LIMIT 200`,
+        )
+        .all(shopId) as SupplierProductSaleRow[],
+      aging: series(
+        `SELECT CASE
+           WHEN days <= 0 THEN 'Current'
+           WHEN days <= 30 THEN '1–30 days'
+           WHEN days <= 60 THEN '31–60 days'
+           ELSE '61+ days' END label, SUM(outstandingAmount) value
+         FROM (SELECT julianday(?) - julianday(COALESCE(dueDate, invoiceDate)) days, outstandingAmount
+           FROM SalesInvoice WHERE shopId = ? AND status = 'POSTED' AND outstandingAmount > 0)
+         GROUP BY label ORDER BY MIN(days)`,
+        today,
+        shopId,
+      ),
+      paymentModes: series(
+        `SELECT COALESCE(m.mode, p.paymentMode) label, SUM(p.amount) value
+         FROM SalesPayment p
+         JOIN SalesInvoice i ON i.id = p.salesInvoiceId
+         LEFT JOIN BankMovement m ON m.paymentId = p.id
+         WHERE i.shopId = ? AND p.paymentDate BETWEEN ? AND ? AND p.status = 'CAPTURED' AND p.paymentMode <> 'CREDIT' ${spFilterSql}
+         GROUP BY label ORDER BY value DESC`,
+        shopId,
+        from,
+        to,
+        ...spArgs,
+      ),
     };
   }
 }

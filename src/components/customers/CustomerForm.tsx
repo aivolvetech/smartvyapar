@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Customer, CreateCustomerInput, CustomerType } from '../../../shared/models/customer';
 
+import type { PriceBook } from '../../../shared/models/price-book';
+import { Button, Input, SearchableSelect, Select } from '../ui';
+
 interface FormProps {
   customer?: Customer; // if provided, we are in edit mode
   onSave: () => void;
@@ -38,6 +41,8 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
     customer?.defaultDiscountPercent ? String(customer.defaultDiscountPercent) : '0',
   );
   const [priceBookId, setPriceBookId] = useState(customer?.priceBookId || '');
+  const [books, setBooks] = useState<PriceBook[]>([]);
+  const [bookError, setBookError] = useState('');
   const [notes, setNotes] = useState(customer?.notes || '');
 
   // UI state
@@ -118,7 +123,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
       paymentTermsDays: Number(paymentTermsDays) || 0,
       creditLimit: Number(creditLimit) || 0,
       defaultDiscountPercent: Math.min(100, Math.max(0, Number(defaultDiscountPercent) || 0)),
-      priceBookId: priceBookId || undefined,
+      priceBookId: priceBookId === (customer?.priceBookId ?? '') ? undefined : priceBookId || null,
       notes: notes.trim() || undefined,
     };
 
@@ -143,21 +148,28 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
     }
   };
 
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => window.smartVyapar.listPriceBooks()).then((result) => {
+      if (!active) return;
+      if (!result.success) throw new Error(result.error || 'Could not load price books.');
+      setBooks(result.data ?? []);
+    }).catch(() => { if (active) setBookError('Price books could not be loaded.'); });
+    return () => { active = false; };
+  }, []);
+
   const isWalkIn = customer?.isWalkIn;
 
   return (
-    <form onSubmit={handleSubmit} className="card-surface" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      <h3 style={{ margin: 0, fontSize: '1.25rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
-        {isEdit ? `Edit Customer: ${customer?.name}` : 'New Customer Profile'}
-      </h3>
+    <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
 
-      {error && <div className="inline-error">{error}</div>}
+      {error && <div className="sv-field-error" role="alert">{error}</div>}
 
       {/* Basic Info */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+      <div className="sv-master-filters">
         <div>
           <label className="form-label" htmlFor="cust-code">Customer Code</label>
-          <input
+          <Input
             id="cust-code"
             type="text"
             className="form-input"
@@ -170,7 +182,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
 
         <div>
           <label className="form-label" htmlFor="cust-name">Customer Name *</label>
-          <input
+          <Input
             id="cust-name"
             type="text"
             className="form-input"
@@ -183,7 +195,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
 
         <div>
           <label className="form-label" htmlFor="cust-type">Customer Type</label>
-          <select
+          <Select
             id="cust-type"
             className="form-input"
             value={customerType}
@@ -201,15 +213,15 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
                 <option value="CORPORATE">Corporate</option>
               </>
             )}
-          </select>
+          </Select>
         </div>
       </div>
 
       {/* Contact Details */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '1rem' }}>
+      <div className="sv-master-filters">
         <div>
           <label className="form-label" htmlFor="cust-contact">Contact Person</label>
-          <input
+          <Input
             id="cust-contact"
             type="text"
             className="form-input"
@@ -221,7 +233,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
 
         <div>
           <label className="form-label" htmlFor="cust-phone">Phone</label>
-          <input
+          <Input
             id="cust-phone"
             type="text"
             className="form-input"
@@ -235,7 +247,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
 
         <div>
           <label className="form-label" htmlFor="cust-altphone">Alternate Phone</label>
-          <input
+          <Input
             id="cust-altphone"
             type="text"
             className="form-input"
@@ -247,7 +259,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
 
         <div>
           <label className="form-label" htmlFor="cust-email">Email</label>
-          <input
+          <Input
             id="cust-email"
             type="email"
             className="form-input"
@@ -259,10 +271,10 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
       </div>
 
       {/* Tax Registration */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '1rem' }}>
+      <div className="sv-master-filters">
         <div>
           <label className="form-label" htmlFor="cust-gst">GSTIN</label>
-          <input
+          <Input
             id="cust-gst"
             type="text"
             className="form-input"
@@ -275,7 +287,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
 
         <div>
           <label className="form-label" htmlFor="cust-pan">PAN</label>
-          <input
+          <Input
             id="cust-pan"
             type="text"
             className="form-input"
@@ -288,7 +300,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
 
         <div>
           <label className="form-label" htmlFor="cust-payment-terms">Credit Terms (Days)</label>
-          <input
+          <Input
             id="cust-payment-terms"
             type="number"
             min="0"
@@ -301,7 +313,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
 
         <div>
           <label className="form-label" htmlFor="cust-limit">Credit Limit (Rs)</label>
-          <input
+          <Input
             id="cust-limit"
             type="number"
             min="0"
@@ -317,7 +329,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
           <label style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
             Default Discount (%)
           </label>
-          <input
+          <Input
             type="number"
             min="0"
             max="100"
@@ -331,23 +343,23 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
       </div>
 
       {/* Price Book & Notes */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '1rem' }}>
+      <div className="sv-master-filters">
         <div>
-          <label className="form-label" htmlFor="cust-pricebook">Pricing Book (Optional)</label>
-          <select
-            id="cust-pricebook"
-            className="form-input"
-            value={priceBookId}
-            onChange={e => setPriceBookId(e.target.value)}
-            disabled={submitting}
-          >
-            <option value="">Default Price List</option>
-            <option value="pricebook-default">pricebook-default</option>
-          </select>
+          <label className="form-label">Price Book</label>
+          <SearchableSelect ariaLabel="Price book" value={priceBookId} onChange={setPriceBookId}
+            disabled={submitting || !!bookError} options={[
+              { value: '', label: 'Use default pricing' },
+              ...books.filter((book) => book.isActive || book.id === priceBookId).map((book) => ({
+                value: book.id, label: book.name, sublabel: book.isActive ? undefined : 'Inactive',
+              })),
+              ...(priceBookId && !books.some((book) => book.id === priceBookId)
+                ? [{ value: priceBookId, label: 'Assigned price book' }] : []),
+            ]} />
+          {bookError && <p className="sv-field-error" role="alert">{bookError}</p>}
         </div>
         <div>
           <label className="form-label" htmlFor="cust-notes">Notes</label>
-          <input
+          <Input
             id="cust-notes"
             type="text"
             className="form-input"
@@ -362,11 +374,11 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
       <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem', marginTop: '0.5rem' }}>
         <h4 style={{ margin: '0 0 0.75rem 0', fontSize: '1rem' }}>Address details</h4>
         
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
+        <div className="sv-master-filters">
           {/* Billing */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>Billing Address</span>
-            <input
+            <Input
               type="text"
               className="form-input"
               placeholder="Address Line 1"
@@ -374,7 +386,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
               onChange={e => setBillingAddressLine1(e.target.value)}
               disabled={submitting}
             />
-            <input
+            <Input
               type="text"
               className="form-input"
               placeholder="Address Line 2"
@@ -398,7 +410,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
                 Same as Billing
               </label>
             </div>
-            <input
+            <Input
               type="text"
               className="form-input"
               placeholder="Address Line 1"
@@ -406,7 +418,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
               onChange={e => setShippingAddressLine1(e.target.value)}
               disabled={sameAddress || submitting}
             />
-            <input
+            <Input
               type="text"
               className="form-input"
               placeholder="Address Line 2"
@@ -418,10 +430,10 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
         </div>
 
         {/* City, State, Postcode, Country */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '1rem', marginTop: '1rem' }}>
+        <div className="sv-master-filters" style={{ marginTop: 16 }}>
           <div>
             <label className="form-label" htmlFor="cust-city">City</label>
-            <input
+            <Input
               id="cust-city"
               type="text"
               className="form-input"
@@ -432,7 +444,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
           </div>
           <div>
             <label className="form-label" htmlFor="cust-state">State</label>
-            <input
+            <Input
               id="cust-state"
               type="text"
               className="form-input"
@@ -443,7 +455,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
           </div>
           <div>
             <label className="form-label" htmlFor="cust-postcode">Postal Code</label>
-            <input
+            <Input
               id="cust-postcode"
               type="text"
               className="form-input"
@@ -454,7 +466,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
           </div>
           <div>
             <label className="form-label" htmlFor="cust-country">Country</label>
-            <input
+            <Input
               id="cust-country"
               type="text"
               className="form-input"
@@ -467,13 +479,13 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
       </div>
 
       {/* Actions */}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
-        <button type="button" className="app-btn" onClick={onCancel} disabled={submitting}>
+      <div className="sv-master-footer">
+        <Button type="button"  onClick={onCancel} disabled={submitting}>
           Cancel
-        </button>
-        <button type="submit" className="app-btn btn-primary" disabled={submitting}>
+        </Button>
+        <Button type="submit" variant="primary" disabled={submitting}>
           {submitting ? 'Saving...' : 'Save Profile'}
-        </button>
+        </Button>
       </div>
     </form>
   );

@@ -7,9 +7,7 @@ import { getKeyFilePath } from './key-paths';
 import { MissingKeyError, CorruptedKeyError, DpapiUnprotectError } from './key-errors';
 
 export class WindowsDpapiKeyProvider implements DatabaseKeyProvider {
-  private keyFilePath = getKeyFilePath();
-
-  constructor() {
+  constructor(private readonly keyFilePath = getKeyFilePath()) {
     const parent = path.dirname(this.keyFilePath);
     if (!fs.existsSync(parent)) {
       fs.mkdirSync(parent, { recursive: true });

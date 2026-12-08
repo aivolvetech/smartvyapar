@@ -1,7 +1,11 @@
 import { useState, useEffect } from 'react';
 import { ProductListItem, ProductListFilter, ProductListResult, ProductSortField } from '../../../shared/types/ipc';
 
+import { ArrowDown, ArrowUp, ArrowUpDown, Plus, Search, Upload } from 'lucide-react';
+import { Button, DropdownMenu, EmptyState, ErrorState, Input, LoadingState, Pagination, StatusBadge } from '../ui';
+
 interface Props {
+  revision?: number;
   onView: (id: string) => void;
   onEdit: (id: string) => void;
   onCreate: () => void;
@@ -14,7 +18,7 @@ const DEFAULT_FILTER: ProductListFilter = {
   isActive: true,
 };
 
-export default function ProductList({ onView, onEdit, onCreate, onImport }: Props) {
+export default function ProductList({ onView, onEdit, onCreate, onImport, revision = 0 }: Props) {
   const [result, setResult] = useState<ProductListResult | null>(null);
   const [filter, setFilter] = useState<ProductListFilter>(DEFAULT_FILTER);
   const [searchInput, setSearchInput] = useState('');
@@ -33,7 +37,7 @@ export default function ProductList({ onView, onEdit, onCreate, onImport }: Prop
     finally { setLoading(false); }
   };
 
-  useEffect(() => { load(filter); }, []);
+  useEffect(() => { void load(filter); }, [revision]);
 
   const applySearch = () => {
     const f: ProductListFilter = { ...filter, search: searchInput.trim() || undefined, page: 1 };
@@ -64,15 +68,21 @@ export default function ProductList({ onView, onEdit, onCreate, onImport }: Prop
 
   const toggleActive = async (item: ProductListItem) => {
     try {
-      await (window as any).smartVyapar.setProductActive(item.id, !item.isActive);
+      const result = await window.smartVyapar.setProductActive(item.id, !item.isActive);
+      if (!result.success) throw new Error(result.error || 'Could not change product status.');
       load(filter);
-    } catch { setError('Failed to update product status.'); }
+    } catch (problem) { setError(problem instanceof Error ? problem.message : 'Failed to update product status.'); }
   };
 
-  const sortIcon = (col: ProductSortField) => {
-    if (filter.sortBy !== col) return <span style={{ opacity: 0.3 }}>↕</span>;
-    return filter.sortDirection === 'ASC' ? '↑' : '↓';
-  };
+  function sortHeader(label: string, column: ProductSortField) {
+    const direction = filter.sortBy !== column ? 'none' : filter.sortDirection === 'ASC' ? 'ascending' : 'descending';
+    const Icon = direction === 'none' ? ArrowUpDown : direction === 'ascending' ? ArrowUp : ArrowDown;
+    return <th scope="col" aria-sort={direction}>
+      <button className="sv-master-sort" type="button" onClick={() => handleSort(column)}>
+        {label} <Icon size={13} aria-hidden="true" />
+      </button>
+    </th>;
+  }
 
   const fmt = (v: number | null) => v !== null && v !== undefined ? `₹${v.toFixed(2)}` : null;
 
@@ -81,12 +91,12 @@ export default function ProductList({ onView, onEdit, onCreate, onImport }: Prop
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
       {/* Toolbar */}
-      <div className="toolbar">
-        <div className="toolbar-search">
-          <input
+      <div className="sv-master-toolbar">
+        <div className="sv-master-search">
+          <Input
             id="product-search"
             type="text"
-            className="form-input"
+            aria-label="Search products"
             placeholder="Search by name, code, SKU, or barcode..."
             value={searchInput}
             onChange={e => setSearchInput(e.target.value)}
@@ -94,65 +104,37 @@ export default function ProductList({ onView, onEdit, onCreate, onImport }: Prop
             style={{ width: '100%' }}
           />
         </div>
-        <div className="toolbar-actions">
-          <button className="app-btn btn-secondary" onClick={applySearch} style={{ padding: '0.65rem 1rem', fontSize: '0.88rem' }}>
-            🔍 Search
-          </button>
+        <div className="sv-master-toolbar-actions">
+          <Button onClick={applySearch}><Search size={16} /> Search</Button>
           <label className="form-checkbox-row" style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
             <input type="checkbox" checked={showAll} onChange={toggleShowAll} />
             Show inactive
           </label>
-          <button className="app-btn btn-secondary" onClick={onImport} style={{ padding: '0.65rem 1.1rem', fontSize: '0.88rem' }}>
-            📥 Import Products
-          </button>
-          <button id="product-create-btn" className="app-btn btn-primary" onClick={onCreate} style={{ padding: '0.65rem 1.1rem', fontSize: '0.88rem' }}>
-            ＋ Add Product
-          </button>
+          {onImport && <Button onClick={onImport}><Upload size={16} /> Import</Button>}
+          <Button id="product-create-btn" variant="primary" onClick={onCreate}><Plus size={16} /> New Product</Button>
         </div>
       </div>
 
-      {error && <div className="inline-error">⚠️ {error}</div>}
+      {error && <ErrorState message={error} onRetry={() => void load(filter)} />}
 
       {/* Table */}
-      <div className="data-table-wrapper">
+      <div className="sv-table-wrap sv-master-table">
         {loading ? (
-          <div className="empty-state">
-            <div className="spinner-sm" style={{ width: 28, height: 28 }} />
-            <span style={{ color: 'var(--text-secondary)' }}>Loading products...</span>
-          </div>
+          <LoadingState message="Loading products…" />
         ) : result && result.items.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-state-icon">📦</div>
-            <p className="empty-state-title">No products found</p>
-            <p className="empty-state-msg">
-              {filter.search ? `No results for "${filter.search}". Try a different search term.` : 'Add your first product to get started.'}
-            </p>
-            {!filter.search && (
-              <button className="app-btn btn-primary" onClick={onCreate} style={{ marginTop: 'var(--space-sm)' }}>
-                ＋ Add First Product
-              </button>
-            )}
-          </div>
+          <EmptyState title="No products found" description="Try changing your search or status filter." />
         ) : (
-          <table className="data-table">
+          <table className="sv-table">
             <thead>
               <tr>
-                <th className={filter.sortBy === 'productCode' ? 'sorted' : ''} onClick={() => handleSort('productCode')}>
-                  Code {sortIcon('productCode')}
-                </th>
-                <th className={filter.sortBy === 'name' ? 'sorted' : ''} onClick={() => handleSort('name')}>
-                  Name {sortIcon('name')}
-                </th>
+                {sortHeader('Code', 'productCode')}
+                {sortHeader('Product', 'name')}
                 <th>Category</th>
                 <th>Brand</th>
                 <th>Unit</th>
                 <th>HSN/SAC</th>
-                <th className={filter.sortBy === 'sellingPrice' ? 'sorted' : ''} onClick={() => handleSort('sellingPrice')}>
-                  Sale Price {sortIcon('sellingPrice')}
-                </th>
-                <th className={filter.sortBy === 'mrp' ? 'sorted' : ''} onClick={() => handleSort('mrp')}>
-                  MRP {sortIcon('mrp')}
-                </th>
+                {sortHeader('Selling Price', 'sellingPrice')}
+                {sortHeader('MRP', 'mrp')}
                 <th>Type</th>
                 <th>Status</th>
                 <th>Actions</th>
@@ -163,10 +145,9 @@ export default function ProductList({ onView, onEdit, onCreate, onImport }: Prop
                 <tr key={item.id}>
                   <td className="text-mono">{item.productCode}</td>
                   <td>
-                    <div style={{ fontWeight: 600 }}>{item.name}</div>
+                    <button className="sv-doc-link" type="button" onClick={() => onView(item.id)}>{item.name}</button>
                     {item.primaryBarcode && (
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
-                        🔢 {item.primaryBarcode}
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>{item.primaryBarcode}
                       </div>
                     )}
                   </td>
@@ -190,22 +171,15 @@ export default function ProductList({ onView, onEdit, onCreate, onImport }: Prop
                     </span>
                   </td>
                   <td>
-                    <span className={`status-badge ${item.isActive ? 'status-active' : 'status-inactive'}`}>
-                      {item.isActive ? 'Active' : 'Inactive'}
-                    </span>
+                    <StatusBadge status={item.isActive ? 'ACTIVE' : 'INACTIVE'} />
                   </td>
                   <td>
-                    <div className="row-actions">
-                      <button className="btn-icon" title="View" onClick={() => onView(item.id)}>👁</button>
-                      <button className="btn-icon" title="Edit" onClick={() => onEdit(item.id)}>✏️</button>
-                      <button
-                        className={`btn-icon ${item.isActive ? 'btn-danger' : ''}`}
-                        title={item.isActive ? 'Deactivate' : 'Activate'}
-                        onClick={() => toggleActive(item)}
-                      >
-                        {item.isActive ? '⏸' : '▶'}
-                      </button>
-                    </div>
+                    <DropdownMenu label={`Actions for ${item.name}`} items={[
+                        { key: 'view', label: 'View', onClick: () => onView(item.id) },
+                        { key: 'edit', label: 'Edit', onClick: () => onEdit(item.id) },
+                        { key: 'status', label: item.isActive ? 'Deactivate' : 'Activate', danger: item.isActive,
+                          onClick: () => void toggleActive(item) },
+                      ]} />
                   </td>
                 </tr>
               ))}
@@ -214,23 +188,8 @@ export default function ProductList({ onView, onEdit, onCreate, onImport }: Prop
         )}
       </div>
 
-      {/* Pagination */}
-      {pagination && pagination.totalItems > 0 && (
-        <div className="pagination">
-          <span>
-            Showing {((pagination.page - 1) * pagination.pageSize) + 1}–{Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of {pagination.totalItems} products
-          </span>
-          <div className="pagination-controls">
-            <button className="page-btn" disabled={pagination.page <= 1} onClick={() => handlePage(1)} title="First">«</button>
-            <button className="page-btn" disabled={pagination.page <= 1} onClick={() => handlePage(pagination.page - 1)} title="Prev">‹</button>
-            <span style={{ padding: '0 var(--space-sm)', fontSize: '0.85rem' }}>
-              Page {pagination.page} of {pagination.totalPages}
-            </span>
-            <button className="page-btn" disabled={pagination.page >= pagination.totalPages} onClick={() => handlePage(pagination.page + 1)} title="Next">›</button>
-            <button className="page-btn" disabled={pagination.page >= pagination.totalPages} onClick={() => handlePage(pagination.totalPages)} title="Last">»</button>
-          </div>
-        </div>
-      )}
+      {pagination && pagination.totalPages > 1 && <Pagination page={pagination.page}
+        totalPages={pagination.totalPages} totalItems={pagination.totalItems} onPageChange={handlePage} />}
     </div>
   );
 }

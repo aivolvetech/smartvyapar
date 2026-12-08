@@ -16,6 +16,7 @@ import { mapRowToSalesPayment } from '../database/repositories/row-mappers/sales
 import { SalesPriceResolutionService } from './sales-price-resolution.service';
 import { SalesBarcodeResolutionService } from './sales-barcode-resolution.service';
 import { CustomerLedgerService } from './customer-ledger.service';
+import { recordSalesBankMovement } from './bank-account.helper';
 import { resolveEffectiveNegativeStock } from './stock-policy';
 import {
   SalesInvoice,
@@ -1627,12 +1628,13 @@ export class SalesService {
       // 9. Persist SalesPayments
       for (const pay of payments) {
         if (pay.amount > 0) {
+          const paymentId = crypto.randomUUID();
           db.prepare(`
             INSERT INTO SalesPayment (
               id, salesInvoiceId, paymentMode, amount, referenceNumber, paymentDate, status, notes, idempotencyKey, createdAt, paymentSource
             ) VALUES (?, ?, ?, ?, ?, ?, 'CAPTURED', NULL, NULL, ?, 'SALE_CHECKOUT')
           `).run(
-            crypto.randomUUID(),
+            paymentId,
             invoice.id,
             pay.paymentMode,
             pay.amount,
@@ -1640,6 +1642,17 @@ export class SalesService {
             invoice.invoiceDate,
             now
           );
+          if (pay.paymentMode !== 'CREDIT') {
+            recordSalesBankMovement(db, {
+              shopId: invoice.shopId,
+              paymentId,
+              paymentMode: pay.paymentMode,
+              amountPaise: Math.round(pay.amount * 100),
+              transactionDate: invoice.invoiceDate,
+              referenceNumber: pay.referenceNumber || null,
+              recordedBy: 'Sales Checkout',
+            });
+          }
         }
       }
 
@@ -1897,14 +1910,26 @@ export class SalesService {
         notes: manual ? `Manually recorded ${manual.modeLabel} receipt` : `Outstanding recovery via ${paymentMode}`
       });
 
+      if (!manual) {
+        recordSalesBankMovement(db, {
+          shopId: invoice.shopId,
+          paymentId,
+          paymentMode,
+          amountPaise: inputPaise,
+          transactionDate: today,
+          referenceNumber: referenceNumber || null,
+          recordedBy: 'Customer Receipt',
+        });
+      }
+
       // 9. Recalculate paid & outstanding fields
       const newPaidPaise = Math.round(invoice.paidAmount * 100) + inputPaise;
-      const newOutstandingPaise = Math.round(invoice.grandTotal * 100) - newPaidPaise;
+      const newOutstandingPaise = outstandingPaise - inputPaise;
 
       let paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' = 'UNPAID';
       if (newOutstandingPaise === 0) {
         paymentStatus = 'PAID';
-      } else if (newOutstandingPaise > 0 && newPaidPaise > 0) {
+      } else if (newOutstandingPaise < Math.round(invoice.grandTotal * 100)) {
         paymentStatus = 'PARTIALLY_PAID';
       }
 
@@ -1941,8 +1966,8 @@ export class SalesService {
       });
       db.prepare("UPDATE SalesPayment SET status = 'REVERSED' WHERE id = ?").run(paymentId);
       invoice.paidAmount = paid / 100;
-      invoice.outstandingAmount = (Math.round(invoice.grandTotal * 100) - paid) / 100;
-      invoice.paymentStatus = paid ? 'PARTIALLY_PAID' : 'UNPAID';
+      invoice.outstandingAmount = (Math.round(invoice.outstandingAmount * 100) + Math.round(payment.amount * 100)) / 100;
+      invoice.paymentStatus = invoice.outstandingAmount < invoice.grandTotal ? 'PARTIALLY_PAID' : 'UNPAID';
       invoice.updatedAt = now;
       this.salesInvoiceRepo.update(invoice);
     })();
@@ -1978,8 +2003,11 @@ export class SalesService {
         throw new Error('CANCELLATION_REASON_REQUIRED');
       }
       if (db.prepare(`SELECT 1 FROM SalesPayment p JOIN BankMovement m ON m.paymentId = p.id
-        WHERE p.salesInvoiceId = ? AND p.status = 'CAPTURED'`).get(invoiceId)) {
+        WHERE p.salesInvoiceId = ? AND p.status = 'CAPTURED' AND p.paymentSource = 'OUTSTANDING_RECOVERY'`).get(invoiceId)) {
         throw new Error('Reverse the allocated bank receipts before cancelling this invoice.');
+      }
+      if (db.prepare("SELECT 1 FROM SalesReturn WHERE salesInvoiceId = ? AND status = 'POSTED'").get(invoiceId)) {
+        throw new Error('Cancel the posted sales returns before cancelling this invoice.');
       }
       const order = db.prepare('SELECT id, status FROM SalesOrder WHERE invoiceId = ?')
         .get(invoiceId) as { id: string; status: string } | undefined;
@@ -2047,7 +2075,32 @@ export class SalesService {
         }
       }
 
-      // 6. Reverse Payments
+      // 6. Reverse Payments & Checkout Bank Movements
+      const checkoutMovements = db.prepare(`
+        SELECT m.id, m.accountId, m.mode, m.amountPaise
+        FROM SalesPayment p
+        JOIN BankMovement m ON m.paymentId = p.id
+        WHERE p.salesInvoiceId = ? AND p.paymentMode != 'CREDIT' AND p.status = 'CAPTURED'
+          AND p.paymentSource = 'SALE_CHECKOUT' AND m.reversalOf IS NULL
+          AND NOT EXISTS (SELECT 1 FROM BankMovement r WHERE r.reversalOf = m.id)
+      `).all(invoiceId) as Array<{ id: string; accountId: string; mode: string; amountPaise: number }>;
+
+      for (const m of checkoutMovements) {
+        db.prepare(
+          `INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reversalOf, recordedBy, reason)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          crypto.randomUUID(),
+          m.accountId,
+          m.mode,
+          -m.amountPaise,
+          today,
+          m.id,
+          actor,
+          `Sale cancelled: ${reason.trim()}`
+        );
+      }
+
       db.prepare(`
         UPDATE SalesPayment
         SET status = 'REVERSED'

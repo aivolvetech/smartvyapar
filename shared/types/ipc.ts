@@ -29,6 +29,8 @@ export interface ShopData {
   name: string;
   phone: string | null;
   address: string | null;
+  billingAddress?: string | null;
+  shippingAddress?: string | null;
   gstNumber: string | null;
   merchantUpiId: string | null;
   allowNegativeStockGlobally?: boolean;
@@ -40,6 +42,8 @@ export interface ShopCreateInput {
   name: string;
   phone?: string;
   address?: string;
+  billingAddress?: string | null;
+  shippingAddress?: string | null;
   gstNumber?: string;
   merchantUpiId?: string;
   allowNegativeStockGlobally?: boolean;
@@ -435,14 +439,30 @@ export const IPC_CHANNELS = {
   DMS_SESSION: 'dms:session',
   DMS_USERS: 'dms:users',
   DMS_ACCOUNTS: 'dms:accounts',
+  SALES_RETURN_LIST: 'sales-return:list',
+  SALES_RETURN_GET: 'sales-return:get',
+  SALES_RETURN_SEARCH_INVOICES: 'sales-return:search-invoices',
+  SALES_RETURN_RETURNABLE_INVOICE: 'sales-return:returnable-invoice',
+  SALES_RETURN_CREATE_DRAFT: 'sales-return:create-draft',
+  SALES_RETURN_UPDATE_DRAFT: 'sales-return:update-draft',
+  SALES_RETURN_DELETE_DRAFT: 'sales-return:delete-draft',
+  SALES_RETURN_POST: 'sales-return:post',
+  SALES_RETURN_CANCEL: 'sales-return:cancel',
   DMS_COMMERCIAL_NOTES: 'dms:commercialNotes',
   DMS_LOGIN: 'dms:login',
   DMS_LOGOUT: 'dms:logout',
   BANKING_WORKSPACE: 'dms:banking',
+  REPORT_WORKSPACE_READ: 'reportWorkspace:read',
+  REPORT_WORKSPACE_EXPORT: 'reportWorkspace:export',
+  REPORT_WORKSPACE_DOCUMENT: 'reportWorkspace:document',
+  REPORT_PRODUCT_RATES: 'reportWorkspace:productRates',
   DMS_REPORT: 'dms:report',
   // App
   APP_GET_INFO: 'app:getInfo',
   // Shop
+  LOCAL_SHOPS_LIST: 'localShops:list',
+  LOCAL_SHOPS_CREATE: 'localShops:create',
+  LOCAL_SHOPS_SWITCH: 'localShops:switch',
   SHOP_GET:    'shop:get',
   SHOP_CREATE: 'shop:create',
   // DB
@@ -463,6 +483,8 @@ export const IPC_CHANNELS = {
   // Tax Rate
   TAX_RATE_LIST: 'taxRate:list',
   // Product
+  PRICE_BOOK_LIST: 'priceBook:list',
+  PRICE_BOOK_PRICES: 'priceBook:prices',
   PRODUCT_LIST:       'product:list',
   PRODUCT_GET_BY_ID:  'product:getById',
   PRODUCT_GET_BY_BARCODE: 'product:getByBarcode',
@@ -532,6 +554,7 @@ export const IPC_CHANNELS = {
   CUSTOMER_OUTSTANDING: 'customer:outstanding',
   CUSTOMER_LEDGER: 'customer:ledger',
   CUSTOMER_POST_OPENING: 'customer:postOpening',
+  CUSTOMER_PAYMENT_OPTIONS: 'customer:paymentOptions',
   CUSTOMER_RECORD_PAYMENT: 'customer:recordPayment',
 
   // Sales Draft (Phase 6.3)
@@ -627,6 +650,11 @@ export interface ImportJobSummary {
   readOnly: number;
   failed: number;
   rows: ImportPreviewRow[];
+}
+
+export interface CustomerPaymentOptions {
+  accountDue: number;
+  invoices: { id: string; invoiceNumber: string; invoiceDate: string; outstandingAmount: number }[];
 }
 
 export interface RecordCustomerPaymentInput {

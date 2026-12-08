@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { ProductCategoryData } from '../../../../shared/types/ipc';
 
+import { Button, Input, Modal, SearchableSelect, Textarea } from '../../ui';
+import MasterList from './MasterList';
+
 export default function CategoryManager() {
   const [categories, setCats] = useState<ProductCategoryData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -11,6 +14,7 @@ export default function CategoryManager() {
   const [description, setDescription] = useState('');
   const [parentCategoryId, setParentId] = useState('');
   const [displayOrder, setDisplayOrder] = useState('0');
+  const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formErrors, setFormErrors] = useState<{ [key: string]: string }>({});
@@ -68,6 +72,7 @@ export default function CategoryManager() {
 
       if (res.success) {
         setName('');
+        setEditorOpen(false);
         setDescription('');
         setParentId('');
         setDisplayOrder('0');
@@ -85,6 +90,7 @@ export default function CategoryManager() {
   };
 
   const handleEdit = (c: ProductCategoryData) => {
+    setEditorOpen(true);
     setEditingId(c.id);
     setName(c.name);
     setDescription(c.description || '');
@@ -94,6 +100,7 @@ export default function CategoryManager() {
   };
 
   const handleCancel = () => {
+    setEditorOpen(false);
     setEditingId(null);
     setName('');
     setDescription('');
@@ -134,18 +141,22 @@ export default function CategoryManager() {
     return true; // Simple check, deeper checks done at service layer
   });
 
-  return (
-    <div className="dashboard-grid">
-      {/* Form Surface */}
-      <div className="card-surface">
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
-          {editingId ? 'Edit Product Category' : 'Create Product Category'}
-        </h4>
-        {formErrors._form && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{formErrors._form}</div>}
+  return <>
+    <MasterList<ProductCategoryData> rows={categories} label="Category" columns={[{ label: 'Name', value: (row) => row.name }, { label: 'Parent', value: (row) => getParentName(row.parentCategoryId) }, { label: 'Display order', value: (row) => row.displayOrder }, { label: 'Description', value: (row) => row.description }]}
+      loading={loading} error={error} onRetry={loadCategories}
+      onNew={() => { handleCancel(); setEditorOpen(true); }}
+      actions={(row) => [
+        { key: 'edit', label: 'Edit', onClick: () => handleEdit(row) },
+        { key: 'status', label: row.isActive ? 'Deactivate' : 'Activate', danger: row.isActive, onClick: () => void toggleActive(row) },
+      ]} />
+    <Modal open={editorOpen} title={editingId ? 'Edit Category' : 'New Category'} maxWidth={520}
+      onClose={() => { if (!submitting) handleCancel(); }}>
+      <div className="sv-master-form">
+        {formErrors._form && <p className="sv-field-error" role="alert">{formErrors._form}</p>}
         <form onSubmit={handleSubmit} className="form-layout" noValidate>
           <div className="form-group">
             <label htmlFor="cat-name">Category Name *</label>
-            <input
+            <Input
               id="cat-name"
               type="text"
               className={`form-input ${formErrors.name ? 'form-input-error' : ''}`}
@@ -159,7 +170,7 @@ export default function CategoryManager() {
 
           <div className="form-group">
             <label htmlFor="cat-desc">Description</label>
-            <textarea
+            <Textarea
               id="cat-desc"
               className="form-input"
               style={{ resize: 'vertical', minHeight: '60px', fontFamily: 'inherit' }}
@@ -171,26 +182,17 @@ export default function CategoryManager() {
           </div>
 
           <div className="form-group">
-            <label htmlFor="cat-parent">Parent Category (Up to 3 levels)</label>
-            <select
-              id="cat-parent"
-              className="form-select"
-              value={parentCategoryId}
-              onChange={e => setParentId(e.target.value)}
-              disabled={submitting}
-            >
-              <option value="">— None (Root Category) —</option>
-              {parentCandidates.map(c => (
-                <option key={c.id} value={c.id}>
-                  {c.parentCategoryId ? '↳ ' : ''}{c.name}
-                </option>
-              ))}
-            </select>
+            <label>Parent Category (Up to 3 levels)</label>
+            <SearchableSelect ariaLabel="Parent category" value={parentCategoryId} onChange={setParentId}
+              disabled={submitting} options={[
+                { value: '', label: 'Root category' },
+                ...parentCandidates.map((category) => ({ value: category.id, label: category.name })),
+              ]} />
           </div>
 
           <div className="form-group">
             <label htmlFor="cat-order">Display Order</label>
-            <input
+            <Input
               id="cat-order"
               type="number"
               min="0"
@@ -203,79 +205,16 @@ export default function CategoryManager() {
             {formErrors.displayOrder && <span className="form-error-msg">{formErrors.displayOrder}</span>}
           </div>
 
-          <div style={{ display: 'flex', gap: 'var(--space-sm)', marginTop: 'var(--space-xs)' }}>
-            {editingId && (
-              <button type="button" className="app-btn btn-secondary" onClick={handleCancel} disabled={submitting} style={{ flex: 1 }}>
-                Cancel
-              </button>
-            )}
-            <button type="submit" className="app-btn btn-primary" disabled={submitting} style={{ flex: 2 }}>
+          <div className="sv-master-footer">
+            <Button type="button"  onClick={handleCancel} disabled={submitting} >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting} >
               {submitting ? 'Saving...' : editingId ? 'Update Category' : 'Create Category'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>
-
-      {/* List Surface */}
-      <div className="card-surface" style={{ display: 'flex', flexDirection: 'column' }}>
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
-          Categories list
-        </h4>
-        {error && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{error}</div>}
-
-        <div className="data-table-wrapper" style={{ flex: 1 }}>
-          {loading ? (
-            <div className="empty-state">
-              <div className="spinner-sm" />
-              <span>Loading...</span>
-            </div>
-          ) : categories.length === 0 ? (
-            <div className="empty-state">
-              <span className="empty-state-icon">📁</span>
-              <p className="empty-state-title">No categories registered</p>
-            </div>
-          ) : (
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Parent Category</th>
-                  <th>Order</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {categories.map(c => (
-                  <tr key={c.id} style={{ opacity: c.isActive ? 1 : 0.6 }}>
-                    <td>
-                      <span style={{ color: 'var(--text-muted)', marginRight: 4 }}>
-                        {c.parentCategoryId ? '↳ ' : '▪ '}
-                      </span>
-                      <strong style={{ color: 'var(--text-primary)' }}>{c.name}</strong>
-                    </td>
-                    <td className="text-muted">{getParentName(c.parentCategoryId)}</td>
-                    <td>{c.displayOrder}</td>
-                    <td>
-                      <span className={`status-badge ${c.isActive ? 'status-active' : 'status-inactive'}`}>
-                        {c.isActive ? 'Active' : 'Inactive'}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="row-actions">
-                        <button className="btn-icon" onClick={() => handleEdit(c)} title="Edit">✏️</button>
-                        <button className={`btn-icon ${c.isActive ? 'btn-danger' : ''}`} onClick={() => toggleActive(c)} title={c.isActive ? 'Deactivate' : 'Activate'}>
-                          {c.isActive ? '⏸' : '▶'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+    </Modal>
+  </>;
 }

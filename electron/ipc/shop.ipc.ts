@@ -1,4 +1,8 @@
-import { ShopService } from '../services/shop.service';
+import { ipcMain } from 'electron';
+import type { LocalShopCreateInput } from '../../shared/models/shop-workspace';
+import { getDmsSession } from '../services/dms-session.service';
+import { listLocalShops, createLocalShop, switchLocalShop } from '../services/local-shop-workspace.service';
+import { ShopService, readShopProfile } from '../services/shop.service';
 import { NumberSeriesRepository } from '../database/repositories/number-series.repository';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse, ShopData, ShopCreateInput } from '../../shared/types/ipc';
@@ -8,6 +12,36 @@ const shopService = new ShopService();
 const numberSeriesRepo = new NumberSeriesRepository();
 
 export function registerShopIpc() {
+  // The sign-in screen can choose a shop. The target database still requires its own user session.
+  const canSelectShop = (event: Parameters<typeof isTrustedSender>[0]) => {
+    if (!isTrustedSender(event)) return false;
+    const { user } = getDmsSession(event.sender.id);
+    return !user || user.role === 'ADMIN';
+  };
+  ipcMain.handle(IPC_CHANNELS.LOCAL_SHOPS_LIST, (event) => {
+    if (!canSelectShop(event)) return { success: false, error: 'Access denied.' };
+    try {
+      return { success: true, data: listLocalShops() };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Could not load local shops.' };
+    }
+  });
+  ipcMain.handle(IPC_CHANNELS.LOCAL_SHOPS_SWITCH, (event, id: string) => {
+    if (!canSelectShop(event)) return { success: false, error: 'Access denied.' };
+    try {
+      return { success: true, data: switchLocalShop(id) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Could not switch shops.' };
+    }
+  });
+  handleBusinessIpc(IPC_CHANNELS.LOCAL_SHOPS_CREATE, async (_event, input: LocalShopCreateInput) => {
+    try {
+      return { success: true, data: await createLocalShop(input) };
+    } catch (error) {
+      logError('IPC local shop creation failed', error);
+      return { success: false, error: error instanceof Error ? error.message : 'Could not create the shop.' };
+    }
+  });
   handleBusinessIpc(IPC_CHANNELS.SHOP_GET, async (event): Promise<IPCResponse<ShopData | null>> => {
     if (!isTrustedSender(event)) {
       return { success: false, error: 'Access denied: Untrusted application frame.' };
@@ -23,7 +57,7 @@ export function registerShopIpc() {
     }
   });
 
-  handleBusinessIpc(IPC_CHANNELS.SHOP_CREATE, async (event, payload: any): Promise<IPCResponse<ShopData>> => {
+  handleBusinessIpc(IPC_CHANNELS.SHOP_CREATE, async (event, payload: ShopCreateInput): Promise<IPCResponse<ShopData>> => {
     if (!isTrustedSender(event)) {
       return { success: false, error: 'Access denied: Untrusted application frame.' };
     }
@@ -32,50 +66,11 @@ export function registerShopIpc() {
       // Don't log full sensitive payloads (even if it's just shop name, it's good practice)
       logInfo('IPC Invoked: shop:create');
       
-      // Runtime validation
-      if (!payload || typeof payload !== 'object') {
-        return { success: false, error: 'Invalid data format submitted.' };
-      }
-      
-      const { name, phone, address, gstNumber } = payload;
-      
-      if (typeof name !== 'string' || name.trim() === '') {
-        return { success: false, error: 'Shop name is required and must be non-empty.' };
-      }
-
-      if (phone !== undefined && phone !== null && typeof phone !== 'string') {
-        return { success: false, error: 'Shop phone must be a text value.' };
-      }
-
-      if (address !== undefined && address !== null && typeof address !== 'string') {
-        return { success: false, error: 'Shop address must be a text value.' };
-      }
-
-      if (gstNumber !== undefined && gstNumber !== null && typeof gstNumber !== 'string') {
-        return { success: false, error: 'Shop GST number must be a text value.' };
-      }
-
-      const merchantUpiId = payload.merchantUpiId;
-      if (merchantUpiId !== undefined && merchantUpiId !== null && typeof merchantUpiId !== 'string') {
-        return { success: false, error: 'Merchant UPI ID must be a text value.' };
-      }
-
-      const allowNegativeStockGlobally = payload.allowNegativeStockGlobally !== undefined ? Boolean(payload.allowNegativeStockGlobally) : undefined;
-
-      const input: ShopCreateInput = {
-        name: name.trim(),
-        phone: phone ? phone.trim() : undefined,
-        address: address ? address.trim() : undefined,
-        gstNumber: gstNumber ? gstNumber.trim() : undefined,
-        merchantUpiId: merchantUpiId ? merchantUpiId.trim() : undefined,
-        allowNegativeStockGlobally,
-      };
-
-      const result = await shopService.createOrUpdateShop(input);
+      const result = await shopService.createOrUpdateShop(readShopProfile(payload));
       return { success: true, data: result };
     } catch (err) {
       logError('IPC shop:create failed', err);
-      return { success: false, error: 'The shop details could not be saved to the database.' };
+      return { success: false, error: err instanceof Error ? err.message : 'The shop details could not be saved to the database.' };
     }
   });
 

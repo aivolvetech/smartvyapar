@@ -40,10 +40,12 @@ async function call<T>(request: SalesOrderRequest): Promise<T> {
 export default function SalesOrderModule({
   onPos,
   onInvoices,
+  onCreateReturn,
   orderEntryOnly = false,
   initialStatus = '',
 }: {
   onPos?: () => void;
+  onCreateReturn?: (invoiceId: string) => void;
   onInvoices?: () => void;
   orderEntryOnly?: boolean;
   initialStatus?: OrderTab;
@@ -1000,6 +1002,9 @@ export default function SalesOrderModule({
             actions={
               <>
                 <Button onClick={() => navigate('LIST')}>Back to List</Button>
+                {details.invoiceId && onCreateReturn && ['INVOICED', 'DISPATCHED', 'CLOSED'].includes(details.status) && (
+                  <Button onClick={() => onCreateReturn(details.invoiceId!)}>Create Sales Return</Button>
+                )}
                 {(details.status === 'INVOICED' || details.status === 'CANCELLED') && (
                   <span className="sv-badge sv-badge-neutral" title="Invoiced and cancelled orders are locked">
                     <Lock size={13} />

@@ -1,6 +1,8 @@
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse, CustomerFilter } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
+import { getDmsSession } from '../services/dms-session.service';
+import type { RecordCustomerPaymentInput } from '../../shared/types/ipc';
 import { CustomerService } from '../services/customer.service';
 import { CustomerLedgerService } from '../services/customer-ledger.service';
 
@@ -119,14 +121,22 @@ export function registerCustomerIpc() {
     }
   });
 
-  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT, async (event, payload: any): Promise<IPCResponse<any>> => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_PAYMENT_OPTIONS, (_event, customerId: string) => {
+    try {
+      return { success: true, data: ledgerService.paymentOptions(customerId) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Could not load payment options.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT, async (event, payload: RecordCustomerPaymentInput): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object' || !payload.customerId) {
         return { success: false, error: 'Invalid payment payload.' };
       }
       logInfo(`IPC Invoked: customer:recordPayment for customer ${payload.customerId}`);
-      const entry = ledgerService.recordCustomerDirectPayment(payload);
+      const entry = ledgerService.recordCustomerDirectPayment(payload, getDmsSession(event.sender.id).user?.username);
       return { success: true, data: entry };
     } catch (err: any) {
       logError('IPC customer:recordPayment failed', err);

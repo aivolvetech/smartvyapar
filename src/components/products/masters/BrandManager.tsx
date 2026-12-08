@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { BrandData } from '../../../../shared/types/ipc';
 
+import { Button, Input, Modal, Textarea } from '../../ui';
+import MasterList from './MasterList';
+
 export default function BrandManager() {
   const [brands, setBrands] = useState<BrandData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -9,6 +12,7 @@ export default function BrandManager() {
   // Form states
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formErrors, setFormErrors] = useState<{ [key: string]: string }>({});
@@ -62,6 +66,7 @@ export default function BrandManager() {
 
       if (res.success) {
         setName('');
+        setEditorOpen(false);
         setDescription('');
         setEditingId(null);
         setFormErrors({});
@@ -77,6 +82,7 @@ export default function BrandManager() {
   };
 
   const handleEdit = (b: BrandData) => {
+    setEditorOpen(true);
     setEditingId(b.id);
     setName(b.name);
     setDescription(b.description || '');
@@ -84,6 +90,7 @@ export default function BrandManager() {
   };
 
   const handleCancel = () => {
+    setEditorOpen(false);
     setEditingId(null);
     setName('');
     setDescription('');
@@ -104,18 +111,22 @@ export default function BrandManager() {
     }
   };
 
-  return (
-    <div className="dashboard-grid">
-      {/* Form Surface */}
-      <div className="card-surface">
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
-          {editingId ? 'Edit Brand' : 'Create Brand'}
-        </h4>
-        {formErrors._form && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{formErrors._form}</div>}
+  return <>
+    <MasterList<BrandData> rows={brands} label="Brand" columns={[{ label: 'Name', value: (row) => row.name }, { label: 'Description', value: (row) => row.description }]}
+      loading={loading} error={error} onRetry={loadBrands}
+      onNew={() => { handleCancel(); setEditorOpen(true); }}
+      actions={(row) => [
+        { key: 'edit', label: 'Edit', onClick: () => handleEdit(row) },
+        { key: 'status', label: row.isActive ? 'Deactivate' : 'Activate', danger: row.isActive, onClick: () => void toggleActive(row) },
+      ]} />
+    <Modal open={editorOpen} title={editingId ? 'Edit Brand' : 'New Brand'} maxWidth={520}
+      onClose={() => { if (!submitting) handleCancel(); }}>
+      <div className="sv-master-form">
+        {formErrors._form && <p className="sv-field-error" role="alert">{formErrors._form}</p>}
         <form onSubmit={handleSubmit} className="form-layout" noValidate>
           <div className="form-group">
             <label htmlFor="b-name">Brand Name *</label>
-            <input
+            <Input
               id="b-name"
               type="text"
               className={`form-input ${formErrors.name ? 'form-input-error' : ''}`}
@@ -129,7 +140,7 @@ export default function BrandManager() {
 
           <div className="form-group">
             <label htmlFor="b-desc">Description</label>
-            <textarea
+            <Textarea
               id="b-desc"
               className="form-input"
               style={{ resize: 'vertical', minHeight: '60px', fontFamily: 'inherit' }}
@@ -140,72 +151,16 @@ export default function BrandManager() {
             />
           </div>
 
-          <div style={{ display: 'flex', gap: 'var(--space-sm)', marginTop: 'var(--space-xs)' }}>
-            {editingId && (
-              <button type="button" className="app-btn btn-secondary" onClick={handleCancel} disabled={submitting} style={{ flex: 1 }}>
-                Cancel
-              </button>
-            )}
-            <button type="submit" className="app-btn btn-primary" disabled={submitting} style={{ flex: 2 }}>
+          <div className="sv-master-footer">
+            <Button type="button"  onClick={handleCancel} disabled={submitting} >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting} >
               {submitting ? 'Saving...' : editingId ? 'Update Brand' : 'Create Brand'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>
-
-      {/* List Surface */}
-      <div className="card-surface" style={{ display: 'flex', flexDirection: 'column' }}>
-        <h4 style={{ margin: '0 0 var(--space-md) 0', color: 'var(--text-primary)', fontSize: '1.1rem' }}>
-          Registered Brands
-        </h4>
-        {error && <div className="inline-error" style={{ marginBottom: 'var(--space-md)' }}>{error}</div>}
-
-        <div className="data-table-wrapper" style={{ flex: 1 }}>
-          {loading ? (
-            <div className="empty-state">
-              <div className="spinner-sm" />
-              <span>Loading...</span>
-            </div>
-          ) : brands.length === 0 ? (
-            <div className="empty-state">
-              <span className="empty-state-icon">🏷️</span>
-              <p className="empty-state-title">No brands registered</p>
-            </div>
-          ) : (
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Description</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {brands.map(b => (
-                  <tr key={b.id} style={{ opacity: b.isActive ? 1 : 0.6 }}>
-                    <td><strong style={{ color: 'var(--text-primary)' }}>{b.name}</strong></td>
-                    <td className="text-muted">{b.description || '—'}</td>
-                    <td>
-                      <span className={`status-badge ${b.isActive ? 'status-active' : 'status-inactive'}`}>
-                        {b.isActive ? 'Active' : 'Inactive'}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="row-actions">
-                        <button className="btn-icon" onClick={() => handleEdit(b)} title="Edit">✏️</button>
-                        <button className={`btn-icon ${b.isActive ? 'btn-danger' : ''}`} onClick={() => toggleActive(b)} title={b.isActive ? 'Deactivate' : 'Activate'}>
-                          {b.isActive ? '⏸' : '▶'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+    </Modal>
+  </>;
 }

@@ -36,7 +36,7 @@ export function StatusBadge({
 }) {
   const normalized = status.toUpperCase();
   const resolvedTone: BadgeTone =
-    tone ??
+    tone ?? (normalized === 'INACTIVE' ? 'neutral' : undefined) ??
     (/PAID|POSTED|INVOICED|DISPATCHED|CLOSED|ACTIVE|COMPLETED|RECONCILED|OK/.test(normalized)
       ? 'success'
       : /DRAFT|PARTIAL|PENDING|LOW|HOLD|WARNING/.test(normalized)

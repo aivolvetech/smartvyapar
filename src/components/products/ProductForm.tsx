@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Plus, Star, X } from 'lucide-react';
 import {
   UnitOfMeasureData, ProductCategoryData, BrandData, TaxRateData,
   CreateProductRequest, UpdateProductRequest, ProductData, CreateBarcodeInput,
 } from '../../../shared/types/ipc';
+
+import { Button, Input, Select, Textarea, SearchableSelect } from '../ui';
 
 interface Props {
   productId?: string; // undefined = create mode
@@ -323,42 +326,42 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
 
   return (
     <form onSubmit={handleSubmit} onChange={() => setIsDirty(true)} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }} noValidate>
-      {errors._form && <div className="inline-error">❌ {errors._form}</div>}
+      {errors._form && <div className="sv-field-error" role="alert">{errors._form}</div>}
 
       {/* 1. Basic Information */}
       <div className="form-section">
-        <p className="form-section-title">1. Basic Information</p>
+        <p className="form-section-title">Basic Information</p>
         <div className="form-row-2">
           <div className="form-group">
             <label htmlFor="pf-code">Product Code *</label>
-            <input ref={firstInput} id="pf-code" type="text" className={`form-input ${errors.productCode ? 'form-input-error' : ''}`}
+            <Input ref={firstInput} id="pf-code" type="text" className={`form-input ${errors.productCode ? 'form-input-error' : ''}`}
               value={productCode} onChange={e => setProductCode(e.target.value)}
               placeholder="e.g. PROD-001" disabled={submitting} />
             {errors.productCode && <span className="form-error-msg" role="alert">{errors.productCode}</span>}
           </div>
           <div className="form-group">
             <label htmlFor="pf-sku">SKU (Optional)</label>
-            <input id="pf-sku" type="text" className="form-input"
+            <Input id="pf-sku" type="text" className="form-input"
               value={sku} onChange={e => setSku(e.target.value)}
               placeholder="e.g. SKU-XYZ-001" disabled={submitting} />
           </div>
         </div>
         <div className="form-group">
           <label htmlFor="pf-name">Product Name *</label>
-          <input id="pf-name" type="text" className={`form-input ${errors.name ? 'form-input-error' : ''}`}
+          <Input id="pf-name" type="text" className={`form-input ${errors.name ? 'form-input-error' : ''}`}
             value={name} onChange={e => setName(e.target.value)}
             placeholder="Full product name" disabled={submitting} />
           {errors.name && <span className="form-error-msg" role="alert">{errors.name}</span>}
         </div>
         <div className="form-group">
           <label htmlFor="pf-print">Print Name (on invoice/receipt)</label>
-          <input id="pf-print" type="text" className="form-input"
+          <Input id="pf-print" type="text" className="form-input"
             value={printName} onChange={e => setPrintName(e.target.value)}
             placeholder="Short name for printing (optional)" disabled={submitting} />
         </div>
         <div className="form-group">
           <label htmlFor="pf-desc">Description</label>
-          <textarea id="pf-desc" className="form-input"
+          <Textarea id="pf-desc" className="form-input"
             style={{ resize: 'vertical', minHeight: '60px', fontFamily: 'inherit' }}
             value={description} onChange={e => setDescription(e.target.value)}
             placeholder="Optional product description" disabled={submitting} />
@@ -367,15 +370,15 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
 
       {/* 2. Classification & Base UOM */}
       <div className="form-section">
-        <p className="form-section-title">2. Classification & Base UOM</p>
+        <p className="form-section-title">Classification & Base UOM</p>
         <div className="form-row-3">
           <div className="form-group">
             <label htmlFor="pf-unit">Base UOM *</label>
-            <select id="pf-unit" className={`form-select ${errors.primaryUnitId ? 'form-input-error' : ''}`}
+            <Select id="pf-unit" className={`form-select ${errors.primaryUnitId ? 'form-input-error' : ''}`}
               value={primaryUnitId} onChange={e => setUnitId(e.target.value)} disabled={submitting || (isEdit && hasHistory)}>
               <option value="">— Select Unit —</option>
               {units.map(u => <option key={u.id} value={u.id}>{u.name} ({u.shortName})</option>)}
-            </select>
+            </Select>
             {errors.primaryUnitId && <span className="form-error-msg" role="alert">{errors.primaryUnitId}</span>}
             {isEdit && hasHistory && (
               <span className="form-helper-msg" style={{ display: 'block', marginTop: '4px', fontSize: '0.8rem', color: '#ffb300' }}>
@@ -385,7 +388,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
           </div>
           <div className="form-group">
             <label htmlFor="pf-cat">Category</label>
-            <select id="pf-cat" className="form-select"
+            <Select id="pf-cat" className="form-select"
               value={categoryId} onChange={e => setCategoryId(e.target.value)} disabled={submitting}>
               <option value="">— No Category —</option>
               {categories.map(c => (
@@ -393,30 +396,30 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
                   {c.parentCategoryId ? '↳ ' : ''}{c.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="form-group">
             <label htmlFor="pf-brand">Brand</label>
-            <select id="pf-brand" className="form-select"
+            <Select id="pf-brand" className="form-select"
               value={brandId} onChange={e => setBrandId(e.target.value)} disabled={submitting}>
               <option value="">— No Brand —</option>
               {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </Select>
           </div>
           <div className="form-group">
-            <label className="form-label" htmlFor="pf-supplier">Tagged Supplier (Optional)</label>
-            <select id="pf-supplier" className="form-select"
-              value={defaultSupplierId} onChange={e => setDefaultSupplierId(e.target.value)} disabled={submitting}>
-              <option value="">— No Supplier Tagged —</option>
-              {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}{s.supplierCode ? ` (${s.supplierCode})` : ''}</option>)}
-            </select>
+            <label className="form-label">Tagged Supplier (Optional)</label>
+            <SearchableSelect ariaLabel="Tagged supplier" value={defaultSupplierId} onChange={setDefaultSupplierId}
+              disabled={submitting} options={[
+                { value: '', label: 'No supplier' },
+                ...suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name, sublabel: supplier.supplierCode })),
+              ]} />
           </div>
         </div>
       </div>
 
       {/* 2.1 Multi-UOM Configuration */}
       <div className="form-section">
-        <p className="form-section-title">2.1 Multi-UOM & Conversion Factors</p>
+        <p className="form-section-title">Multi-UOM & Conversion Factors</p>
         
         {/* Alternate UOM Mappings Table */}
         <div style={{ marginBottom: 'var(--space-md)' }}>
@@ -480,10 +483,10 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
                     <span className="badge" style={{ backgroundColor: 'gray', color: 'white', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>Alternate</span>
                   </td>
                   <td style={{ padding: '8px' }}>
-                    <button type="button" className="app-btn btn-secondary" style={{ padding: '2px 8px', fontSize: '0.8rem', color: 'var(--color-error)' }}
+                    <Button type="button"  style={{ padding: '2px 8px', fontSize: '0.8rem', color: 'var(--color-error)' }}
                       onClick={() => setAllowedUoms(prev => prev.filter((_, i) => i !== idx))}>
                       Delete
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -504,17 +507,17 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
         <div style={{ display: 'flex', gap: 'var(--space-md)', alignItems: 'flex-end', flexWrap: 'wrap', padding: 'var(--space-md)', border: '1px dashed var(--border-color)', borderRadius: 'var(--radius-sm)', marginBottom: 'var(--space-lg)' }}>
           <div className="form-group" style={{ flex: 1, minWidth: '150px' }}>
             <label htmlFor="pf-alt-uom">Select Alternate UOM</label>
-            <select id="pf-alt-uom" className="form-select" value={tempAltUomId} onChange={e => setTempAltUomId(e.target.value)}>
+            <Select id="pf-alt-uom" className="form-select" value={tempAltUomId} onChange={e => setTempAltUomId(e.target.value)}>
               <option value="">— Select UOM —</option>
               {units
                 .filter(u => u.id !== primaryUnitId && !allowedUoms.some(ex => ex.uomId === u.id))
                 .map(u => <option key={u.id} value={u.id}>{u.name} ({u.shortName})</option>)
               }
-            </select>
+            </Select>
           </div>
           <div className="form-group" style={{ width: '120px' }}>
             <label htmlFor="pf-alt-factor">Conversion Factor</label>
-            <input id="pf-alt-factor" type="number" min="0.0001" step="any" className="form-input" value={tempFactor}
+            <Input id="pf-alt-factor" type="number" min="0.0001" step="any" className="form-input" value={tempFactor}
               onChange={e => setTempFactor(e.target.value)} placeholder="e.g. 12" />
           </div>
           <div style={{ display: 'flex', gap: 'var(--space-md)', marginBottom: '8px' }}>
@@ -527,7 +530,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
               Purchase Allowed
             </label>
           </div>
-          <button type="button" className="app-btn btn-secondary" style={{ height: '36px', display: 'flex', alignItems: 'center' }}
+          <Button type="button"
             onClick={() => {
               if (!tempAltUomId || !tempFactor || isNaN(Number(tempFactor)) || Number(tempFactor) <= 0) {
                 alert('Please select a valid alternate UOM and enter a positive conversion factor.');
@@ -545,15 +548,15 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
               setTempSalesAllowed(true);
               setTempPurchaseAllowed(true);
             }}>
-            + Add Mapping
-          </button>
+            <Plus size={16} /> Add Mapping
+          </Button>
         </div>
 
         {/* Default Sales and Purchase UOM dropdowns */}
         <div className="form-row-2">
           <div className="form-group">
             <label htmlFor="pf-def-sales">Default Sales UOM</label>
-            <select id="pf-def-sales" className="form-select" value={defaultSalesUomId} onChange={e => setDefaultSalesUom(e.target.value)}>
+            <Select id="pf-def-sales" className="form-select" value={defaultSalesUomId} onChange={e => setDefaultSalesUom(e.target.value)}>
               {primaryUnitId && (
                 <option value={primaryUnitId}>
                   {units.find(u => u.id === primaryUnitId)?.shortName || 'Base'} (Base UOM)
@@ -567,11 +570,11 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
                   </option>
                 ))
               }
-            </select>
+            </Select>
           </div>
           <div className="form-group">
             <label htmlFor="pf-def-purchase">Default Purchase UOM</label>
-            <select id="pf-def-purchase" className="form-select" value={defaultPurchaseUomId} onChange={e => setDefaultPurchaseUom(e.target.value)}>
+            <Select id="pf-def-purchase" className="form-select" value={defaultPurchaseUomId} onChange={e => setDefaultPurchaseUom(e.target.value)}>
               {primaryUnitId && (
                 <option value={primaryUnitId}>
                   {units.find(u => u.id === primaryUnitId)?.shortName || 'Base'} (Base UOM)
@@ -585,40 +588,40 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
                   </option>
                 ))
               }
-            </select>
+            </Select>
           </div>
         </div>
       </div>
 
       {/* 3. Tax & HSN/SAC */}
       <div className="form-section">
-        <p className="form-section-title">3. Tax & HSN/SAC Code</p>
+        <p className="form-section-title">Tax & HSN/SAC Code</p>
         <div className="form-row-2">
           <div className="form-group">
             <label htmlFor="pf-hsn">HSN / SAC Code</label>
-            <input id="pf-hsn" type="text" className={`form-input ${errors.hsnSacCode ? 'form-input-error' : ''}`}
+            <Input id="pf-hsn" type="text" className={`form-input ${errors.hsnSacCode ? 'form-input-error' : ''}`}
               value={hsnSacCode} onChange={e => setHsnSac(e.target.value)}
               placeholder="4–8 digit code (optional)" disabled={submitting} />
             {errors.hsnSacCode && <span className="form-error-msg" role="alert">{errors.hsnSacCode}</span>}
           </div>
           <div className="form-group">
             <label htmlFor="pf-tax">GST Tax Rate</label>
-            <select id="pf-tax" className="form-select"
+            <Select id="pf-tax" className="form-select"
               value={taxRateId} onChange={e => setTaxRateId(e.target.value)} disabled={submitting}>
               <option value="">— No Tax —</option>
               {taxRates.map(t => <option key={t.id} value={t.id}>{t.name} ({t.taxType})</option>)}
-            </select>
+            </Select>
           </div>
         </div>
       </div>
 
       {/* 4. Pricing */}
       <div className="form-section">
-        <p className="form-section-title">4. Pricing (Default Price List)</p>
+        <p className="form-section-title">Pricing (Default Price List)</p>
         <div className="form-row-2">
           <div className="form-group">
             <label htmlFor="pf-sell">Selling Price (₹) *</label>
-            <input id="pf-sell" type="number" min="0" step="0.01"
+            <Input id="pf-sell" type="number" min="0" step="0.01"
               className={`form-input ${errors.sellingPrice ? 'form-input-error' : ''}`}
               value={sellingPrice} onChange={e => setSelling(e.target.value)}
               placeholder="0.00" disabled={submitting} />
@@ -626,7 +629,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
           </div>
           <div className="form-group">
             <label htmlFor="pf-mrp">MRP (₹) *</label>
-            <input id="pf-mrp" type="number" min="0" step="0.01"
+            <Input id="pf-mrp" type="number" min="0" step="0.01"
               className={`form-input ${errors.mrp ? 'form-input-error' : ''}`}
               value={mrp} onChange={e => setMrp(e.target.value)}
               placeholder="0.00" disabled={submitting} />
@@ -634,7 +637,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
           </div>
           <div className="form-group">
             <label htmlFor="pf-purchase">Purchase Price (₹)</label>
-            <input id="pf-purchase" type="number" min="0" step="0.01"
+            <Input id="pf-purchase" type="number" min="0" step="0.01"
               className={`form-input ${errors.purchasePrice ? 'form-input-error' : ''}`}
               value={purchasePrice} onChange={e => setPurchase(e.target.value)}
               placeholder="0.00" disabled={submitting} />
@@ -642,7 +645,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
           </div>
           <div className="form-group">
             <label htmlFor="pf-wholesale">Wholesale Price (₹)</label>
-            <input id="pf-wholesale" type="number" min="0" step="0.01"
+            <Input id="pf-wholesale" type="number" min="0" step="0.01"
               className={`form-input ${errors.wholesalePrice ? 'form-input-error' : ''}`}
               value={wholesalePrice} onChange={e => setWholesale(e.target.value)}
               placeholder="0.00 (optional)" disabled={submitting} />
@@ -653,21 +656,21 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
 
       {/* 5. Barcodes */}
       <div className="form-section">
-        <p className="form-section-title">5. Barcodes</p>
+        <p className="form-section-title">Barcodes</p>
         {barcodes.length > 0 && (
           <div className="barcode-list">
             {barcodes.map((b, i) => (
               <div key={i} className={`barcode-tag ${b.isPrimary ? 'primary' : ''}`}>
-                <span>{b.isPrimary ? '★ ' : ''}{b.barcode}</span>
+                <span>{b.isPrimary && <Star size={13} aria-label="Primary barcode" />} {b.barcode}</span>
                 <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>{b.barcodeType}</span>
                 {!b.isPrimary && (
-                  <button type="button" onClick={() => setPrimaryBarcode(i)}
+                  <Button type="button" onClick={() => setPrimaryBarcode(i)}
                     style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.7rem', color: 'var(--color-primary)' }}
-                    title="Set as primary">★</button>
+                    title="Set as primary" aria-label="Set as primary"><Star size={15} /></Button>
                 )}
-                <button type="button" onClick={() => removeBarcode(i)}
+                <Button type="button" onClick={() => removeBarcode(i)}
                   style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.7rem', color: 'var(--color-error)' }}
-                  title="Remove">✕</button>
+                  title="Remove" aria-label="Remove barcode"><X size={15} /></Button>
               </div>
             ))}
           </div>
@@ -676,7 +679,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
         <div style={{ display: 'flex', gap: 'var(--space-sm)', alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div className="form-group" style={{ flex: 2, minWidth: 160 }}>
             <label htmlFor="pf-barcode">Add Barcode</label>
-            <input id="pf-barcode" type="text" className="form-input"
+            <Input id="pf-barcode" type="text" className="form-input"
               value={newBarcode} onChange={e => setNewBarcode(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addBarcode())}
               placeholder="e.g. 8901234567890" disabled={submitting} />
@@ -684,28 +687,28 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
           </div>
           <div className="form-group" style={{ flex: 1, minWidth: 120 }}>
             <label htmlFor="pf-btype">Type</label>
-            <select id="pf-btype" className="form-select" value={newBarcodeType} onChange={e => setNewBarcodeType(e.target.value)}>
+            <Select id="pf-btype" className="form-select" value={newBarcodeType} onChange={e => setNewBarcodeType(e.target.value)}>
               {BARCODE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-            </select>
+            </Select>
           </div>
           <label className="form-checkbox-row" style={{ marginBottom: '0.7rem', fontSize: '0.85rem' }}>
             <input type="checkbox" checked={newIsPrimary} onChange={e => setNewIsPrimary(e.target.checked)} />
             Primary
           </label>
-          <button type="button" className="app-btn btn-secondary" onClick={addBarcode}
+          <Button type="button"  onClick={addBarcode}
             style={{ padding: '0.65rem 1rem', marginBottom: '0.05rem', fontSize: '0.88rem' }}>
-            + Add
-          </button>
+            <Plus size={16} /> Add
+          </Button>
         </div>
       </div>
 
       {/* 6. Stock Configuration */}
       <div className="form-section">
-        <p className="form-section-title">6. Stock Configuration</p>
+        <p className="form-section-title">Stock Configuration</p>
         <div className="form-row-2">
           <div className="form-group">
             <label htmlFor="pf-type">Product Type</label>
-            <select id="pf-type" className="form-select" value={productType}
+            <Select id="pf-type" className="form-select" value={productType}
               onChange={e => {
                 const t = e.target.value as 'GOODS' | 'SERVICE';
                 setProductType(t);
@@ -713,7 +716,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
               }} disabled={submitting}>
               <option value="GOODS">Goods (Physical Product)</option>
               <option value="SERVICE">Service (Non-Physical)</option>
-            </select>
+            </Select>
           </div>
         </div>
 
@@ -727,7 +730,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
               {trackInventory && (
                 <div className="form-group" style={{ minWidth: '220px' }}>
                   <label htmlFor="pf-neg-policy">Negative Stock Policy</label>
-                  <select
+                  <Select
                     id="pf-neg-policy"
                     className="form-input"
                     value={negativeStockPolicy}
@@ -740,7 +743,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
                     <option value="INHERIT">Inherit Shop Setting</option>
                     <option value="ALLOW">Allow</option>
                     <option value="BLOCK">Block</option>
-                  </select>
+                  </Select>
                 </div>
               )}
             </div>
@@ -750,17 +753,17 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
                 <div className="form-row-3">
                   <div className="form-group">
                     <label htmlFor="pf-min">Minimum Stock Level</label>
-                    <input id="pf-min" type="number" min="0" step="0.001" className="form-input"
+                    <Input id="pf-min" type="number" min="0" step="0.001" className="form-input"
                       value={minStock} onChange={e => setMinStock(e.target.value)} placeholder="e.g. 5" disabled={submitting} />
                   </div>
                   <div className="form-group">
                     <label htmlFor="pf-reorder">Reorder Level</label>
-                    <input id="pf-reorder" type="number" min="0" step="0.001" className="form-input"
+                    <Input id="pf-reorder" type="number" min="0" step="0.001" className="form-input"
                       value={reorderLevel} onChange={e => setReorder(e.target.value)} placeholder="e.g. 10" disabled={submitting} />
                   </div>
                   <div className="form-group">
                     <label htmlFor="pf-max">Maximum Stock Level</label>
-                    <input id="pf-max" type="number" min="0" step="0.001" className="form-input"
+                    <Input id="pf-max" type="number" min="0" step="0.001" className="form-input"
                       value={maxStock} onChange={e => setMaxStock(e.target.value)} placeholder="e.g. 100" disabled={submitting} />
                   </div>
                 </div>
@@ -769,14 +772,14 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
                   <div className="form-row-2" style={{ background: 'rgba(99,102,241,0.04)', padding: 'var(--space-md)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(99,102,241,0.12)' }}>
                     <div className="form-group">
                       <label htmlFor="pf-oqty">Opening Quantity</label>
-                      <input id="pf-oqty" type="number" min="0" step="0.001"
+                      <Input id="pf-oqty" type="number" min="0" step="0.001"
                         className={`form-input ${errors.openingQty ? 'form-input-error' : ''}`}
                         value={openingQty} onChange={e => setOpeningQty(e.target.value)} placeholder="0" disabled={submitting} />
                       {errors.openingQty && <span className="form-error-msg">{errors.openingQty}</span>}
                     </div>
                     <div className="form-group">
                       <label htmlFor="pf-ocost">Opening Unit Cost (₹)</label>
-                      <input id="pf-ocost" type="number" min="0" step="0.01" className="form-input"
+                      <Input id="pf-ocost" type="number" min="0" step="0.01" className="form-input"
                         value={openingCost} onChange={e => setOpeningCost(e.target.value)} placeholder="0.00" disabled={submitting} />
                     </div>
                   </div>
@@ -796,7 +799,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
       {/* 7. Status (Edit only) */}
       {isEdit && (
         <div className="form-section">
-          <p className="form-section-title">7. Status</p>
+          <p className="form-section-title">Status</p>
           <label className="form-checkbox-row">
             <input type="checkbox" checked={isActive} onChange={e => setIsActive(e.target.checked)} disabled={submitting} />
             Product is Active (visible in lookup and billing)
@@ -805,15 +808,15 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
       )}
 
       {/* Form actions */}
-      <div style={{ display: 'flex', gap: 'var(--space-md)', justifyContent: 'flex-end', paddingBottom: 'var(--space-lg)' }}>
-        <button type="button" className="app-btn btn-secondary" onClick={confirmCancel} disabled={submitting}>
+      <div className="sv-master-footer">
+        <Button type="button"  onClick={confirmCancel} disabled={submitting}>
           Cancel
-        </button>
-        <button id="product-form-submit" type="submit" className="app-btn btn-primary" disabled={submitting}>
+        </Button>
+        <Button id="product-form-submit" type="submit" variant="primary" disabled={submitting}>
           {submitting
             ? <><span className="spinner-sm" style={{ width: 16, height: 16, marginRight: 8 }} />Saving...</>
             : isEdit ? 'Save Changes' : 'Create Product'}
-        </button>
+        </Button>
       </div>
     </form>
   );

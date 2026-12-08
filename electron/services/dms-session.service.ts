@@ -1,3 +1,4 @@
+import type Database from 'better-sqlite3-multiple-ciphers';
 import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 import { existsSync } from 'fs';
 import path from 'path';
@@ -25,6 +26,15 @@ function credentials(password: string): [string, string] {
   }
   const salt = randomBytes(16);
   return [salt.toString('hex'), scryptSync(password, salt, 64).toString('hex')];
+}
+
+export function createLocalShopAdministrator(db: Database.Database, input: { username: string; password: string }): void {
+  const username = typeof input?.username === 'string' ? input.username.trim().toLowerCase() : '';
+  if (!/^[a-z0-9][a-z0-9_.-]{1,39}$/.test(username)) {
+    throw new Error('Enter an administrator username with 2 to 40 letters, digits, dots, hyphens or underscores.');
+  }
+  db.prepare("INSERT INTO DmsUser (username, role, salt, passwordHash) VALUES (?, 'ADMIN', ?, ?)")
+    .run(username, ...credentials(input.password));
 }
 
 export function seedDemoUsers(): void {

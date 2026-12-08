@@ -1,3 +1,5 @@
+import { Button } from '../ui';
+
 export default function CustomerOutstandingCard({ outstanding, onReceivePayment }: { outstanding: number; onReceivePayment?: () => void }) {
   const isAdvance = outstanding < -0.001;
   const isDue = outstanding > 0.001;
@@ -23,14 +25,11 @@ export default function CustomerOutstandingCard({ outstanding, onReceivePayment 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
         <span className={`pill-badge ${badgeClass}`} style={{ fontSize: '0.75rem' }}>{label}</span>
         {isDue && onReceivePayment && (
-          <button
-            type="button"
-            className="app-btn btn-primary"
-            style={{ fontSize: '0.8rem', padding: '0.25rem 0.75rem', minHeight: 'auto' }}
+          <Button variant="primary"
             onClick={onReceivePayment}
           >
             Receive Payment
-          </button>
+          </Button>
         )}
       </div>
     </div>

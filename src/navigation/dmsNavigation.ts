@@ -37,6 +37,7 @@ export type DmsRouteId =
   | 'masters-suppliers'
   | 'masters-products'
   | 'masters-price-books'
+  | 'masters-schemes'
   | 'masters-brands'
   | 'masters-categories'
   | 'masters-units'
@@ -95,7 +96,7 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
       { id: 'sales-orders-invoiced', label: 'Invoiced Orders', group: 'Sales', description: 'Orders converted to credit sales invoices.' },
       { id: 'sales-invoices', label: 'Sales Invoices', group: 'Sales', description: 'Posted sales invoices, collections, and receipt printing.' },
       { id: 'pos-billing', label: 'POS Billing', group: 'Sales', description: 'Fast counter billing, barcode scan, and UPI checkout.' },
-      { id: 'sales-returns', label: 'Sales Returns', group: 'Sales', description: 'Customer sales return and restock workflow.', statusTag: 'Pending' },
+      { id: 'sales-returns', label: 'Sales Returns', group: 'Sales', description: 'Customer sales return and restock workflow.' },
       { id: 'sales-orders-cancelled', label: 'Cancelled Orders', group: 'Sales', description: 'Cancelled sales orders with cancellation reasons.' },
       { id: 'sales-invoices-cancelled', label: 'Cancelled Invoices', group: 'Sales', description: 'Cancelled sales invoices and reversed stock entries.' },
       { id: 'e-invoice', label: 'E-Invoice', group: 'Sales', description: 'GST e-Invoice IRN and QR generation.', statusTag: 'Soon' },
@@ -144,11 +145,12 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
       { id: 'masters-customers', label: 'Customers', group: 'Masters', description: 'Retailer & customer directory, credit limits, and payments.' },
       { id: 'masters-suppliers', label: 'Suppliers', group: 'Masters', description: 'Vendor & supplier directory and GST details.' },
       { id: 'masters-products', label: 'Products', group: 'Masters', description: 'Product catalog, barcodes, HSN, and pricing.' },
-      { id: 'masters-price-books', label: 'Price Books', group: 'Masters', description: 'Manage selling, wholesale, and MRP tiers across products.' },
+      { id: 'masters-price-books', label: 'Price Books', group: 'Masters', description: 'Browse selling prices, wholesale rates, and MRP by price book.' },
+      { id: 'masters-schemes', label: 'Schemes', group: 'Masters', description: 'Distributor offers and quantity-based promotions.', statusTag: 'Pending' },
       { id: 'masters-brands', label: 'Brands', group: 'Masters', description: 'Manage product brands.' },
       { id: 'masters-categories', label: 'Categories', group: 'Masters', description: 'Manage product categories and display order.' },
       { id: 'masters-units', label: 'Units', group: 'Masters', description: 'Units of measure and decimal precision.' },
-      { id: 'masters-tax', label: 'GST & Tax', group: 'Masters', description: 'Configured GST slabs and tax rates.' },
+      { id: 'masters-tax', label: 'GST & Tax', group: 'Masters', description: 'View configured GST slabs and seeded tax rates.' },
       { id: 'masters-states', label: 'States', group: 'Masters', description: 'GST state codes and place-of-supply master.', statusTag: 'Pending' },
     ],
   },
@@ -156,16 +158,16 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
     key: 'Reports',
     label: 'Reports',
     entries: [
-      { id: 'reports-sales', label: 'Sales Report', group: 'Reports', description: 'Daily & monthly sales, top products, and top retailers.' },
-      { id: 'reports-purchase', label: 'Purchase Report', group: 'Reports', description: 'Monthly supplier purchases and procurement trends.' },
-      { id: 'reports-stock', label: 'Stock Report', group: 'Reports', description: 'Inventory valuation and low-stock summary.' },
+      { id: 'reports-sales', label: 'Sales Report', group: 'Reports', description: 'Posted invoices and return credits by product, customer, salesperson, mapped supplier, or brand.' },
+      { id: 'reports-purchase', label: 'Purchase Report', group: 'Reports', description: 'Posted purchases by invoice, supplier, or product.' },
+      { id: 'reports-stock', label: 'Stock Report', group: 'Reports', description: 'Stock balances, movements, and recorded inventory value.' },
       { id: 'reports-stock-transfer', label: 'Stock Transfer Report', group: 'Reports', description: 'Inter-location stock transfer summary.', statusTag: 'Pending' },
-      { id: 'reports-stock-adjustment', label: 'Stock Adjustment Report', group: 'Reports', description: 'Damage, expiry, and stock variance audit report.', statusTag: 'Pending' },
-      { id: 'reports-gst', label: 'GST Report', group: 'Reports', description: 'GSTR-1 / GSTR-3B tax summary report.', statusTag: 'Pending' },
-      { id: 'reports-return', label: 'Return Report', group: 'Reports', description: 'Sales and purchase return register.', statusTag: 'Pending' },
+      { id: 'reports-stock-adjustment', label: 'Stock Adjustment Report', group: 'Reports', description: 'Recorded increases, damage, expiry, losses, and other stock adjustments.' },
+      { id: 'reports-gst', label: 'GST Report', group: 'Reports', description: 'Recorded GST by document and HSN/SAC.' },
+      { id: 'reports-return', label: 'Return Report', group: 'Reports', description: 'Posted and cancelled sales returns, with product and reason summaries.' },
       { id: 'reports-outstanding', label: 'Outstanding Report', group: 'Reports', description: 'Invoice aging and customer/supplier dues.' },
-      { id: 'reports-collection', label: 'Collection Report', group: 'Reports', description: 'Payment mode distribution and daily collections.' },
-      { id: 'reports-notes', label: 'Credit and Debit Note Report', group: 'Reports', description: 'Commercial credit and debit note register.' },
+      { id: 'reports-collection', label: 'Collection Report', group: 'Reports', description: 'Non-credit receipts, invoice allocations, and account-level collections.' },
+      { id: 'reports-notes', label: 'Credit and Debit Note Report', group: 'Reports', description: 'Sales return credits and commercial credit and debit notes.' },
     ],
   },
   {

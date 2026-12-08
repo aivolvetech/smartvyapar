@@ -1,5 +1,9 @@
-import { useState, useEffect } from 'react';
-import { InventoryStockSummary, ProductData } from '../../../shared/types/ipc';
+﻿import { useEffect, useState, type ReactNode } from 'react';
+import { ArrowLeft, Pencil } from 'lucide-react';
+import type { InventoryStockSummary, ProductData } from '../../../shared/types/ipc';
+import type { ProductBookRate, ReportCell, ReportColumn } from '../../../shared/models/report-workspace';
+import { Button, EmptyState, ErrorState, LoadingState, StatusBadge, SummaryCard, Tabs } from '../ui';
+import ReportLayout, { ReportTable, reportValue } from '../reports/ReportLayout';
 
 interface Props {
   productId: string;
@@ -7,252 +11,174 @@ interface Props {
   onBack: () => void;
 }
 
-export default function ProductView({ productId, onEdit, onBack }: Props) {
-  const [product, setProduct] = useState<ProductData | null>(null);
-  const [stock, setStock] = useState<InventoryStockSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+const productTabs = [
+  { id: 'overview', label: 'Overview' }, { id: 'pricing', label: 'Pricing' }, { id: 'stock', label: 'Stock' },
+  { id: 'purchases', label: 'Purchases' }, { id: 'sales', label: 'Sales' },
+  { id: 'schemes', label: 'Schemes' }, { id: 'history', label: 'History' },
+] as const;
+type ProductTab = typeof productTabs[number]['id'];
+const price = (value?: number | null) => reportValue(value, 'money');
 
-  const loadProduct = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await (window as any).smartVyapar.getProductById(productId);
-      if (res.success && res.data) {
-        setProduct(res.data);
-        if (res.data.productType === 'GOODS' && res.data.trackInventory) {
-          const stockRes = await (window as any).smartVyapar.getProductStock(productId);
-          if (stockRes.success && stockRes.data) setStock(stockRes.data);
-        }
-      } else {
-        setError(res.error || 'Failed to retrieve product details.');
-      }
-    } catch (err: any) {
-      setError('Unexpected communication error.');
-    } finally {
-      setLoading(false);
-    }
-  };
+function Facts({ title, rows }: { title: string; rows: [string, ReactNode][] }) {
+  return <section className="sv-card sv-product-facts">
+    <h3 className="sv-section-title">{title}</h3>
+    <dl>{rows.map(([label, value], index) => <div key={label + ':' + index}>
+      <dt>{label}</dt><dd>{value ?? '—'}</dd>
+    </div>)}</dl>
+  </section>;
+}
+
+const bookColumns: ReportColumn[] = [
+  { key: 'book', label: 'Price Book' }, { key: 'unit', label: 'Unit' },
+  { key: 'sellingPrice', label: 'Selling Price', format: 'money' },
+  { key: 'purchasePrice', label: 'Purchase Price', format: 'money' },
+  { key: 'wholesalePrice', label: 'Wholesale Price', format: 'money' },
+  { key: 'mrp', label: 'MRP', format: 'money' }, { key: 'effectiveFrom', label: 'From' },
+  { key: 'effectiveTo', label: 'Through' }, { key: 'status', label: 'Status', format: 'status' },
+];
+
+function ProductRates({ product }: { product: ProductData }) {
+  const [rates, setRates] = useState<ProductBookRate[]>();
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setError('');
+    Promise.resolve().then(() => window.smartVyapar.listReportProductRates(product.id)).then((response) => {
+      if (!current) return;
+      if (!response.success || !response.data) throw new Error(response.error || 'Could not load price book rates.');
+      setRates(response.data);
+    }).catch((problem: Error) => { if (current) setError(problem.message); });
+    return () => { current = false; };
+  }, [product.id, retry]);
+
+  return <>
+    <Facts title="Standard Pricing" rows={[
+      ['Selling price', price(product.sellingPrice)], ['Purchase price', price(product.purchasePrice)],
+      ['MRP', price(product.mrp)], ['Wholesale price', price(product.wholesalePrice)],
+    ]} />
+    <h3 className="sv-section-title">Price Book Rates</h3>
+    {error ? <ErrorState message={error} onRetry={() => setRetry((value) => value + 1)} />
+      : !rates ? <LoadingState message="Loading price book rates…" />
+      : !rates.length ? <EmptyState title="No price book rates for this product" />
+      : <ReportTable columns={bookColumns}
+        rows={rates.map((rate) => ({ values: Object.fromEntries(bookColumns.map(({ key }) => {
+          const value = rate[key as keyof ProductBookRate] as ReportCell;
+          return [key, key.startsWith('effective') && typeof value === 'string' ? value.slice(0,10) : value];
+        })) }))} />}
+  </>;
+}
+
+export default function ProductView({ productId, onEdit, onBack }: Props) {
+  const [product, setProduct] = useState<ProductData>();
+  const [stock, setStock] = useState<InventoryStockSummary>();
+  const [stockValue, setStockValue] = useState<number | null>(null);
+  const [tab, setTab] = useState<ProductTab>('overview');
+  const [error, setError] = useState('');
+  const [stockError, setStockError] = useState('');
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    loadProduct();
-  }, [productId]);
+    let active = true;
+    setProduct(undefined);
+    setStock(undefined);
+    setStockValue(null);
+    setError('');
+    setStockError('');
+    async function load() {
+      try {
+        const result = await window.smartVyapar.getProductById(productId);
+        if (!active) return;
+        if (!result.success || !result.data) throw new Error(result.error || 'Product not found.');
+        const item = result.data;
+        setProduct(item);
+        if (item.productType !== 'GOODS' || !item.trackInventory) return;
+        try {
+          const [balance, valuation] = await Promise.all([
+            window.smartVyapar.getProductStock(productId),
+            window.smartVyapar.readReportWorkspace({ report: 'stock', view: 'summary', productId }),
+          ]);
+          if (!active) return;
+          if (balance.success && balance.data) setStock(balance.data);
+          if (valuation.success && valuation.data) {
+            const value = valuation.data.rows[0]?.values.value;
+            setStockValue(typeof value === 'number' ? value : null);
+          }
+          if (!balance.success || !valuation.success) setStockError('Some stock figures could not be loaded.');
+        } catch {
+          if (active) setStockError('Some stock figures could not be loaded.');
+        }
+      } catch (problem) {
+        if (active) setError(problem instanceof Error ? problem.message : 'Could not load product.');
+      }
+    }
+    void load();
+    return () => { active = false; };
+  }, [productId, retry]);
 
-  const fmt = (v: number | null) => (v !== null && v !== undefined ? `₹${v.toFixed(2)}` : '—');
+  const back = <Button onClick={onBack}><ArrowLeft size={15} /> Back to Products</Button>;
+  if (!product) return <>{back}{error
+    ? <ErrorState message={error} onRetry={() => setRetry((value) => value + 1)} />
+    : <LoadingState message="Loading product…" />}</>;
 
-  if (loading) {
-    return (
-      <div className="empty-state">
-        <div className="spinner-sm" style={{ width: 28, height: 28 }} />
-        <span>Loading product details...</span>
+  const unit = (id?: string | null) => product.allowedUoms?.find((item) => item.id === id)?.uomCode ?? product.unitShortName;
+  const alternates = product.allowedUoms?.filter((item) => !item.isBaseUOM && item.isActive) ?? [];
+  return <section className="sv-report-workspace sv-product-record">
+    <div>{back}</div>
+    <header className="sv-card sv-product-record-head">
+      <div>
+        <h2>{product.name}</h2>
+        <p>{product.productCode}{product.sku ? ` · SKU ${product.sku}` : ''} · {product.productType === 'GOODS' ? 'Goods' : 'Service'}</p>
       </div>
-    );
-  }
-
-  if (error || !product) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
-        <button className="app-btn btn-secondary" onClick={onBack} style={{ alignSelf: 'flex-start' }}>
-          ← Back to List
-        </button>
-        <div className="inline-error">⚠️ {error || 'Product not found.'}</div>
+      <div className="sv-report-actions">
+        <StatusBadge status={product.isActive ? 'ACTIVE' : 'INACTIVE'} />
+        <Button variant="primary" onClick={() => onEdit(product.id)}><Pencil size={15} /> Edit Product</Button>
       </div>
-    );
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
-      {/* Header Actions */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <button className="app-btn btn-secondary" onClick={onBack}>
-          ← Back to List
-        </button>
-        <button className="app-btn btn-primary" onClick={() => onEdit(product.id)}>
-          ✏️ Edit Product
-        </button>
-      </div>
-
-      <div className="card-surface" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
-        {/* Title Section */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border-color)', paddingBottom: 'var(--space-md)' }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--text-primary)' }}>{product.name}</h3>
-            <p style={{ margin: 'var(--space-xs) 0 0 0', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>
-              Code: {product.productCode} {product.sku ? `| SKU: ${product.sku}` : ''}
-            </p>
-          </div>
-          <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
-            <span className={`status-badge ${product.productType === 'SERVICE' ? 'status-service' : 'status-goods'}`}>
-              {product.productType}
-            </span>
-            <span className={`status-badge ${product.isActive ? 'status-active' : 'status-inactive'}`}>
-              {product.isActive ? 'Active' : 'Inactive'}
-            </span>
-          </div>
-        </div>
-
-        {/* Detailed Grid */}
-        <div className="detail-grid">
-          {/* Column 1: Classification */}
-          <div className="detail-section">
-            <span className="detail-section-title">Classification</span>
-            <div className="info-row">
-              <span className="info-key">Category</span>
-              <span className="info-val">{product.categoryName || '—'}</span>
-            </div>
-            <div className="info-row">
-              <span className="info-key">Brand</span>
-              <span className="info-val">{product.brandName || '—'}</span>
-            </div>
-            <div className="info-row">
-              <span className="info-key">Base UOM</span>
-              <span className="info-val">{product.unitName ? `${product.unitName} (${product.unitShortName})` : '—'}</span>
-            </div>
-            <div className="info-row">
-              <span className="info-key">Default Sales UOM</span>
-              <span className="info-val">
-                {(() => {
-                  const m = (product.allowedUoms || []).find(u => u.id === product.defaultSalesUomId);
-                  return m ? `${m.uomName} (${m.uomCode})` : (product.unitName ? `${product.unitName} (${product.unitShortName})` : '—');
-                })()}
-              </span>
-            </div>
-            <div className="info-row">
-              <span className="info-key">Default Purchase UOM</span>
-              <span className="info-val">
-                {(() => {
-                  const m = (product.allowedUoms || []).find(u => u.id === product.defaultPurchaseUomId);
-                  return m ? `${m.uomName} (${m.uomCode})` : (product.unitName ? `${product.unitName} (${product.unitShortName})` : '—');
-                })()}
-              </span>
-            </div>
-            <div className="info-row" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', marginTop: 'var(--space-xs)', borderTop: '1px dashed var(--border-color)', paddingTop: 'var(--space-xs)' }}>
-              <span className="info-key" style={{ marginBottom: 'var(--space-xs)' }}>Alternate UOMs</span>
-              {(() => {
-                const alts = (product.allowedUoms || []).filter(u => !u.isBaseUOM && u.isActive);
-                if (alts.length === 0) {
-                  return <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>None configured</span>;
-                }
-                return (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '100%' }}>
-                    {alts.map(u => (
-                      <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', width: '100%', fontSize: '0.85rem' }}>
-                        <span style={{ color: 'var(--text-primary)' }}>{u.uomName} ({u.uomCode})</span>
-                        <span style={{ color: 'var(--color-primary)' }}>1 {u.uomCode} = {u.conversionFactor} {product.unitShortName}</span>
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
-            </div>
-          </div>
-
-          {/* Column 2: Pricing */}
-          <div className="detail-section">
-            <span className="detail-section-title">Pricing</span>
-            <div className="info-row">
-              <span className="info-key">MRP</span>
-              <span className="info-val price-cell" style={{ color: 'var(--text-primary)' }}>{fmt(product.mrp)}</span>
-            </div>
-            <div className="info-row">
-              <span className="info-key">Selling Price</span>
-              <span className="info-val price-cell" style={{ color: 'var(--color-primary)' }}>{fmt(product.sellingPrice)}</span>
-            </div>
-            <div className="info-row">
-              <span className="info-key">Purchase Price</span>
-              <span className="info-val price-cell">{fmt(product.purchasePrice)}</span>
-            </div>
-            <div className="info-row">
-              <span className="info-key">Wholesale Price</span>
-              <span className="info-val price-cell">{fmt(product.wholesalePrice)}</span>
-            </div>
-          </div>
-
-          {/* Column 3: Tax & HSN */}
-          <div className="detail-section">
-            <span className="detail-section-title">Tax & HSN/SAC</span>
-            <div className="info-row">
-              <span className="info-key">HSN/SAC Code</span>
-              <span className="info-val">{product.hsnSacCode || '—'}</span>
-            </div>
-            <div className="info-row">
-              <span className="info-key">GST Slab</span>
-              <span className="info-val">{product.taxRateName ? `${product.taxRateName} (${product.taxRate}%)` : '—'}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="detail-grid" style={{ marginTop: 'var(--space-md)' }}>
-          {/* Column 4: Barcodes */}
-          <div className="detail-section">
-            <span className="detail-section-title">Barcodes</span>
-            {product.barcodes.length === 0 ? (
-              <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>No barcodes configured.</span>
-            ) : (
-              <div className="barcode-list">
-                {product.barcodes.map(b => (
-                  <div key={b.id} className={`barcode-tag ${b.isPrimary ? 'primary' : ''}`}>
-                    <span>{b.isPrimary ? '★ ' : ''}{b.barcode}</span>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>{b.barcodeType}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Column 5: Stock Configuration */}
-          <div className="detail-section">
-            <span className="detail-section-title">Stock Configuration</span>
-            {product.productType === 'SERVICE' ? (
-              <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Not applicable for SERVICE.</span>
-            ) : (
-              <>
-                <div className="info-row">
-                  <span className="info-key">Track Inventory</span>
-                  <span className="info-val">{product.trackInventory ? 'Yes' : 'No'}</span>
-                </div>
-                {product.trackInventory && (
-                  <>
-                    <div className="info-row">
-                      <span className="info-key">Quantity On Hand</span>
-                      <span className="info-val">{stock ? `${stock.quantityOnHand} ${stock.primaryUnit}` : 'Loading...'}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-key">Stock Status</span>
-                      <span className="info-val">{stock ? stock.stockStatus.replace(/_/g, ' ') : 'Loading...'}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-key">Negative Stock Policy</span>
-                      <span className="info-val" style={{ textTransform: 'capitalize' }}>
-                        {product.negativeStockPolicy ? product.negativeStockPolicy.toLowerCase() : (product.allowNegativeStock ? 'allow' : 'inherit')}
-                      </span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-key">Min Stock Level</span>
-                      <span className="info-val">{product.minimumStockLevel ?? '—'}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-key">Reorder Level</span>
-                      <span className="info-val">{product.reorderLevel ?? '—'}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-key">Max Stock Level</span>
-                      <span className="info-val">{product.maximumStockLevel ?? '—'}</span>
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Audit timestamps */}
-        <div style={{ display: 'flex', gap: 'var(--space-lg)', fontSize: '0.8rem', color: 'var(--text-muted)', borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-md)', marginTop: 'var(--space-md)' }}>
-          <span>Created: {new Date(product.createdAt).toLocaleString()}</span>
-          <span>Last Updated: {new Date(product.updatedAt).toLocaleString()}</span>
-          <span>Version: {product.version}</span>
-        </div>
-      </div>
+    </header>
+    <div className="sv-report-metrics">
+      <SummaryCard label="Available Stock" value={stock ? `${reportValue(stock.quantityOnHand,'quantity')} ${stock.primaryUnit}` : '—'} />
+      <SummaryCard label="Selling Price" value={price(product.sellingPrice)} />
+      <SummaryCard label="Purchase Price" value={price(product.purchasePrice)} />
+      <SummaryCard label="Stock Value" value={price(stockValue)} />
     </div>
-  );
+    {stockError && <ErrorState message={stockError} onRetry={() => setRetry((value) => value + 1)} />}
+    <Tabs<ProductTab> items={productTabs.map(({id,label}) => ({ key: id, label }))} active={tab} onChange={setTab} />
+
+    {tab === 'overview' && <div className="sv-product-facts-grid">
+      <Facts title="Product Information" rows={[
+        ['Print name', product.printName], ['Description', product.description], ['Category', product.categoryName],
+        ['Brand', product.brandName], ['Tagged supplier', product.defaultSupplierName],
+        ['HSN/SAC', product.hsnSacCode], ['GST', product.taxRate != null ? `${product.taxRate}%` : null],
+      ]} />
+      <Facts title="Units and Barcodes" rows={[
+        ['Base unit', product.unitName], ['Sales unit', unit(product.defaultSalesUomId)], ['Purchase unit', unit(product.defaultPurchaseUomId)],
+        ...alternates.map((item): [string, ReactNode] => [item.uomCode, `${item.conversionFactor} ${product.unitShortName}`]),
+        ...product.barcodes.map((item): [string, ReactNode] => [
+          item.barcodeType + (item.isPrimary ? ' (primary)' : ''), item.barcode,
+        ]),
+      ]} />
+      {product.productType === 'GOODS' && <Facts title="Stock Settings" rows={[
+        ['Inventory tracking', product.trackInventory ? 'On' : 'Off'],
+        ['Stock status', stock?.stockStatus.replace(/_/g,' ')],
+        ['Negative stock policy', product.negativeStockPolicy || (product.allowNegativeStock ? 'Allow' : 'Inherit')],
+        ['Minimum', product.minimumStockLevel], ['Reorder level', product.reorderLevel], ['Maximum', product.maximumStockLevel],
+      ]} />}
+    </div>}
+    {tab === 'pricing' && <ProductRates product={product} />}
+    {tab === 'stock' && <>
+      <p className="sv-report-note">Stock is recorded at shop level. Location-wise balances are pending.</p>
+      <ReportLayout key={product.id + ':stock'} report="stock" productId={product.id} initialView="product" />
+    </>}
+    {tab === 'purchases' && <ReportLayout key={product.id + ':purchase'} report="purchase" productId={product.id} fixedView />}
+    {tab === 'sales' && <ReportLayout key={product.id + ':sales'} report="sales" productId={product.id} fixedView />}
+    {tab === 'schemes' && <EmptyState title="Schemes are pending" description="Product-level scheme rules are not available yet." />}
+    {tab === 'history' && <>
+      <Facts title="Record Activity" rows={[
+        ['Created', new Date(product.createdAt).toLocaleString()], ['Last updated', new Date(product.updatedAt).toLocaleString()],
+        ['Version', product.version], ['Last stock movement', stock?.lastMovementAt && new Date(stock.lastMovementAt).toLocaleString()],
+      ]} />
+      <p className="sv-report-note">Inventory movements provide the stock audit trail. Field-by-field product edits are not recorded.</p>
+      <ReportLayout key={product.id + ':history'} report="stock" productId={product.id} initialView="movement" fixedView />
+    </>}
+  </section>;
 }

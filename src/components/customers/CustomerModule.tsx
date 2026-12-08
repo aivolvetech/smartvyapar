@@ -1,79 +1,53 @@
-import { useState } from 'react';
+﻿import { useLayoutEffect, useRef, useState } from 'react';
+import type { Customer } from '../../../shared/models/customer';
+import { Modal } from '../ui';
 import CustomerList from './CustomerList';
 import CustomerForm from './CustomerForm';
 import CustomerView from './CustomerView';
 
-type CustomerViewType = 'LIST' | 'VIEW' | 'CREATE' | 'EDIT';
-
 export default function CustomerModule() {
-  const [view, setView] = useState<CustomerViewType>('LIST');
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
-  const [editingCustomer, setEditingCustomer] = useState<any>(null);
+  const workspace = useRef<HTMLDivElement>(null);
+  const [viewId, setViewId] = useState<string>();
+  const [editor, setEditor] = useState<{ customer?: Customer }>();
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleEditClick = async (item: any) => {
+  useLayoutEffect(() => { workspace.current?.closest('main')?.scrollTo({ top: 0 }); }, [viewId]);
+
+  async function edit(id: string) {
+    if (loading) return;
     setLoading(true);
+    setError('');
     try {
-      const res = await (window as any).smartVyapar.getCustomerById(item.id);
-      if (res.success) {
-        setEditingCustomer(res.data.customer);
-        setView('EDIT');
-      } else {
-        alert(res.error || 'Failed to fetch customer details for editing.');
-      }
-    } catch (err: any) {
-      alert(err.message || 'Error occurred.');
+      const result = await window.smartVyapar.getCustomerById(id);
+      if (!result.success || !result.data) throw new Error(result.error || 'Could not load customer.');
+      setEditor({ customer: result.data.customer });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not load customer.');
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleSave = () => {
-    setView('LIST');
-    setRefreshTrigger(prev => prev + 1);
-  };
-
-  if (loading) {
-    return <div className="card-surface">Loading customer workspace...</div>;
   }
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      {view === 'LIST' && (
-        <CustomerList
-          onView={id => {
-            setSelectedCustomerId(id);
-            setView('VIEW');
-          }}
-          onEdit={handleEditClick}
-          onCreate={() => setView('CREATE')}
-          refreshTrigger={refreshTrigger}
-        />
-      )}
-
-      {view === 'VIEW' && (
-        <CustomerView
-          customerId={selectedCustomerId}
-          onBack={() => setView('LIST')}
-          onEdit={() => handleEditClick({ id: selectedCustomerId })}
-        />
-      )}
-
-      {view === 'CREATE' && (
-        <CustomerForm
-          onSave={handleSave}
-          onCancel={() => setView('LIST')}
-        />
-      )}
-
-      {view === 'EDIT' && (
-        <CustomerForm
-          customer={editingCustomer}
-          onSave={handleSave}
-          onCancel={() => setView('LIST')}
-        />
-      )}
+  return <div ref={workspace} className="sv-master-workspace">
+    {error && <p className="sv-field-error" role="alert">{error}</p>}
+    {loading && <p role="status">Loading customer…</p>}
+    <div hidden={!!viewId}>
+      <CustomerList onView={setViewId} onEdit={(item) => void edit(item.id)}
+        onCreate={() => setEditor({})} refreshTrigger={refreshTrigger} />
     </div>
-  );
+    {viewId && <CustomerView key={viewId + ':' + refreshTrigger} customerId={viewId}
+      onBack={() => { setViewId(undefined); setRefreshTrigger((value) => value + 1); }}
+      onEdit={() => void edit(viewId)} />}
+    {editor && <Modal open title={editor.customer ? 'Edit Customer' : 'New Customer'} maxWidth={860}
+      onClose={() => setEditor(undefined)}>
+      <div className="sv-master-form">
+        <CustomerForm customer={editor.customer} onCancel={() => setEditor(undefined)} onSave={() => {
+          setEditor(undefined);
+          setRefreshTrigger((value) => value + 1);
+        }} />
+      </div>
+    </Modal>}
+  </div>;
 }

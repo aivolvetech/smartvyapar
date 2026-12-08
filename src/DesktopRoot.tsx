@@ -5,6 +5,7 @@ import { DmsSession } from '../shared/models/dms-session';
 import { IPCResponse } from '../shared/types/ipc';
 import BankingModule from './components/banking/BankingModule';
 import SalesOrderModule from './components/sales/SalesOrderModule';
+import LocalShopManager from './components/workspace/LocalShopManager';
 import AccountsModule from './components/accounts/AccountsModule';
 import { AppShell, Button, PageHeader, Sidebar, SidebarItem, TopHeader } from './components/ui';
 
@@ -86,6 +87,7 @@ export default function DesktopRoot() {
               <p>Sign in with your assigned username and password to continue.</p>
             </header>
 
+            <LocalShopManager switchOnly disabled={busy} />
             <form className="dms-login-form" onSubmit={login}>
               <fieldset className="dms-login-fieldset" disabled={busy}>
                 <div className="dms-field">

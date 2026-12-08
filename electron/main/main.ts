@@ -1,4 +1,4 @@
-import { app, BrowserWindow, screen } from 'electron';
+import { app, BrowserWindow, dialog, screen } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { initializeLogger, logInfo, logError, closeLogger } from '../utils/logger';
@@ -10,11 +10,17 @@ import { registerInventoryIpc } from '../ipc/inventory.ipc';
 import { registerSupplierPurchaseIpc } from '../ipc/supplier-purchase.ipc';
 import { registerImportIpc } from '../ipc/import.ipc';
 import { registerCustomerIpc } from '../ipc/customer.ipc';
+import { registerReportWorkspaceIpc } from '../ipc/report-workspace.ipc';
+import { registerSalesReturnIpc } from '../ipc/sales-return.ipc';
 import { registerSalesIpc } from '../ipc/sales.ipc';
 import { registerDataManagementIpc } from '../ipc/data-management.ipc';
 import { registerDmsSessionIpc } from '../ipc/dms-session.ipc';
 import { isDmsDemo, seedDemoUsers } from '../services/dms-session.service';
 import { seedDmsDemo } from '../services/dms-seed.service';
+import { CustomerService } from '../services/customer.service';
+import { ShopRepository } from '../database/repositories/shop.repository';
+import { closeDatabaseConnection } from '../database/database-connection';
+import { isManagedShop, selectStartupShop } from '../services/local-shop-workspace.service';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -91,6 +97,12 @@ if (!gotSingleInstanceLock) {
   console.log('Another instance of Smart Vyapar is already running. Exiting...');
   app.quit();
 } else {
+  let profileError: string | undefined;
+  try {
+    selectStartupShop();
+  } catch (error) {
+    profileError = error instanceof Error ? error.message : 'The shop workspace could not be loaded.';
+  }
   // Focus the primary window if another instance tries to launch
   app.on('second-instance', () => {
     if (app.isReady()) {
@@ -100,6 +112,11 @@ if (!gotSingleInstanceLock) {
 
   // App ready listener initiating the strict startup sequence
   app.whenReady().then(async () => {
+    if (profileError) {
+      dialog.showErrorBox('Smart Vyapar shop workspace', profileError);
+      app.quit();
+      return;
+    }
     try {
       // 2. Create Required Application Directories
       const userDataPath = app.getPath('userData');
@@ -128,7 +145,11 @@ if (!gotSingleInstanceLock) {
       }
 
       // 7. Register Secure IPC Handlers
-      if (isDmsDemo) {
+      if (isManagedShop()) {
+        const shop = new ShopRepository().getShop();
+        if (!shop) throw new Error('The selected shop profile is missing.');
+        new CustomerService().ensureWalkInCustomer(shop.id);
+      } else if (isDmsDemo) {
         seedDemoUsers();
         await seedDmsDemo();
       }
@@ -141,6 +162,8 @@ if (!gotSingleInstanceLock) {
       registerImportIpc();
       registerCustomerIpc();
       registerSalesIpc();
+      registerSalesReturnIpc();
+      registerReportWorkspaceIpc();
       registerDataManagementIpc();
       logInfo('IPC Handlers registered successfully.');
 
@@ -233,6 +256,8 @@ function createWindow() {
     mainWindow = null;
   });
 }
+
+app.on('will-quit', () => { void closeDatabaseConnection(); });
 
 // Manage lifecycle hooks
 app.on('window-all-closed', () => {

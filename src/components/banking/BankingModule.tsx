@@ -133,11 +133,11 @@ export default function BankingModule({
           {['Date', 'Account', 'Source', 'Mode', 'Amount', 'Reference', 'Recorded By', 'Status', 'Actions'].map(heading => <th key={heading}>{heading}</th>)}
         </tr></thead><tbody>{data.movements.map(movement => <tr key={movement.id}>
           <td>{movement.transactionDate}</td><td>{movement.account}</td><td>{movement.source}</td><td>{movement.mode}</td>
-          <td className="sv-num"><strong>{money(movement.amountPaise / 100)}</strong></td><td>{movement.reference}</td><td>{movement.recordedBy}</td>
+          <td className="sv-num"><strong>{money(movement.amountPaise / 100)}</strong></td><td>{movement.displayReference ?? movement.reference}</td><td>{movement.recordedBy}</td>
           <td><StatusBadge status={movement.reversalOf ? 'REVERSAL' : movement.reversed ? 'REVERSED' : movement.reconciledAt ? 'RECONCILED' : 'RECORDED'} /></td>
           <td>{!movement.reversalOf && !movement.reversed && <div style={{ display: 'flex', gap: 6 }}>
             {!movement.reconciledAt && <Button size="sm" disabled={busy} onClick={() => void send({ action: 'reconcile', id: movement.id })}>Reconcile</Button>}
-            <Button size="sm" variant="danger" disabled={busy} onClick={() => setReversal({ id: movement.id, reason: '' })}>Reverse</Button>
+            {!movement.salesReturnId && <Button size="sm" variant="danger" disabled={busy} onClick={() => setReversal({ id: movement.id, reason: '' })}>Reverse</Button>}
           </div>}</td>
         </tr>)}</tbody></table></div>
         {reversal && <form onSubmit={event => {

@@ -102,7 +102,7 @@ export interface CreateCustomerInput {
   paymentTermsDays?: number;
   defaultDiscountPercent?: number;
   creditLimit?: number;
-  priceBookId?: string;
+  priceBookId?: string | null;
   notes?: string;
   isActive?: boolean;
 }

@@ -13,6 +13,7 @@ import {
 interface Props {
   shopId: string;
   onResume: (invoiceId: string) => void;
+  onCreateReturn?: (invoiceId: string) => void;
   onPrint?: (printData: any) => void;
   invoiceWorkspace?: boolean;
   onNewInvoice?: () => void;
@@ -32,6 +33,7 @@ export default function SalesHistoryModule({
   onNewInvoice,
   initialStatus,
   onNavigateNote,
+  onCreateReturn,
 }: Props) {
   const [result, setResult] = useState<SalesHistoryResult>(emptyResult);
   const [customers, setCustomers] = useState<any[]>([]);
@@ -697,6 +699,9 @@ export default function SalesHistoryModule({
 
             {/* Quick Actions inside detail modal */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16, borderTop: '1px solid #E2E8F0', paddingTop: 14 }}>
+              {selectedInvoice.status === 'POSTED' && onCreateReturn && (
+                <Button onClick={() => onCreateReturn(selectedInvoice.id)}>Create Sales Return</Button>
+              )}
               {selectedInvoice.status === 'POSTED' && selectedInvoice.outstandingAmount > 0.001 && !selectedInvoice.isWalkIn && (
                 <Button variant="primary" onClick={() => setReceivePaymentInvoiceId(selectedInvoice.id)}>
                   Receive Payment

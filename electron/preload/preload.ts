@@ -38,6 +38,10 @@ contextBridge.exposeInMainWorld('smartVyapar', {
 
   // Shop
   getShop:    ()                       => ipcRenderer.invoke(IPC_CHANNELS.SHOP_GET),
+  listLocalShops: () => ipcRenderer.invoke(IPC_CHANNELS.LOCAL_SHOPS_LIST),
+  createLocalShop: (input: import('../../shared/models/shop-workspace').LocalShopCreateInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LOCAL_SHOPS_CREATE, input),
+  switchLocalShop: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.LOCAL_SHOPS_SWITCH, id),
   createShop: (input: ShopCreateInput) => ipcRenderer.invoke(IPC_CHANNELS.SHOP_CREATE, input),
   getNumberSeries: (documentType?: string) => ipcRenderer.invoke(IPC_CHANNELS.NUMBER_SERIES_GET, documentType),
   saveNumberSeries: (payload: any) => ipcRenderer.invoke(IPC_CHANNELS.NUMBER_SERIES_SAVE, payload),
@@ -97,6 +101,31 @@ contextBridge.exposeInMainWorld('smartVyapar', {
     ipcRenderer.invoke(IPC_CHANNELS.PURCHASE_CSV, request),
   dmsSession: () => ipcRenderer.invoke(IPC_CHANNELS.DMS_SESSION),
   accounts: (request: import('../../shared/models/accounts').AccountsRequest) => ipcRenderer.invoke(IPC_CHANNELS.DMS_ACCOUNTS, request),
+  readReportWorkspace: (input: import('../../shared/models/report-workspace').ReportRequest) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REPORT_WORKSPACE_READ, input),
+  exportReportWorkspace: (input: import('../../shared/models/report-workspace').ReportRequest, format: 'csv' | 'xlsx') =>
+    ipcRenderer.invoke(IPC_CHANNELS.REPORT_WORKSPACE_EXPORT, input, format),
+  getReportDocument: (reference: import('../../shared/models/report-workspace').ReportReference) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REPORT_WORKSPACE_DOCUMENT, reference),
+  listReportProductRates: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.REPORT_PRODUCT_RATES, id),
+  listSalesReturns: (filter?: import('../../shared/models/sales-return').SalesReturnFilter) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_RETURN_LIST, filter),
+  getSalesReturnById: (id: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_RETURN_GET, id),
+  searchSalesReturnInvoices: (query: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_RETURN_SEARCH_INVOICES, query),
+  getReturnableInvoice: (id: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_RETURN_RETURNABLE_INVOICE, id),
+  createSalesReturnDraft: (input: import('../../shared/models/sales-return').SalesReturnInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_RETURN_CREATE_DRAFT, input),
+  updateSalesReturnDraft: (id: string, input: import('../../shared/models/sales-return').SalesReturnInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_RETURN_UPDATE_DRAFT, id, input),
+  deleteSalesReturnDraft: (id: string, version: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_RETURN_DELETE_DRAFT, id, version),
+  postSalesReturn: (id: string, version?: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_RETURN_POST, id, version),
+  cancelSalesReturn: (id: string, reason: string, version: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_RETURN_CANCEL, id, reason, version),
   commercialNotes: (request: import('../../shared/models/commercial-note').CommercialNoteRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.DMS_COMMERCIAL_NOTES, request),
   dmsUsers: (request: import('../../shared/models/dms-session').DmsUserRequest) =>
@@ -105,7 +134,7 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   dmsLogout: () => ipcRenderer.invoke(IPC_CHANNELS.DMS_LOGOUT),
   banking: (request: import('../../shared/models/dms-banking').BankingRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.BANKING_WORKSPACE, request),
-  distributorReport: () => ipcRenderer.invoke(IPC_CHANNELS.DMS_REPORT),
+  distributorReport: (filter?: import('../../shared/models/dms-report').DmsReportFilter) => ipcRenderer.invoke(IPC_CHANNELS.DMS_REPORT, filter),
   salesOrders: (request: import('../../shared/models/sales-order').SalesOrderRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.SALES_ORDER, request),
   salesOrderCsv: (request: import('../../shared/types/transaction-csv').TransactionCsvRequest) =>
@@ -145,7 +174,10 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   getCustomerOutstanding: (customerId: string) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_OUTSTANDING, customerId),
   getCustomerLedger: (customerId: string, filter: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_LEDGER, { customerId, ...filter }),
   postCustomerOpeningBalance: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_POST_OPENING, input),
-  recordCustomerPayment: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT, input),
+  listPriceBooks: () => ipcRenderer.invoke(IPC_CHANNELS.PRICE_BOOK_LIST),
+  listPriceBookPrices: (id: string, search: string, page: number) => ipcRenderer.invoke(IPC_CHANNELS.PRICE_BOOK_PRICES, id, search, page),
+  getCustomerPaymentOptions: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_PAYMENT_OPTIONS, id),
+  recordCustomerPayment: (input: import('../../shared/types/ipc').RecordCustomerPaymentInput) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT, input),
 
   // Sales Draft (Phase 6.3)
   createDraftSalesInvoice: (shopId: string, customerId: string) => ipcRenderer.invoke(IPC_CHANNELS.SALES_CREATE_DRAFT, { shopId, customerId }),

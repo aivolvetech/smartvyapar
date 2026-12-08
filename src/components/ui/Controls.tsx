@@ -1,5 +1,6 @@
 import {
   ButtonHTMLAttributes,
+  forwardRef,
   InputHTMLAttributes,
   ReactNode,
   SelectHTMLAttributes,
@@ -39,9 +40,11 @@ export function Button({
   );
 }
 
-export function Input({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={`sv-input ${className}`.trim()} {...props} />;
-}
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
+  function Input({ className = '', ...props }, ref) {
+    return <input ref={ref} className={`sv-input ${className}`.trim()} {...props} />;
+  },
+);
 
 export function DatePicker({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input type="date" className={`sv-input ${className}`.trim()} {...props} />;
@@ -139,7 +142,7 @@ export function SearchableSelect<T = unknown>({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [coords, setCoords] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 280 });
+  const [coords, setCoords] = useState({ top: 0, left: 0, width: 280, maxHeight: 264 });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const selected = options.find((opt) => opt.value === value);
@@ -157,9 +160,13 @@ export function SearchableSelect<T = unknown>({
     const updatePosition = () => {
       const rect = triggerRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const top = spaceBelow < 240 && rect.top > 260 ? Math.max(8, rect.top - 268) : rect.bottom + 4;
-      setCoords({ top, left: Math.max(8, rect.left), width: Math.max(rect.width, 260) });
+      const width = Math.min(window.innerWidth - 16, Math.max(rect.width, 260));
+      const below = window.innerHeight - rect.bottom;
+      const above = rect.top;
+      const maxHeight = Math.min(264, Math.max(80, (below < 264 && above > below ? above : below) - 12));
+      const height = Math.min(maxHeight, 54 + Math.max(1, filtered.length) * 40);
+      const top = below < height + 8 && above > below ? Math.max(8, rect.top - height - 4) : rect.bottom + 4;
+      setCoords({ top, left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)), width, maxHeight });
     };
     updatePosition();
     const onOutside = (e: MouseEvent) => {
@@ -171,19 +178,23 @@ export function SearchableSelect<T = unknown>({
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     window.addEventListener('mousedown', onOutside);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
     return () => {
       window.removeEventListener('mousedown', onOutside);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open]);
+  }, [open, filtered.length]);
 
   return (
     <div className="sv-lookup">
@@ -217,14 +228,15 @@ export function SearchableSelect<T = unknown>({
           <div
             ref={menuRef}
             className="sv-lookup-menu"
-            style={{ top: coords.top, left: coords.left, width: coords.width }}
+            style={coords}
           >
             <div style={{ position: 'relative', marginBottom: 6 }}>
               <Search
                 size={14}
                 style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#64748B' }}
               />
-              <input
+              <Input
+                aria-label="Filter options"
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -232,7 +244,7 @@ export function SearchableSelect<T = unknown>({
                 style={{
                   width: '100%',
                   boxSizing: 'border-box',
-                  height: 36,
+                  minHeight: 38,
                   padding: '6px 10px 6px 30px',
                   border: '1px solid #CBD5E1',
                   borderRadius: 7,

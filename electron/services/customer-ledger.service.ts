@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import type { CustomerPaymentOptions, RecordCustomerPaymentInput } from '../../shared/types/ipc';
+import { ensureDefaultBankAccount, toBankMode } from './bank-account.helper';
 import { getDatabaseConnection } from '../database/database-connection';
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { CustomerRepository } from '../database/repositories/customer.repository';
@@ -237,61 +239,63 @@ export class CustomerLedgerService {
     });
   }
 
-  public recordCustomerDirectPayment(input: {
-    customerId: string;
-    amount: number;
-    paymentMode: 'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER';
-    referenceNumber?: string | null;
-    notes?: string | null;
-    isAdvance?: boolean;
-    paymentContext?: { upiConfirmed?: boolean; confirmedUpiAmount?: number };
-  }): CustomerLedgerEntry {
-    const customer = this.customerRepo.findById(input.customerId);
-    if (!customer) throw new Error('Customer not found.');
-    if (!customer.isActive) throw new Error('Customer is inactive.');
-    if (customer.isWalkIn) throw new Error('Walk-In Customer cannot receive ledger entries.');
+  public paymentOptions(customerId: string): CustomerPaymentOptions {
+    const { customer, shop } = this.paymentCustomer(customerId);
+    const invoices = getDatabaseConnection().prepare(`
+      SELECT id, invoiceNumber, invoiceDate, outstandingAmount FROM SalesInvoice
+      WHERE shopId = ? AND customerId = ? AND status = 'POSTED' AND outstandingAmount > 0
+      ORDER BY invoiceDate, invoiceNumber, id`).all(shop.id, customer.id) as CustomerPaymentOptions['invoices'];
+    const invoiceDue = invoices.reduce((total, invoice) => total + Math.round(invoice.outstandingAmount * 100), 0);
+    const ledgerDue = Math.round(this.repo.getOutstanding(customer.id).outstanding * 100);
+    return { invoices, accountDue: Math.max(0, ledgerDue - invoiceDue) / 100 };
+  }
 
+  public recordCustomerDirectPayment(input: RecordCustomerPaymentInput, actor = 'Desktop'): CustomerLedgerEntry {
+    const db = getDatabaseConnection();
+    return db.transaction(() => {
+      const { customer, shop } = this.paymentCustomer(input.customerId);
+      const paise = Math.round(input.amount * 100);
+      if (typeof input.amount !== 'number' || !Number.isSafeInteger(paise) || paise <= 0 ||
+          Math.abs(input.amount - paise / 100) > 1e-8) {
+        throw new Error('Enter a positive amount with up to two decimal places.');
+      }
+      if (!['CASH', 'UPI', 'CARD', 'BANK_TRANSFER'].includes(input.paymentMode)) throw new Error('Choose a payment method.');
+      const amount = paise / 100;
+      if (!input.isAdvance && amount > this.paymentOptions(customer.id).accountDue) {
+        throw new Error('Amount exceeds the account balance available outside posted invoices.');
+      }
+      if (input.paymentMode === 'UPI' && (!shop.merchantUpiId?.trim() || !input.paymentContext?.upiConfirmed ||
+          input.paymentContext.confirmedUpiAmount !== amount)) {
+        throw new Error('Configure the merchant UPI ID and confirm the received amount.');
+      }
+
+      const paymentId = crypto.randomUUID();
+      const today = new Date().toISOString().slice(0, 10);
+      const prefix = input.isAdvance ? 'ADV' : 'REC';
+      const reference = input.referenceNumber?.trim() || null;
+      const accountId = ensureDefaultBankAccount(db, shop.id, input.paymentMode === 'CASH' ? 'CASH' : 'BANK');
+      if (reference && db.prepare('SELECT 1 FROM BankMovement WHERE accountId = ? AND reference = ? AND reversalOf IS NULL').get(accountId, reference)) {
+        throw new Error('This payment reference is already recorded for the account.');
+      }
+      const entry = this.repo.create({
+        customerId: customer.id, shopId: shop.id, entryType: 'RECEIPT',
+        referenceType: input.isAdvance ? 'CUSTOMER_ADVANCE' : 'ACCOUNT_PAYMENT', referenceId: paymentId,
+        referenceNumber: reference || `${prefix}-${paymentId.slice(0, 8).toUpperCase()}`,
+        creditAmount: amount, occurredAt: today, idempotencyKey: `${prefix}:${shop.id}:${paymentId}`,
+        notes: input.notes?.trim() || `${input.isAdvance ? 'Advance' : 'Account payment'} received via ${input.paymentMode}`,
+      });
+      db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate,
+        reference, customerReceiptId, recordedBy) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(paymentId, accountId, toBankMode(input.paymentMode), paise, today, reference, entry.id, actor);
+      return entry;
+    }).immediate();
+  }
+
+  private paymentCustomer(customerId: string) {
+    const customer = this.customerRepo.findById(customerId);
     const shop = this.shopRepo.getShop();
-    if (!shop) throw new Error('Shop not configured.');
-
-    const amount = money(input.amount);
-    if (amount <= 0) throw new Error('Payment amount must be greater than zero.');
-
-    if (input.paymentMode === 'UPI') {
-      if (!shop.merchantUpiId || !shop.merchantUpiId.trim()) {
-        throw new Error('UPI is not configured in shop settings.');
-      }
-      if (!input.paymentContext?.upiConfirmed) {
-        throw new Error('Please confirm that UPI payment has been received.');
-      }
-    }
-
-    const now = new Date().toISOString();
-    const today = now.substring(0, 10);
-    const paymentId = crypto.randomUUID();
-    const prefix = input.isAdvance ? 'ADV' : 'REC';
-    const autoRef = `${prefix}-${Date.now().toString().slice(-6)}`;
-    const refNum = input.referenceNumber?.trim() || autoRef;
-    const noteText = input.notes?.trim()
-      ? input.notes.trim()
-      : input.isAdvance
-      ? `Advance payment received via ${input.paymentMode}`
-      : `Account due payment received via ${input.paymentMode}`;
-
-    const idempotencyKey = `${prefix}:${shop.id}:${paymentId}`;
-
-    return this.repo.create({
-      customerId: customer.id,
-      shopId: shop.id,
-      entryType: 'RECEIPT',
-      referenceType: input.isAdvance ? 'CUSTOMER_ADVANCE' : 'ACCOUNT_PAYMENT',
-      referenceId: paymentId,
-      referenceNumber: refNum,
-      debitAmount: 0,
-      creditAmount: amount,
-      occurredAt: today,
-      idempotencyKey,
-      notes: noteText,
-    });
+    if (!customer || !shop || shop.id !== customer.shopId) throw new Error('Customer is unavailable for this shop.');
+    if (!customer.isActive || customer.isWalkIn) throw new Error('Payments require an active customer account.');
+    return { customer, shop };
   }
 }

@@ -17,10 +17,13 @@ import { ImportType } from '../shared/types/import';
 
 declare global {
   interface Window {
-    smartVyapar: {
+    smartVyapar: import('./types/electron').SalesReturnElectronApi & import('./types/electron').ReportWorkspaceElectronApi & {
       getAppInfo(): Promise<IPCResponse<AppInfo>>;
       getShop(): Promise<IPCResponse<ShopData | null>>;
       createShop(input: ShopCreateInput): Promise<IPCResponse<ShopData>>;
+      listLocalShops(): Promise<IPCResponse<import('../shared/models/shop-workspace').LocalShopWorkspace>>;
+      createLocalShop(input: import('../shared/models/shop-workspace').LocalShopCreateInput): Promise<IPCResponse<import('../shared/models/shop-workspace').LocalShopWorkspace>>;
+      switchLocalShop(id: string): Promise<IPCResponse<{ restarting: boolean }>>;
       getDatabaseStatus(): Promise<IPCResponse<{ state: 'CONNECTED' | 'MIGRATING' | 'ERROR'; encrypted: boolean; offline: boolean }>>;
 
       listUnits(activeOnly?: boolean): Promise<IPCResponse<UnitOfMeasureData[]>>;
@@ -56,6 +59,8 @@ declare global {
       getInventoryDashboardSummary(): Promise<IPCResponse<InventoryDashboardSummary>>;
       getPurchaseDashboardSummary(): Promise<IPCResponse<PurchaseDashboardSummary>>;
 
+      getSuppliers(filter: import('../shared/models/supplier-purchase').SupplierFilter): Promise<IPCResponse<import('../shared/models/supplier-purchase').SupplierListResult>>;
+      setSupplierActive(id: string, isActive: boolean): Promise<IPCResponse<unknown>>;
       getCustomers(filter: any): Promise<IPCResponse<any>>;
       getCustomerById(id: string): Promise<IPCResponse<any>>;
       createCustomer(input: any): Promise<IPCResponse<any>>;
@@ -74,7 +79,11 @@ declare global {
       resumeSalesInvoice(id: string): Promise<IPCResponse<any>>;
       deleteDraftSalesInvoice(id: string): Promise<IPCResponse<any>>;
       getSalesHistory(filter: any): Promise<IPCResponse<any>>;
-      receiveCustomerPayment(input: any): Promise<IPCResponse<any>>;
+      receiveCustomerPayment(input: import('../shared/types/ipc').ReceiveCustomerPaymentInput): Promise<IPCResponse<import('../shared/models/sales').SalesInvoiceDetail>>;
+      recordCustomerPayment(input: import('../shared/types/ipc').RecordCustomerPaymentInput): Promise<IPCResponse<import('../shared/models/customer').CustomerLedgerEntry>>;
+      getCustomerPaymentOptions(id: string): Promise<IPCResponse<import('../shared/types/ipc').CustomerPaymentOptions>>;
+      listPriceBooks(): Promise<IPCResponse<import('../shared/models/price-book').PriceBook[]>>;
+      listPriceBookPrices(id: string, search: string, page: number): Promise<IPCResponse<import('../shared/models/price-book').PriceBookPricePage>>;
       cancelSale(input: any): Promise<IPCResponse<any>>;
       getSalesDashboardSummary(input: any): Promise<IPCResponse<any>>;
       printWindow(payload: { html: string }): Promise<IPCResponse<any>>;
@@ -100,7 +109,7 @@ declare global {
         Promise<IPCResponse<import('../shared/models/dms-session').DmsUserSummary[]>>;
       banking(request: import('../shared/models/dms-banking').BankingRequest):
         Promise<IPCResponse<import('../shared/models/dms-banking').BankingWorkspace>>;
-      distributorReport(): Promise<IPCResponse<import('../shared/models/dms-report').DmsReport>>;
+      distributorReport(filter?: import('../shared/models/dms-report').DmsReportFilter): Promise<IPCResponse<import('../shared/models/dms-report').DmsReport>>;
     };
   }
 }
@@ -118,15 +127,24 @@ import {
 } from 'lucide-react';
 import SalesOrderModule from './components/sales/SalesOrderModule';
 import BankingModule from './components/banking/BankingModule';
+import LocalShopManager, { ShopAddressFields } from './components/workspace/LocalShopManager';
+import ReportLayout from './components/reports/ReportLayout';
+import { REPORT_IDS } from '../shared/models/report-workspace';
 import DmsDashboard from './components/reports/DmsDashboard';
 import DmsUsersModule from './components/settings/DmsUsersModule';
 import NumberSeriesSettings from './components/settings/NumberSeriesSettings';
 import AccountsModule from './components/accounts/AccountsModule';
 import CommercialNotesModule from './components/accounts/CommercialNotesModule';
 import { WorkspaceHeader, WorkspacePage } from './components/workspace/Workspace';
-import { AppShell, PageHeader, Sidebar, SidebarGroup, SidebarItem, TopHeader } from './components/ui';
+import { AppShell, EmptyState, PageHeader, Sidebar, SidebarGroup, SidebarItem, TopHeader } from './components/ui';
 import { DMS_NAV_GROUPS, DMS_ROUTE_META, DmsRouteId } from './navigation/dmsNavigation';
 import { PendingModuleView } from './components/workspace/PendingModuleView';
+import BrandManager from './components/products/masters/BrandManager';
+import CategoryManager from './components/products/masters/CategoryManager';
+import UnitManager from './components/products/masters/UnitManager';
+import TaxRateManager from './components/products/masters/TaxRateManager';
+import PriceBooksView from './components/products/PriceBooksView';
+import SalesReturnView from './components/sales/SalesReturnView';
 import PrintableReceipt from './components/sales/PrintableReceipt';
 import DataManagementModule from './components/data-management/DataManagementModule';
 
@@ -260,7 +278,9 @@ if (typeof window !== 'undefined' && !window.smartVyapar) {
         id: 'mock-id-1234',
         name: input.name,
         phone: input.phone || null,
-        address: input.address || null,
+        address: input.billingAddress ?? input.address ?? null,
+        billingAddress: input.billingAddress ?? input.address ?? null,
+        shippingAddress: input.shippingAddress ?? null,
         gstNumber: input.gstNumber || null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
@@ -978,16 +998,23 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
   const [inventoryDashboard, setInventoryDashboard] = useState<InventoryDashboardSummary | null>(null);
   const [purchaseDashboard, setPurchaseDashboard] = useState<PurchaseDashboardSummary | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
+  const [returnInvoiceId, setReturnInvoiceId] = useState<string>();
   const [dmsRoute, setDmsRoute] = useState<DmsRouteId>('dashboard');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({ Sales: true });
   const [resumeSalesInvoiceId, setResumeSalesInvoiceId] = useState<string | null>(null);
 
   const navigateDms = (route: DmsRouteId) => {
+    setReturnInvoiceId(undefined);
     setDmsRoute(route);
     const meta = DMS_ROUTE_META[route];
     if (meta && meta.group !== 'Overview') {
       setExpandedGroups((prev) => ({ ...prev, [meta.group]: true }));
     }
+  };
+
+  const createSalesReturn = (invoiceId: string) => {
+    navigateDms('sales-returns');
+    setReturnInvoiceId(invoiceId);
   };
 
   const groupIcon = (key: string) => {
@@ -1038,6 +1065,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [shippingAddress, setShippingAddress] = useState('');
   const [gstNumber, setGstNumber] = useState('');
   const [merchantUpiId, setMerchantUpiId] = useState('');
   const [allowNegativeStockGlobally, setAllowNegativeStockGlobally] = useState(false);
@@ -1151,7 +1179,8 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
           setShop(shopRes.data);
           setName(shopRes.data.name);
           setPhone(shopRes.data.phone || '');
-          setAddress(shopRes.data.address || '');
+          setAddress(shopRes.data.billingAddress ?? shopRes.data.address ?? '');
+          setShippingAddress(shopRes.data.shippingAddress ?? '');
           setGstNumber(shopRes.data.gstNumber || '');
           setMerchantUpiId(shopRes.data.merchantUpiId || '');
           setAllowNegativeStockGlobally(shopRes.data.allowNegativeStockGlobally || false);
@@ -1207,7 +1236,8 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
         const res = await window.smartVyapar.createShop({
         name: name.trim(),
         phone: phone.trim() || undefined,
-        address: address.trim() || undefined,
+        billingAddress: address.trim() || null,
+        shippingAddress: shippingAddress.trim() || null,
         gstNumber: gstNumber.trim().toUpperCase() || undefined,
         merchantUpiId: merchantUpiId.trim() || undefined,
         allowNegativeStockGlobally,
@@ -1217,7 +1247,8 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
         setShop(res.data);
         setName(res.data.name);
         setPhone(res.data.phone || '');
-        setAddress(res.data.address || '');
+        setAddress(res.data.billingAddress ?? res.data.address ?? '');
+        setShippingAddress(res.data.shippingAddress ?? '');
         setGstNumber(res.data.gstNumber || '');
         setMerchantUpiId(res.data.merchantUpiId || '');
         setAllowNegativeStockGlobally(res.data.allowNegativeStockGlobally || false);
@@ -1340,18 +1371,8 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
               {validationErrors.phone && <span className="form-error-msg" role="alert">{validationErrors.phone}</span>}
             </div>
 
-            <div className="form-group">
-              <label htmlFor="setup-address">Shop Address</label>
-              <textarea
-                id="setup-address"
-                className="form-input"
-                style={{ resize: 'vertical', minHeight: '60px', fontFamily: 'inherit' }}
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="e.g. Market Complex Road, Sector 3"
-                disabled={submitting}
-              />
-            </div>
+            <ShopAddressFields billing={address} shipping={shippingAddress} onBilling={setAddress}
+                onShipping={setShippingAddress} disabled={submitting} />
 
             <div className="form-group">
               <label htmlFor="setup-gst">GST Number (Optional)</label>
@@ -1413,6 +1434,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
   if (onLogout) {
     const routeMeta = DMS_ROUTE_META[dmsRoute];
     const selfHeaderRoutes: DmsRouteId[] = [
+      'dashboard',
       'purchases-all',
       'purchases-draft',
       'purchases-posted',
@@ -1431,6 +1453,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
     return (
       <>
         <AppShell
+          scrollKey={dmsRoute}
           collapsed={sidebarCollapsed}
           sidebar={
             <Sidebar
@@ -1503,7 +1526,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
             />
           )}
 
-          {dmsRoute === 'dashboard' && <DmsDashboard />}
+          {dmsRoute === 'dashboard' && <DmsDashboard onNavigate={navigateDms} />}
 
           {/* Purchase Routes */}
           {dmsRoute === 'purchases-all' && <PurchaseModule initialStatus="" />}
@@ -1516,19 +1539,19 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
 
           {/* Sales Routes */}
           {dmsRoute === 'sales-orders-all' && (
-            <SalesOrderModule initialStatus="" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} />
+            <SalesOrderModule initialStatus="" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-draft' && (
-            <SalesOrderModule initialStatus="DRAFT" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} />
+            <SalesOrderModule initialStatus="DRAFT" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-confirmed' && (
-            <SalesOrderModule initialStatus="CONFIRMED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} />
+            <SalesOrderModule initialStatus="CONFIRMED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-invoiced' && (
-            <SalesOrderModule initialStatus="INVOICED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} />
+            <SalesOrderModule initialStatus="INVOICED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-cancelled' && (
-            <SalesOrderModule initialStatus="CANCELLED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} />
+            <SalesOrderModule initialStatus="CANCELLED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-invoices' && shop && (
             <SalesHistoryModule
@@ -1541,6 +1564,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
                 navigateDms('pos-billing');
               }}
               onPrint={setPrintData}
+              onCreateReturn={createSalesReturn}
               onNavigateNote={(kind) => navigateDms(kind === 'CREDIT' ? 'accounts-credit-notes' : 'accounts-debit-notes')}
             />
           )}
@@ -1560,8 +1584,8 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
           {dmsRoute === 'pos-billing' && shop && (
             <BillingModule shopId={shop.id} initialInvoiceId={resumeSalesInvoiceId} onInitialInvoiceLoaded={() => setResumeSalesInvoiceId(null)} />
           )}
-          {dmsRoute === 'sales-returns' && (
-            <PendingModuleView title="Sales Returns" description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
+          {dmsRoute === 'sales-returns' && shop && (
+            <SalesReturnView key={returnInvoiceId ?? 'list'} shop={shop} initialInvoiceId={returnInvoiceId} />
           )}
           {dmsRoute === 'e-invoice' && (
             <PendingModuleView title="E-Invoice" description={routeMeta.description} isSoon onBackToDashboard={() => navigateDms('dashboard')} />
@@ -1615,38 +1639,29 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
           {dmsRoute === 'masters-products' && (
             <ProductModule
               initialSection="LIST"
+              hideTabs
               onNavigateToImport={() => {
                 setPreselectedImportType('PRODUCT');
                 navigateDms('settings-import');
               }}
             />
           )}
-          {dmsRoute === 'masters-price-books' && <ProductModule initialSection="LIST" />}
-          {dmsRoute === 'masters-brands' && <ProductModule initialSection="MASTERS" initialMasterTab="brands" />}
-          {dmsRoute === 'masters-categories' && <ProductModule initialSection="MASTERS" initialMasterTab="categories" />}
-          {dmsRoute === 'masters-units' && <ProductModule initialSection="MASTERS" initialMasterTab="units" />}
-          {dmsRoute === 'masters-tax' && <ProductModule initialSection="MASTERS" initialMasterTab="taxRates" />}
-          {dmsRoute === 'masters-states' && (
-            <PendingModuleView title="States Master" description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
-          )}
+          {dmsRoute === 'masters-price-books' && <PriceBooksView />}
+          {dmsRoute === 'masters-brands' && <BrandManager />}
+          {dmsRoute === 'masters-categories' && <CategoryManager />}
+          {dmsRoute === 'masters-units' && <UnitManager />}
+          {dmsRoute === 'masters-tax' && <TaxRateManager />}
+          {dmsRoute === 'masters-schemes' && <EmptyState title="Schemes are pending" description="Scheme setup and application are not available yet." />}
+          {dmsRoute === 'masters-states' && <EmptyState title="States master is pending" description="State records cannot be managed from this workspace yet." />}
 
           {/* Reports Routes */}
-          {(dmsRoute === 'reports-sales' ||
-            dmsRoute === 'reports-purchase' ||
-            dmsRoute === 'reports-stock' ||
-            dmsRoute === 'reports-outstanding' ||
-            dmsRoute === 'reports-collection' ||
-            dmsRoute === 'reports-notes') && <DmsDashboard reports />}
-          {(dmsRoute === 'reports-stock-transfer' ||
-            dmsRoute === 'reports-stock-adjustment' ||
-            dmsRoute === 'reports-gst' ||
-            dmsRoute === 'reports-return') && (
-            <PendingModuleView title={routeMeta.label} description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
-          )}
+          {REPORT_IDS.map((report) => dmsRoute === `reports-${report}` && <ReportLayout key={report} report={report} />)}
 
           {/* Settings Routes */}
           {dmsRoute === 'settings-company' && shop && (
-            <div className="sv-card">
+            <div className="sv-local-shop-stack">
+              <LocalShopManager />
+              <div className="sv-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                 <h2 className="sv-section-title" style={{ margin: 0 }}>Distributor Profile</h2>
               </div>
@@ -1659,10 +1674,8 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
                   <label className="sv-field-label">Phone</label>
                   <input value={phone} onChange={(e) => setPhone(e.target.value)} disabled={submitting} />
                 </div>
-                <div className="sv-field">
-                  <label className="sv-field-label">Address</label>
-                  <input value={address} onChange={(e) => setAddress(e.target.value)} disabled={submitting} />
-                </div>
+                <ShopAddressFields billing={address} shipping={shippingAddress} onBilling={setAddress}
+                  onShipping={setShippingAddress} disabled={submitting} />
                 <div className="sv-field">
                   <label className="sv-field-label">GSTIN</label>
                   <input value={gstNumber} onChange={(e) => setGstNumber(e.target.value)} disabled={submitting} />
@@ -1677,6 +1690,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
                   </button>
                 </div>
               </form>
+              </div>
             </div>
           )}
           {dmsRoute === 'settings-users' && <DmsUsersModule />}
@@ -2009,6 +2023,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
 
           {activeTab === 'settings' && (
             <div className="dashboard-grid">
+              <LocalShopManager />
               {/* Form Input Card */}
               <div className="card-surface">
                 <h3 style={{ margin: '0 0 1.25rem 0', fontSize: '1.15rem' }}>Update Profile Details</h3>
@@ -2039,17 +2054,8 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
                     {validationErrors.phone && <span className="form-error-msg" role="alert">{validationErrors.phone}</span>}
                   </div>
 
-                  <div className="form-group">
-                    <label htmlFor="settings-address">Shop Address</label>
-                    <textarea
-                      id="settings-address"
-                      className="form-input"
-                      style={{ resize: 'vertical', minHeight: '60px', fontFamily: 'inherit' }}
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      disabled={submitting}
-                    />
-                  </div>
+                  <ShopAddressFields billing={address} shipping={shippingAddress} onBilling={setAddress}
+                onShipping={setShippingAddress} disabled={submitting} />
 
                   <div className="form-group">
                     <label htmlFor="settings-gst">GST Number (Optional)</label>
@@ -2186,7 +2192,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
           {activeTab === 'credit-notes' && <CommercialNotesModule key="credit" kind="CREDIT" />}
           {activeTab === 'debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" />}
           {activeTab === 'payments' && <BankingModule />}
-          {activeTab === 'reports' && <DmsDashboard reports />}
+          {activeTab === 'reports' && <ReportLayout report="sales" />}
 
           {activeTab === 'import' && (
             <BulkImportModule preselectedType={preselectedImportType} onClearPreselect={() => setPreselectedImportType(null)} />

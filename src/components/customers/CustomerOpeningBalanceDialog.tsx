@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button, Input, Modal, Select, Textarea } from '../ui';
 import { CustomerOpeningBalanceType } from '../../../shared/models/customer';
 
 interface DialogProps {
@@ -61,23 +62,18 @@ export default function CustomerOpeningBalanceDialog({ customerId, customerName,
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-dialog card-surface" style={{ maxWidth: '480px', width: '100%' }}>
-        <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
-          <h3 style={{ margin: 0 }}>Post Opening Balance</h3>
-          <button type="button" className="close-btn" onClick={onClose} style={{ background: 'none', border: 'none', color: 'white', fontSize: '1.2rem', cursor: 'pointer' }}>&times;</button>
-        </div>
-
+    <Modal open title="Post Opening Balance" maxWidth={520} onClose={() => { if (!submitting) onClose(); }}>
+      <div className="sv-master-form">
         <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
           Customer: <strong>{customerName}</strong>
         </p>
 
-        {error && <div className="inline-error" style={{ marginBottom: '1rem' }}>{error}</div>}
+        {error && <div className="sv-field-error" role="alert" style={{ marginBottom: '1rem' }}>{error}</div>}
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div>
             <label className="form-label" htmlFor="ob-date">Opening Date</label>
-            <input
+            <Input
               id="ob-date"
               type="date"
               className="form-input"
@@ -88,10 +84,10 @@ export default function CustomerOpeningBalanceDialog({ customerId, customerName,
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+          <div className="sv-master-filters">
             <div>
               <label className="form-label" htmlFor="ob-amount">Amount (Rs)</label>
-              <input
+              <Input
                 id="ob-amount"
                 type="number"
                 step="0.01"
@@ -107,7 +103,7 @@ export default function CustomerOpeningBalanceDialog({ customerId, customerName,
 
             <div>
               <label className="form-label" htmlFor="ob-type">Balance Type</label>
-              <select
+              <Select
                 id="ob-type"
                 className="form-input"
                 value={balanceType}
@@ -117,13 +113,13 @@ export default function CustomerOpeningBalanceDialog({ customerId, customerName,
               >
                 <option value="RECEIVABLE">Receivable (Debit)</option>
                 <option value="ADVANCE">Advance (Credit)</option>
-              </select>
+              </Select>
             </div>
           </div>
 
           <div>
             <label className="form-label" htmlFor="ob-ref">Reference Number</label>
-            <input
+            <Input
               id="ob-ref"
               type="text"
               className="form-input"
@@ -137,7 +133,7 @@ export default function CustomerOpeningBalanceDialog({ customerId, customerName,
 
           <div>
             <label className="form-label" htmlFor="ob-notes">Notes</label>
-            <textarea
+            <Textarea
               id="ob-notes"
               className="form-input"
               rows={2}
@@ -148,16 +144,16 @@ export default function CustomerOpeningBalanceDialog({ customerId, customerName,
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>
-            <button type="button" className="app-btn" onClick={onClose} disabled={submitting}>
+          <div className="sv-master-footer">
+            <Button type="button"  onClick={onClose} disabled={submitting}>
               Cancel
-            </button>
-            <button type="submit" className="app-btn btn-primary" disabled={submitting}>
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
               {submitting ? 'Posting...' : 'Post Balance'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>
-    </div>
+    </Modal>
   );
 }

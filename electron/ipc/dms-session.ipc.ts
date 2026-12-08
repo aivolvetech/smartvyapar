@@ -42,12 +42,12 @@ export function registerDmsSessionIpc() {
       return { success: false, error: error instanceof Error ? error.message : 'Could not manage users.' };
     }
   });
-  handleBusinessIpc(IPC_CHANNELS.DMS_REPORT, () => {
+  handleBusinessIpc(IPC_CHANNELS.DMS_REPORT, (_event, filter?: import('../../shared/models/dms-report').DmsReportFilter) => {
     try {
       const shop = new ShopRepository().getShop();
       if (!shop) return { success: false, error: 'Distributor profile is required.' };
       const today = new Date().toISOString().slice(0, 10);
-      return { success: true, data: new DmsReportRepository().overview(shop.id, today) };
+      return { success: true, data: new DmsReportRepository().overview(shop.id, today, filter) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Distributor report failed.' };
     }

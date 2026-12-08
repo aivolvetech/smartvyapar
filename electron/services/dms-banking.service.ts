@@ -4,6 +4,7 @@ import { ShopRepository } from '../database/repositories/shop.repository';
 import { SupplierLedgerRepository } from '../database/repositories/supplier-ledger.repository';
 import { SupplierRepository } from '../database/repositories/supplier.repository';
 import { BANK_MODES, BankingRequest, BankingWorkspace } from '../../shared/models/dms-banking';
+import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { SalesService } from './sales.service';
 
 export class DmsBankingService {
@@ -75,7 +76,7 @@ export class DmsBankingService {
                   AND NOT EXISTS (SELECT 1 FROM BankMovement r WHERE r.reversalOf = m.id)
           `).get(shop.id, request.id) as {
             id: string; accountId: string; mode: string; amountPaise: number; paymentId: string | null;
-            supplierId: string | null; reconciledAt: string | null; transactionDate: string;
+            supplierId: string | null; salesReturnId: string | null; customerReceiptId: string | null; reconciledAt: string | null; transactionDate: string;
           } | undefined;
           if (!movement) throw new Error('Payment is unavailable or already reversed.');
           const now = new Date().toISOString();
@@ -84,10 +85,19 @@ export class DmsBankingService {
             db.prepare('UPDATE BankMovement SET reconciledAt = ?, reconciledBy = ? WHERE id = ?').run(now, actor, movement.id);
             break;
           }
+          if (movement.salesReturnId) throw new Error('Cancel the credit note in Sales Returns to reverse this refund.');
           const reason = request.reason.trim();
           if (!reason) throw new Error('Enter a reversal reason.');
           const reversalId = randomUUID();
           if (movement.paymentId) this.sales.reverseDmsReceipt(movement.paymentId, reason);
+          if (movement.customerReceiptId) {
+            const ledger = new CustomerLedgerRepository();
+            const receipt = ledger.findById(movement.customerReceiptId);
+            if (!receipt || receipt.shopId !== shop.id) throw new Error('Customer receipt is unavailable.');
+            ledger.create({ customerId: receipt.customerId, shopId: shop.id, entryType: 'RECEIPT_REVERSAL',
+              referenceType: 'BANK_MOVEMENT', referenceId: reversalId, referenceNumber: receipt.referenceNumber,
+              debitAmount: receipt.creditAmount, occurredAt: now, notes: reason });
+          }
           if (movement.supplierId) this.ledger.create({ supplierId: movement.supplierId, shopId: shop.id,
             entryType: 'ADJUSTMENT', referenceType: 'BANK_MOVEMENT', referenceId: reversalId,
             creditAmount: -movement.amountPaise / 100, occurredAt: now, notes: `Payment reversal: ${reason}` });
@@ -115,11 +125,15 @@ export class DmsBankingService {
     const suppliers = db.prepare(`SELECT s.id, s.name, SUM(l.creditAmount - l.debitAmount) AS outstanding
       FROM Supplier s JOIN SupplierLedgerEntry l ON l.supplierId = s.id WHERE l.shopId = ?
       GROUP BY s.id HAVING outstanding > 0 ORDER BY s.name`).all(shopId) as BankingWorkspace['suppliers'];
-    const movements = db.prepare(`SELECT m.*, a.name AS account, COALESCE(i.invoiceNumber, s.name, 'Reversal') AS source,
+    const movements = db.prepare(`SELECT m.*, COALESCE(m.reference, sr.refundReference) AS displayReference,
+      a.name AS account, COALESCE(i.invoiceNumber, s.name, sr.returnNumber, c.name, 'Reversal') AS source,
       EXISTS (SELECT 1 FROM BankMovement r WHERE r.reversalOf = m.id) AS reversed
       FROM BankMovement m JOIN BankAccount a ON a.id = m.accountId
       LEFT JOIN SalesPayment p ON p.id = m.paymentId LEFT JOIN SalesInvoice i ON i.id = p.salesInvoiceId
-      LEFT JOIN Supplier s ON s.id = m.supplierId WHERE a.shopId = ?
+      LEFT JOIN Supplier s ON s.id = m.supplierId LEFT JOIN SalesReturn sr ON sr.id = m.salesReturnId
+      LEFT JOIN CustomerLedgerEntry receipt ON receipt.id = m.customerReceiptId
+      LEFT JOIN Customer c ON c.id = receipt.customerId
+      WHERE a.shopId = ?
       ORDER BY m.transactionDate DESC, m.rowid DESC LIMIT 200`).all(shopId) as BankingWorkspace['movements'];
     return { accounts, invoices, suppliers, movements };
   }

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { CustomerListItem, CustomerFilter, CustomerType } from '../../../shared/models/customer';
-import CustomerStatusBadge from './CustomerStatusBadge';
+import { Button, DropdownMenu, EmptyState, Input, Pagination, Select, StatusBadge, Toast } from '../ui';
+import { ArrowDown, ArrowUp, ArrowUpDown, Plus } from 'lucide-react';
 import CustomerPaymentModal, { PaymentTabMode } from './CustomerPaymentModal';
 
 interface ListProps {
@@ -31,9 +32,11 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
 
   // Payment Modal state
   const [paymentCustomer, setPaymentCustomer] = useState<CustomerListItem | null>(null);
+  const [paymentMessage, setPaymentMessage] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentTabMode>('DUE');
 
   const handleOpenPayment = (item: CustomerListItem, mode: PaymentTabMode) => {
+    setPaymentMessage('');
     setPaymentCustomer(item);
     setPaymentMode(mode);
   };
@@ -95,21 +98,26 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
     setPage(1);
   };
 
+  function sortHeader(label: string, column: typeof sortBy) {
+    const direction = sortBy !== column ? 'none' : sortDirection === 'ASC' ? 'ascending' : 'descending';
+    const Icon = direction === 'none' ? ArrowUpDown : direction === 'ascending' ? ArrowUp : ArrowDown;
+    return <th scope="col" aria-sort={direction}>
+      <button className="sv-master-sort" type="button" onClick={() => handleSort(column)}>
+        {label} <Icon size={13} aria-hidden="true" />
+      </button>
+    </th>;
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       {/* Filters card */}
       <div className="card-surface" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0, fontSize: '1.15rem' }}>Search Filters</h3>
-          <button type="button" className="app-btn btn-primary" onClick={onCreate}>
-            + Add Customer
-          </button>
-        </div>
+        <div className="sv-master-list-actions"><Button variant="primary" onClick={onCreate}><Plus size={16} /> New Customer</Button></div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: '1rem' }}>
+        <div className="sv-master-filters">
           <div>
             <label className="form-label" htmlFor="filter-search">Search</label>
-            <input
+            <Input
               id="filter-search"
               type="text"
               className="form-input"
@@ -124,7 +132,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
 
           <div>
             <label className="form-label" htmlFor="filter-type">Customer Type</label>
-            <select
+            <Select
               id="filter-type"
               className="form-input"
               value={customerType}
@@ -139,12 +147,12 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
               <option value="DISTRIBUTOR">Distributor</option>
               <option value="CORPORATE">Corporate</option>
               <option value="WALK_IN">Walk-In</option>
-            </select>
+            </Select>
           </div>
 
           <div>
             <label className="form-label" htmlFor="filter-status">Status</label>
-            <select
+            <Select
               id="filter-status"
               className="form-input"
               value={isActive === 'ALL' ? 'ALL' : isActive ? 'true' : 'false'}
@@ -157,12 +165,12 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
               <option value="ALL">All Statuses</option>
               <option value="true">Active Only</option>
               <option value="false">Inactive Only</option>
-            </select>
+            </Select>
           </div>
 
           <div>
             <label className="form-label" htmlFor="filter-outstanding">Outstanding</label>
-            <select
+            <Select
               id="filter-outstanding"
               className="form-input"
               value={outstandingState}
@@ -175,7 +183,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
               <option value="DUE">Receivables (DUE)</option>
               <option value="ADVANCE">Advances (ADV)</option>
               <option value="ZERO">Zero Balances (ZERO)</option>
-            </select>
+            </Select>
           </div>
         </div>
       </div>
@@ -184,25 +192,17 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
 
       {/* Results grid */}
       <div className="card-surface" style={{ padding: '0 0 1rem 0' }}>
-        <div className="table-scroll">
-          <table className="data-table">
+        <div className="sv-table-wrap sv-master-table">
+          <table className="sv-table">
             <thead>
               <tr>
-                <th onClick={() => handleSort('customerCode')} style={{ cursor: 'pointer' }}>
-                  Code {sortBy === 'customerCode' && (sortDirection === 'ASC' ? '▲' : '▼')}
-                </th>
-                <th onClick={() => handleSort('name')} style={{ cursor: 'pointer' }}>
-                  Name {sortBy === 'name' && (sortDirection === 'ASC' ? '▲' : '▼')}
-                </th>
-                <th onClick={() => handleSort('customerType')} style={{ cursor: 'pointer' }}>
-                  Type {sortBy === 'customerType' && (sortDirection === 'ASC' ? '▲' : '▼')}
-                </th>
+                {sortHeader('Code', 'customerCode')}
+                {sortHeader('Name', 'name')}
+                {sortHeader('Type', 'customerType')}
                 <th>Phone</th>
                 <th>GSTIN</th>
                 <th>City / State</th>
-                <th onClick={() => handleSort('outstanding')} style={{ cursor: 'pointer', textAlign: 'right' }}>
-                  Outstanding (Rs) {sortBy === 'outstanding' && (sortDirection === 'ASC' ? '▲' : '▼')}
-                </th>
+                {sortHeader('Outstanding (INR)', 'outstanding')}
                 <th style={{ textAlign: 'center' }}>Payment</th>
                 <th>Status</th>
                 <th style={{ textAlign: 'right', paddingRight: '1rem' }}>Actions</th>
@@ -255,80 +255,23 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
                       {formattedOut}
                     </td>
                     <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      {item.isWalkIn ? (
-                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>-</span>
-                      ) : (
-                        <div style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center', justifyContent: 'center' }}>
-                          {isDue && (
-                            <button
-                              type="button"
-                              className="app-btn btn-sm"
-                              style={{
-                                background: '#10b981',
-                                color: '#ffffff',
-                                border: 'none',
-                                fontWeight: 600,
-                                padding: '0.25rem 0.55rem',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '3px'
-                              }}
-                              title="Receive Due Payment"
-                              onClick={() => handleOpenPayment(item, 'DUE')}
-                            >
-                              <span>💰</span> Pay Due
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="app-btn btn-sm"
-                            style={{
-                              background: '#3b82f6',
-                              color: '#ffffff',
-                              border: 'none',
-                              fontWeight: 500,
-                              padding: '0.25rem 0.55rem',
-                              borderRadius: '4px',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px'
-                            }}
-                            title="Receive Advance Payment"
-                            onClick={() => handleOpenPayment(item, 'ADVANCE')}
-                          >
-                            <span>+</span> Advance
-                          </button>
+                      {item.isActive && !item.isWalkIn ? (
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          {isDue && <Button size="sm" onClick={() => handleOpenPayment(item, 'DUE')}>Pay Due</Button>}
+                          <Button size="sm" variant="ghost" onClick={() => handleOpenPayment(item, 'ADVANCE')}>Advance</Button>
                         </div>
-                      )}
+                      ) : '?'}
                     </td>
                     <td>
-                      <CustomerStatusBadge active={item.isActive} />
+                      <StatusBadge status={item.isActive ? 'ACTIVE' : 'INACTIVE'} />
                     </td>
                     <td style={{ textAlign: 'right', paddingRight: '1rem' }}>
-                      <div style={{ display: 'inline-flex', gap: '0.25rem' }}>
-                        <button type="button" className="app-btn btn-sm" onClick={() => onView(item.id)}>
-                          View
-                        </button>
-                        <button type="button" className="app-btn btn-sm" onClick={() => onEdit(item)}>
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="app-btn btn-sm"
-                          disabled={item.isWalkIn}
-                          onClick={() => handleToggleActive(item.id, item.isActive)}
-                          style={{
-                            background: item.isActive ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)',
-                            color: item.isActive ? 'var(--text-error)' : 'var(--text-success)',
-                            border: 'none'
-                          }}
-                        >
-                          {item.isActive ? 'Disable' : 'Enable'}
-                        </button>
-                      </div>
+                      <DropdownMenu label={`Actions for ${item.name}`} items={[
+                        { key: 'view', label: 'View', onClick: () => onView(item.id) },
+                        { key: 'edit', label: 'Edit', onClick: () => onEdit(item) },
+                        { key: 'status', label: item.isActive ? 'Deactivate' : 'Activate', disabled: item.isWalkIn,
+                          danger: item.isActive, onClick: () => void handleToggleActive(item.id, item.isActive) },
+                      ]} />
                     </td>
                   </tr>
                 );
@@ -336,7 +279,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
               {items.length === 0 && !loading && (
                 <tr>
                   <td colSpan={10} style={{ textAlign: 'center', padding: '3rem var(--space-md)', color: 'var(--text-muted)' }}>
-                    No customer accounts found matching current query parameters.
+                    <EmptyState title="No customers found" />
                   </td>
                 </tr>
               )}
@@ -344,43 +287,17 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
           </table>
         </div>
 
-        {/* Paging controls */}
-        {totalPages > 1 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1rem 0 1rem', borderTop: '1px solid var(--border-color)', marginTop: '1rem' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              Showing {items.length} of {totalItems} customers
-            </span>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button
-                type="button"
-                className="app-btn"
-                disabled={page <= 1}
-                onClick={() => setPage(prev => Math.max(prev - 1, 1))}
-              >
-                Previous
-              </button>
-              <span style={{ alignSelf: 'center', fontSize: '0.9rem' }}>
-                Page {page} of {totalPages}
-              </span>
-              <button
-                type="button"
-                className="app-btn"
-                disabled={page >= totalPages}
-                onClick={() => setPage(prev => Math.min(prev + 1, totalPages))}
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
+        {totalPages > 1 && <Pagination page={page} totalPages={totalPages} totalItems={totalItems} onPageChange={setPage} />}
       </div>
 
+      <Toast message={paymentMessage} onDismiss={() => setPaymentMessage('')} />
       {paymentCustomer && (
         <CustomerPaymentModal
           customer={paymentCustomer}
           initialMode={paymentMode}
           onClose={() => setPaymentCustomer(null)}
-          onSuccess={() => {
+          onSuccess={(message) => {
+            setPaymentMessage(message);
             setPaymentCustomer(null);
             loadCustomers();
           }}

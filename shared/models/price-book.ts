@@ -10,3 +10,12 @@ export interface PriceBook {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface PriceBookPricePage {
+  hasNext: boolean;
+  items: {
+    id: string; productName: string; productCode: string; unit: string;
+    sellingPrice: number; wholesalePrice: number | null; mrp: number;
+    effectiveFrom: string; effectiveTo: string | null; status: 'ACTIVE' | 'INACTIVE' | 'SCHEDULED' | 'EXPIRED';
+  }[];
+}
