@@ -151,6 +151,7 @@ export interface PurchaseInvoiceLine {
 
 export interface PurchaseInvoice {
   id: string;
+  branchId?: string;
   shopId: string;
   supplierId: string;
   purchaseNumber: string;
@@ -223,6 +224,7 @@ export interface PurchaseCalculationResult {
 
 export interface PurchaseListItem {
   id: string;
+  branchId?: string;
   purchaseNumber: string;
   supplierId: string;
   supplierName: string;

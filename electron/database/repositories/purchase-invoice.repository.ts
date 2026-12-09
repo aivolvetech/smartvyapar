@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from './inventory-branch-scope';
+import { ShopRepository } from './shop.repository';
 import { getDatabaseConnection } from '../database-connection';
 import { RepositoryError } from './repository-errors';
 import {
@@ -22,6 +24,7 @@ function mapInvoice(row: any): PurchaseInvoice {
   return {
     id: row.id,
     shopId: row.shopId,
+    branchId: row.branchId,
     supplierId: row.supplierId,
     purchaseNumber: row.purchaseNumber,
     supplierInvoiceNumber: row.supplierInvoiceNumber || null,
@@ -53,6 +56,19 @@ function mapInvoice(row: any): PurchaseInvoice {
 }
 
 export class PurchaseInvoiceRepository {
+  constructor(private readonly scope?: InventoryBranchScope) {}
+
+  private readIds(): string {
+    const shop = new ShopRepository().getShop();
+    if (!shop) throw new RepositoryError('Company profile is required.');
+    return JSON.stringify(inventoryReadBranchIds(shop.id, this.scope));
+  }
+
+  private writeId(): string {
+    const shop = new ShopRepository().getShop();
+    if (!shop) throw new RepositoryError('Company profile is required.');
+    return inventoryWriteBranchId(shop.id, this.scope);
+  }
   public createDraft(input: {
     shopId: string;
     supplierId: string;
@@ -70,13 +86,14 @@ export class PurchaseInvoiceRepository {
       const now = new Date().toISOString();
       db.prepare(`
         INSERT INTO PurchaseInvoice (
-          id, shopId, supplierId, purchaseNumber, supplierInvoiceNumber,
+          id, shopId, branchId, supplierId, purchaseNumber, supplierInvoiceNumber,
           invoiceDate, dueDate, status, invoiceDiscountType, invoiceDiscountValue,
           notes, createdAt, updatedAt, version
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, 1)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, 1)
       `).run(
         id,
         input.shopId,
+        inventoryWriteBranchId(input.shopId, this.scope),
         input.supplierId,
         input.purchaseNumber,
         input.supplierInvoiceNumber || null,
@@ -105,14 +122,14 @@ export class PurchaseInvoiceRepository {
     totals: Pick<PurchaseInvoice, 'subtotal' | 'lineDiscountTotal' | 'invoiceDiscountTotal' | 'taxableAmount' | 'cgstTotal' | 'sgstTotal' | 'igstTotal' | 'cessTotal' | 'roundOff' | 'grandTotal'>;
   }): PurchaseInvoice {
     const db = getDatabaseConnection();
-    db.prepare(`
+    const result = db.prepare(`
       UPDATE PurchaseInvoice SET
         supplierId=?, supplierInvoiceNumber=?, invoiceDate=?, dueDate=?,
         invoiceDiscountType=?, invoiceDiscountValue=?, subtotal=?, lineDiscountTotal=?,
         invoiceDiscountTotal=?, taxableAmount=?, cgstTotal=?, sgstTotal=?, igstTotal=?,
         cessTotal=?, roundOff=?, grandTotal=?, outstandingAmount=?, notes=?,
         version=version+1, updatedAt=?
-      WHERE id=? AND status='DRAFT'
+      WHERE id=? AND branchId=? AND status='DRAFT'
     `).run(
       input.supplierId,
       input.supplierInvoiceNumber || null,
@@ -133,8 +150,9 @@ export class PurchaseInvoiceRepository {
       input.totals.grandTotal,
       input.notes || null,
       new Date().toISOString(),
-      id
+      id, this.writeId()
     );
+    if (result.changes !== 1) throw new RepositoryError('Purchase draft is outside the active branch or no longer editable.');
     const invoice = this.findById(id);
     if (!invoice) throw new RepositoryError('Purchase not found.');
     return invoice;
@@ -146,7 +164,7 @@ export class PurchaseInvoiceRepository {
       UPDATE PurchaseInvoice SET subtotal=?, lineDiscountTotal=?, invoiceDiscountTotal=?,
         taxableAmount=?, cgstTotal=?, sgstTotal=?, igstTotal=?, cessTotal=?,
         roundOff=?, grandTotal=?, outstandingAmount=?, version=version+1, updatedAt=?
-      WHERE id=? AND status='DRAFT'
+      WHERE id=? AND branchId=? AND status='DRAFT'
     `).run(
       totals.subtotal,
       totals.lineDiscountTotal,
@@ -160,7 +178,7 @@ export class PurchaseInvoiceRepository {
       totals.grandTotal,
       totals.grandTotal,
       new Date().toISOString(),
-      id
+      id, this.writeId()
     );
   }
 
@@ -170,8 +188,8 @@ export class PurchaseInvoiceRepository {
     const result = db.prepare(`
       UPDATE PurchaseInvoice
       SET status='POSTED', postedAt=?, outstandingAmount=grandTotal-paidAmount, version=version+1, updatedAt=?
-      WHERE id=? AND status='DRAFT'
-    `).run(now, now, id);
+      WHERE id=? AND branchId=? AND status='DRAFT'
+    `).run(now, now, id, this.writeId());
     if (result.changes !== 1) throw new RepositoryError('Purchase could not be posted.');
     return this.findById(id)!;
   }
@@ -183,21 +201,21 @@ export class PurchaseInvoiceRepository {
       UPDATE PurchaseInvoice
       SET status='CANCELLED', cancelledAt=?, cancellationReason=?, outstandingAmount=0,
           version=version+1, updatedAt=?
-      WHERE id=? AND status='POSTED'
-    `).run(now, reason, now, id);
+      WHERE id=? AND branchId=? AND status='POSTED'
+    `).run(now, reason, now, id, this.writeId());
     if (result.changes !== 1) throw new RepositoryError('Purchase could not be cancelled.');
     return this.findById(id)!;
   }
 
   public deleteDraft(id: string): void {
     const db = getDatabaseConnection();
-    const result = db.prepare('DELETE FROM PurchaseInvoice WHERE id=? AND status=?').run(id, 'DRAFT');
+    const result = db.prepare('DELETE FROM PurchaseInvoice WHERE id=? AND branchId=? AND status=?').run(id, this.writeId(), 'DRAFT');
     if (result.changes !== 1) throw new RepositoryError('Only draft purchases can be deleted.');
   }
 
   public findById(id: string): PurchaseInvoice | null {
     const db = getDatabaseConnection();
-    const row = db.prepare('SELECT * FROM PurchaseInvoice WHERE id=?').get(id);
+    const row = db.prepare('SELECT * FROM PurchaseInvoice WHERE id=? AND branchId IN (SELECT value FROM json_each(?))').get(id, this.readIds());
     return row ? mapInvoice(row) : null;
   }
 
@@ -213,8 +231,8 @@ export class PurchaseInvoiceRepository {
 
   public list(filter: PurchaseFilter): PurchaseListResult {
     const db = getDatabaseConnection();
-    const conditions: string[] = [];
-    const params: any[] = [];
+    const conditions: string[] = ['pi.branchId IN (SELECT value FROM json_each(?))'];
+    const params: any[] = [this.readIds()];
     if (filter.supplierId) {
       conditions.push('pi.supplierId=?');
       params.push(filter.supplierId);
@@ -245,7 +263,7 @@ export class PurchaseInvoiceRepository {
     const page = Math.max(filter.page, 1);
     const offset = (page - 1) * pageSize;
     const rows = db.prepare(`
-      SELECT pi.id, pi.purchaseNumber, pi.supplierId, s.name AS supplierName,
+      SELECT pi.id, pi.branchId, pi.purchaseNumber, pi.supplierId, s.name AS supplierName,
         pi.supplierInvoiceNumber, pi.invoiceDate, pi.dueDate, pi.status,
         pi.taxableAmount, (pi.cgstTotal + pi.sgstTotal + pi.igstTotal + pi.cessTotal) AS taxTotal,
         pi.grandTotal, pi.outstandingAmount, pi.updatedAt
@@ -255,6 +273,7 @@ export class PurchaseInvoiceRepository {
     `).all(...params, pageSize, offset) as any[];
     const items: PurchaseListItem[] = rows.map(row => ({
       id: row.id,
+      branchId: row.branchId,
       purchaseNumber: row.purchaseNumber,
       supplierId: row.supplierId,
       supplierName: row.supplierName,

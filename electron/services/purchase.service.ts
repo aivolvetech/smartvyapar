@@ -16,6 +16,7 @@ import {
   PurchaseListResult,
 } from '../../shared/models/supplier-purchase';
 import { InventoryService } from './inventory.service';
+import { type InventoryBranchScope, inventoryWriteBranchId, legacyInventoryBranchId } from '../database/repositories/inventory-branch-scope';
 import { PricingService } from './pricing.service';
 import { PurchaseCalculationService } from './purchase-calculation.service';
 import { PurchaseNumberService } from './purchase-number.service';
@@ -43,7 +44,7 @@ function sanitizeDraft(input: PurchaseDraftInput): PurchaseDraftInput {
 }
 
 export class PurchaseService {
-  private invoiceRepo = new PurchaseInvoiceRepository();
+  private invoiceRepo: PurchaseInvoiceRepository;
   private lineRepo = new PurchaseLineRepository();
   private supplierRepo = new SupplierRepository();
   private shopRepo = new ShopRepository();
@@ -52,9 +53,22 @@ export class PurchaseService {
   private reportRepo = new PurchaseReportRepository();
   private calculator = new PurchaseCalculationService();
   private numberService = new PurchaseNumberService();
-  private inventory = new InventoryService();
+  private inventory: InventoryService;
   private ledger = new SupplierLedgerService();
   private pricing = new PricingService();
+
+  constructor(private readonly scope?: InventoryBranchScope) {
+    this.invoiceRepo = new PurchaseInvoiceRepository(scope);
+    this.inventory = new InventoryService(scope);
+  }
+
+  // Financial posting remains legacy-only until supplier settlement, reports and exports are migrated.
+  private assertLegacyFinancialWrite(): void {
+    const shop = this.requireShop();
+    if (inventoryWriteBranchId(shop.id, this.scope) !== legacyInventoryBranchId(shop.id)) {
+      throw new Error('Purchase posting is not enabled for this branch yet.');
+    }
+  }
 
   public listPurchases(filter: PurchaseFilter): PurchaseListResult {
     return this.invoiceRepo.list(filter);
@@ -98,6 +112,7 @@ export class PurchaseService {
   }
 
   public updatePurchaseDraft(id: string, input: PurchaseDraftInput): PurchaseDetail {
+    inventoryWriteBranchId(this.requireShop().id, this.scope);
     const existing = this.invoiceRepo.findById(id);
     if (!existing) throw new Error('Purchase not found.');
     if (existing.status !== 'DRAFT') throw new Error('Only draft purchases can be edited.');
@@ -110,6 +125,7 @@ export class PurchaseService {
   }
 
   public deletePurchaseDraft(id: string): void {
+    inventoryWriteBranchId(this.requireShop().id, this.scope);
     const existing = this.invoiceRepo.findById(id);
     if (!existing) throw new Error('Purchase not found.');
     if (existing.status !== 'DRAFT') throw new Error('Only draft purchases can be deleted.');
@@ -121,6 +137,7 @@ export class PurchaseService {
   }
 
   public postPurchase(id: string): PurchaseDetail {
+    this.assertLegacyFinancialWrite();
     const db = getDatabaseConnection();
     return db.transaction(() => {
       const detail = this.getPurchaseById(id);
@@ -200,6 +217,7 @@ export class PurchaseService {
   }
 
   public cancelPurchase(id: string, input: CancelPurchaseInput): PurchaseDetail {
+    this.assertLegacyFinancialWrite();
     if (!input.reason?.trim()) throw new Error('Cancellation reason is required.');
     const db = getDatabaseConnection();
     return db.transaction(() => {
@@ -230,6 +248,7 @@ export class PurchaseService {
   }
 
   public getPurchaseDashboardSummary(): PurchaseDashboardSummary {
+    this.assertLegacyFinancialWrite();
     const shop = this.requireShop();
     return this.reportRepo.dashboardSummary(shop.id);
   }
