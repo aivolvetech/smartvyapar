@@ -13,6 +13,7 @@ export type SalesInvoiceDiscountType = 'NONE' | 'PERCENT' | 'AMOUNT';
 
 export interface SalesInvoice {
   id: string;
+  branchId?: string;
   shopId: string;
   customerId: string;
   draftReference: string;
@@ -156,6 +157,7 @@ export interface SalesHistoryFilter {
 
 export interface SalesHistoryItem {
   id: string;
+  branchId?: string;
   invoiceNumber: string | null;
   draftReference: string;
   invoiceDate: string;

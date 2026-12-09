@@ -1,16 +1,29 @@
 import { getDatabaseConnection } from '../database-connection';
+import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from './inventory-branch-scope';
 import { SalesHistoryFilter, SalesHistoryItem, SalesHistoryResult, SalesInvoice, SalesInvoiceStatus, SalesInvoiceDiscountType } from '../../../shared/models/sales';
 import { mapRowToSalesInvoice } from './row-mappers/sales.mapper';
 import { RepositoryError } from './repository-errors';
 
 export class SalesInvoiceRepository {
+  constructor(private readonly scope?: InventoryBranchScope) {}
+
+  private activeShopId(): string {
+    const shop = getDatabaseConnection().prepare('SELECT id FROM Shop LIMIT 1').get() as { id: string } | undefined;
+    if (!shop) throw new Error('Company profile is required.');
+    return shop.id;
+  }
+
+  private branches(shopId: string): string {
+    return JSON.stringify(inventoryReadBranchIds(shopId, this.scope));
+  }
+
   public listHistory(filter: SalesHistoryFilter): SalesHistoryResult {
     try {
       const db = getDatabaseConnection();
       const page = Math.max(1, Math.trunc(filter.page || 1));
       const pageSize = Math.min(200, Math.max(1, Math.trunc(filter.pageSize || 25)));
-      const where: string[] = ['si.shopId = ?'];
-      const params: Array<string | number> = [filter.shopId];
+      const where: string[] = ['si.shopId = ?', 'si.branchId IN (SELECT value FROM json_each(?))'];
+      const params: Array<string | number> = [filter.shopId, this.branches(filter.shopId)];
 
       if (filter.dateFrom) { where.push('si.invoiceDate >= ?'); params.push(filter.dateFrom); }
       if (filter.dateTo) { where.push('si.invoiceDate <= ?'); params.push(filter.dateTo); }
@@ -33,7 +46,7 @@ export class SalesInvoiceRepository {
         FROM SalesInvoice si WHERE ${whereSql}
       `).get(...params) as { count: number; sales: number; paid: number; outstanding: number; posted: number };
       const rows = db.prepare(`
-        SELECT si.id, si.invoiceNumber, si.draftReference, si.invoiceDate, si.postedAt,
+        SELECT si.id, si.branchId, si.invoiceNumber, si.draftReference, si.invoiceDate, si.postedAt,
                si.customerId, c.name AS customerName, c.customerCode, c.isWalkIn,
                si.grandTotal, si.paidAmount, si.outstandingAmount, si.paymentStatus,
                si.status, si.heldAt, si.cancelledAt, si.version
@@ -46,6 +59,7 @@ export class SalesInvoiceRepository {
 
       const items: SalesHistoryItem[] = rows.map(row => ({
         id: row.id,
+        branchId: row.branchId,
         invoiceNumber: row.invoiceNumber || null,
         draftReference: row.draftReference,
         invoiceDate: row.invoiceDate,
@@ -73,7 +87,8 @@ export class SalesInvoiceRepository {
   public findById(id: string): SalesInvoice | null {
     try {
       const db = getDatabaseConnection();
-      const row = db.prepare('SELECT * FROM SalesInvoice WHERE id = ?').get(id);
+      const shopId = this.activeShopId();
+      const row = db.prepare('SELECT * FROM SalesInvoice WHERE id = ? AND shopId = ? AND branchId IN (SELECT value FROM json_each(?))').get(id, shopId, this.branches(shopId));
       return row ? mapRowToSalesInvoice(row) : null;
     } catch (err: any) {
       throw new RepositoryError(`Failed to find sales invoice by id: ${err.message}`);
@@ -83,7 +98,7 @@ export class SalesInvoiceRepository {
   public findByDraftReference(shopId: string, draftReference: string): SalesInvoice | null {
     try {
       const db = getDatabaseConnection();
-      const row = db.prepare('SELECT * FROM SalesInvoice WHERE shopId = ? AND draftReference = ?').get(shopId, draftReference);
+      const row = db.prepare('SELECT * FROM SalesInvoice WHERE shopId = ? AND draftReference = ? AND branchId IN (SELECT value FROM json_each(?))').get(shopId, draftReference, this.branches(shopId));
       return row ? mapRowToSalesInvoice(row) : null;
     } catch (err: any) {
       throw new RepositoryError(`Failed to find sales invoice by draftReference: ${err.message}`);
@@ -111,14 +126,14 @@ export class SalesInvoiceRepository {
           invoiceDiscountType, invoiceDiscountValue, invoiceDiscountTotal,
           taxableAmount, cgstTotal, sgstTotal, igstTotal, cessTotal, roundOff, grandTotal,
           paidAmount, outstandingAmount, changeAmount, notes, heldAt, postedAt, cancelledAt,
-          cancellationReason, createdAt, updatedAt, version, posOwnerUserId
+          cancellationReason, createdAt, updatedAt, version, posOwnerUserId, branchId
         ) VALUES (
           ?, ?, ?, ?, NULL, ?, NULL,
           ?, 'UNPAID', 'POS', 0, 0,
           'NONE', 0, 0,
           0, 0, 0, 0, 0, 0, 0,
           0, 0, 0, ?, NULL, NULL, NULL,
-          NULL, ?, ?, 1, ?
+          NULL, ?, ?, 1, ?, ?
         )
       `).run(
         input.id,
@@ -130,7 +145,8 @@ export class SalesInvoiceRepository {
         input.notes ?? null,
         input.createdAt,
         input.updatedAt,
-        input.posOwnerUserId ?? null
+        input.posOwnerUserId ?? null,
+        inventoryWriteBranchId(input.shopId, this.scope)
       );
 
       const row = db.prepare('SELECT * FROM SalesInvoice WHERE id = ?').get(input.id);
@@ -185,7 +201,7 @@ export class SalesInvoiceRepository {
           cancellationReason = ?,
           updatedAt = ?,
           version = version + 1
-        WHERE id = ? AND version = ?
+        WHERE id = ? AND version = ? AND shopId = ? AND branchId = ?
       `).run(
         invoice.customerId,
         invoice.invoiceNumber,
@@ -225,7 +241,9 @@ export class SalesInvoiceRepository {
         invoice.cancellationReason,
         invoice.updatedAt,
         invoice.id,
-        invoice.version
+        invoice.version,
+        invoice.shopId,
+        inventoryWriteBranchId(invoice.shopId, this.scope)
       );
 
       if (result.changes === 0) {
@@ -242,9 +260,9 @@ export class SalesInvoiceRepository {
       const db = getDatabaseConnection();
       const rows = db.prepare(`
         SELECT * FROM SalesInvoice 
-        WHERE shopId = ? AND status IN ('DRAFT', 'HELD')
+        WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?)) AND status IN ('DRAFT', 'HELD')
         ORDER BY createdAt DESC
-      `).all(shopId);
+      `).all(shopId, this.branches(shopId));
       return rows.map(mapRowToSalesInvoice);
     } catch (err: any) {
       throw new RepositoryError(`Failed to list draft/held invoices: ${err.message}`);
@@ -254,7 +272,9 @@ export class SalesInvoiceRepository {
   public delete(id: string): void {
     try {
       const db = getDatabaseConnection();
-      db.prepare('DELETE FROM SalesInvoice WHERE id = ?').run(id);
+      const shopId = this.activeShopId();
+      const result = db.prepare("DELETE FROM SalesInvoice WHERE id = ? AND shopId = ? AND branchId = ? AND status IN ('DRAFT','HELD')").run(id, shopId, inventoryWriteBranchId(shopId, this.scope));
+      if (result.changes !== 1) throw new Error('Draft invoice is unavailable in the active branch.');
     } catch (err: any) {
       throw new RepositoryError(`Failed to delete sales invoice: ${err.message}`);
     }

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import type { CustomerPaymentOptions, RecordCustomerPaymentInput } from '../../shared/types/ipc';
 import { ensureDefaultBankAccount, toBankMode } from './bank-account.helper';
 import { getDatabaseConnection } from '../database/database-connection';
+import type { InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { CustomerRepository } from '../database/repositories/customer.repository';
 import { ShopRepository } from '../database/repositories/shop.repository';
@@ -19,7 +20,8 @@ function money(value: number): number {
 }
 
 export class CustomerLedgerService {
-  private repo = new CustomerLedgerRepository();
+  private repo: CustomerLedgerRepository;
+  constructor(scope?: InventoryBranchScope) { this.repo = new CustomerLedgerRepository(scope); }
   private customerRepo = new CustomerRepository();
   private shopRepo = new ShopRepository();
 

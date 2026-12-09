@@ -2,6 +2,7 @@ import { calculateLineWeight, type LineWeight } from '../../shared/models/weight
 import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
+import { inventoryReadBranchIds, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { SalesInvoiceRepository } from '../database/repositories/sales-invoice.repository';
 import { SalesLineRepository } from '../database/repositories/sales-line.repository';
 import { CustomerRepository } from '../database/repositories/customer.repository';
@@ -52,7 +53,7 @@ function money(value: number): number {
 }
 
 export class SalesService {
-  private salesInvoiceRepo = new SalesInvoiceRepository();
+  private salesInvoiceRepo: SalesInvoiceRepository;
   private salesLineRepo = new SalesLineRepository();
   private customerRepo = new CustomerRepository();
   private productRepo = new ProductRepository();
@@ -63,9 +64,15 @@ export class SalesService {
   private barcodeResolutionService = new SalesBarcodeResolutionService();
   private sequenceRepo = new DocumentSequenceRepository();
   private numberSeriesRepo = new NumberSeriesRepository();
-  private inventoryTxRepo = new InventoryTransactionRepository();
-  private customerLedgerRepo = new CustomerLedgerRepository();
+  private inventoryTxRepo: InventoryTransactionRepository;
+  private customerLedgerRepo: CustomerLedgerRepository;
   private shopRepo = new ShopRepository();
+
+  constructor(private readonly scope?: InventoryBranchScope) {
+    this.salesInvoiceRepo = new SalesInvoiceRepository(scope);
+    this.inventoryTxRepo = new InventoryTransactionRepository(scope);
+    this.customerLedgerRepo = new CustomerLedgerRepository(scope);
+  }
 
   /**
    * Helper to verify a Customer exists, belongs to the Shop, and is active.
@@ -201,8 +208,8 @@ export class SalesService {
         SELECT COALESCE(SUM(quantity), 0) AS q
         FROM InventoryTransaction
         WHERE shopId = ? AND productId = ?
-          AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = InventoryTransaction.shopId)
-      `).get(invoice.shopId, line.productId) as { q: number } | undefined;
+          AND branchId IN (SELECT value FROM json_each(?))
+      `).get(invoice.shopId, line.productId, JSON.stringify(inventoryReadBranchIds(invoice.shopId, this.scope))) as { q: number } | undefined;
       const advisoryStock = stockRow ? stockRow.q : 0;
 
       // Resolve warnings and priceSource for line item
@@ -647,9 +654,9 @@ export class SalesService {
         (SELECT COALESCE(SUM(quantity), 0) FROM SalesInvoiceLine WHERE salesInvoiceId = si.id) AS totalQty
       FROM SalesInvoice si
       JOIN Customer c ON c.id = si.customerId
-      WHERE si.shopId = ? AND (? IS NULL OR si.posOwnerUserId = ?) AND (si.status = 'HELD' OR si.status = 'DRAFT')
+      WHERE si.shopId = ? AND si.branchId IN (SELECT value FROM json_each(?)) AND (? IS NULL OR si.posOwnerUserId = ?) AND (si.status = 'HELD' OR si.status = 'DRAFT')
       ORDER BY COALESCE(si.heldAt, si.createdAt) DESC
-    `).all(shopId, posOwnerUserId ?? null, posOwnerUserId ?? null) as any[];
+    `).all(shopId, JSON.stringify(inventoryReadBranchIds(shopId, this.scope)), posOwnerUserId ?? null, posOwnerUserId ?? null) as any[];
 
     return rows.map(r => ({
       id: r.id,
@@ -1632,8 +1639,8 @@ export class SalesService {
               SELECT COALESCE(SUM(quantity), 0) AS q
               FROM InventoryTransaction
               WHERE shopId = ? AND productId = ?
-          AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = InventoryTransaction.shopId)
-            `).get(invoice.shopId, line.productId) as { q: number } | undefined;
+          AND branchId IN (SELECT value FROM json_each(?))
+            `).get(invoice.shopId, line.productId, JSON.stringify(inventoryReadBranchIds(invoice.shopId, this.scope))) as { q: number } | undefined;
             const currentStock = stockRow ? stockRow.q : 0;
 
             const shop = this.shopRepo.getShop();

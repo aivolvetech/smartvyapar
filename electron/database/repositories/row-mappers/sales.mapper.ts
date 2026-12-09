@@ -4,6 +4,7 @@ export function mapRowToSalesInvoice(row: any): SalesInvoice {
   return {
     id: row.id,
     shopId: row.shopId,
+    branchId: row.branchId,
     customerId: row.customerId,
     draftReference: row.draftReference,
     invoiceNumber: row.invoiceNumber || null,
