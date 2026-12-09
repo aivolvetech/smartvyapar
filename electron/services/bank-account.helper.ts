@@ -72,6 +72,10 @@ export function recordSalesBankMovement(
     .get(params.paymentId);
   if (existing) return;
 
+  // Derive ownership from the persisted payment/invoice, not renderer input.
+  const invoice = db.prepare(`SELECT i.branchId FROM SalesPayment p JOIN SalesInvoice i ON i.id=p.salesInvoiceId
+    WHERE p.id=? AND i.shopId=?`).get(params.paymentId, params.shopId) as {branchId:string} | undefined;
+  if (!invoice?.branchId) throw new Error('Sales payment branch is unavailable.');
   const kind: 'CASH' | 'BANK' = params.paymentMode === 'CASH' ? 'CASH' : 'BANK';
   const accountId = ensureDefaultBankAccount(db, params.shopId, kind);
   const mode = toBankMode(params.paymentMode);
@@ -87,8 +91,8 @@ export function recordSalesBankMovement(
   }
 
   db.prepare(
-    `INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reference, paymentId, supplierId, recordedBy)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+    `INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reference, paymentId, supplierId, recordedBy, branchId)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
   ).run(
     randomUUID(),
     accountId,
@@ -98,5 +102,6 @@ export function recordSalesBankMovement(
     reference,
     params.paymentId,
     params.recordedBy,
+    invoice.branchId,
   );
 }

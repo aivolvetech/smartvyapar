@@ -2,7 +2,7 @@ import { calculateLineWeight, type LineWeight } from '../../shared/models/weight
 import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
-import { inventoryReadBranchIds, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { SalesInvoiceRepository } from '../database/repositories/sales-invoice.repository';
 import { SalesLineRepository } from '../database/repositories/sales-line.repository';
 import { CustomerRepository } from '../database/repositories/customer.repository';
@@ -2109,7 +2109,7 @@ export class SalesService {
       const paid = Math.round(invoice.paidAmount * 100) - Math.round(payment.amount * 100);
       if (paid < 0) throw new Error('Receipt amount exceeds the invoice paid amount.');
       const now = new Date().toISOString();
-      new CustomerLedgerService().recordReceiptReversal({
+      new CustomerLedgerService(this.scope).recordReceiptReversal({
         customerId: invoice.customerId, shopId: invoice.shopId, paymentId, invoiceId: invoice.id,
         invoiceNumber: invoice.invoiceNumber, amount: payment.amount, occurredAt: now, reason,
       });
@@ -2198,17 +2198,19 @@ export class SalesService {
           // Programmatic check: verify if a reversal already exists for this transaction
           const existingReversal = db.prepare('SELECT id FROM InventoryTransaction WHERE reversalOfTransactionId = ?').get(line.inventoryTransactionId);
           if (!existingReversal) {
-            const origTx = db.prepare('SELECT * FROM InventoryTransaction WHERE id = ?').get(line.inventoryTransactionId) as any;
+            const origTx = db.prepare('SELECT * FROM InventoryTransaction WHERE id = ? AND shopId = ? AND branchId = ? AND productId = ?').get(line.inventoryTransactionId, invoice.shopId, inventoryWriteBranchId(invoice.shopId, this.scope), line.productId) as any;
+            if (!origTx) throw new Error('Original stock movement is outside the invoice branch.');
             if (origTx) {
               const reversalQty = -origTx.quantity;
               db.prepare(`
                 INSERT INTO InventoryTransaction (
-                  id, shopId, productId, transactionType, quantity, unitCost, totalCost,
+                  id, shopId, branchId, productId, transactionType, quantity, unitCost, totalCost,
                   referenceType, referenceId, referenceNumber, reversalOfTransactionId, occurredAt, postedAt, createdAt, updatedAt, version
-                ) VALUES (?, ?, ?, 'REVERSAL', ?, ?, ?, 'SALES_INVOICE', ?, ?, ?, ?, ?, ?, ?, 1)
+                ) VALUES (?, ?, ?, ?, 'REVERSAL', ?, ?, ?, 'SALES_INVOICE', ?, ?, ?, ?, ?, ?, ?, 1)
               `).run(
                 crypto.randomUUID(),
                 invoice.shopId,
+                inventoryWriteBranchId(invoice.shopId, this.scope),
                 line.productId,
                 reversalQty,
                 origTx.unitCost || 0,
@@ -2233,13 +2235,14 @@ export class SalesService {
         JOIN BankMovement m ON m.paymentId = p.id
         WHERE p.salesInvoiceId = ? AND p.paymentMode != 'CREDIT' AND p.status = 'CAPTURED'
           AND p.paymentSource = 'SALE_CHECKOUT' AND m.reversalOf IS NULL
+          AND m.branchId = ?
           AND NOT EXISTS (SELECT 1 FROM BankMovement r WHERE r.reversalOf = m.id)
-      `).all(invoiceId) as Array<{ id: string; accountId: string; mode: string; amountPaise: number }>;
+      `).all(invoiceId, inventoryWriteBranchId(invoice.shopId, this.scope)) as Array<{ id: string; accountId: string; mode: string; amountPaise: number }>;
 
       for (const m of checkoutMovements) {
         db.prepare(
-          `INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reversalOf, recordedBy, reason)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reversalOf, recordedBy, reason, branchId)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           crypto.randomUUID(),
           m.accountId,
@@ -2248,7 +2251,8 @@ export class SalesService {
           today,
           m.id,
           actor,
-          `Sale cancelled: ${reason.trim()}`
+          `Sale cancelled: ${reason.trim()}`,
+          inventoryWriteBranchId(invoice.shopId, this.scope)
         );
       }
 
@@ -2334,42 +2338,43 @@ export class SalesService {
     }
 
     const db = getDatabaseConnection();
+    const branches = JSON.stringify(inventoryReadBranchIds(shopId, this.scope));
 
     // 1. Gross Sales: Sum of grandTotal for posted invoices in range (includes cancelled ones for gross sales)
     const grossRow = db.prepare(`
       SELECT COALESCE(SUM(grandTotal), 0) AS total
       FROM SalesInvoice
-      WHERE shopId = ? AND postedAt IS NOT NULL
+      WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?)) AND postedAt IS NOT NULL
         AND substr(postedAt, 1, 10) >= ?
         AND substr(postedAt, 1, 10) <= ?
-    `).get(shopId, fromStr, toStr) as { total: number };
+    `).get(shopId, branches, fromStr, toStr) as { total: number };
 
     // 2. Cancelled Sales: Sum of grandTotal for cancelled invoices where cancelledAt is in range
     const cancelledRow = db.prepare(`
       SELECT COALESCE(SUM(grandTotal), 0) AS total
       FROM SalesInvoice
-      WHERE shopId = ? AND status = 'CANCELLED' AND cancelledAt IS NOT NULL
+      WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?)) AND status = 'CANCELLED' AND cancelledAt IS NOT NULL
         AND substr(cancelledAt, 1, 10) >= ?
         AND substr(cancelledAt, 1, 10) <= ?
-    `).get(shopId, fromStr, toStr) as { total: number };
+    `).get(shopId, branches, fromStr, toStr) as { total: number };
 
     // 3. Collections: Sum of captured non-credit payments in range
     const collectionsRow = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) AS total
       FROM SalesPayment
-      WHERE salesInvoiceId IN (SELECT id FROM SalesInvoice WHERE shopId = ?)
+      WHERE salesInvoiceId IN (SELECT id FROM SalesInvoice WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?)))
         AND status = 'CAPTURED'
         AND paymentMode != 'CREDIT'
         AND substr(paymentDate, 1, 10) >= ?
         AND substr(paymentDate, 1, 10) <= ?
-    `).get(shopId, fromStr, toStr) as { total: number };
+    `).get(shopId, branches, fromStr, toStr) as { total: number };
 
     // 4. Current Receivables: Ledger-derived total balance (not limited to date range)
     const receivablesRow = db.prepare(`
       SELECT COALESCE(SUM(debitAmount), 0) - COALESCE(SUM(creditAmount), 0) AS balance
       FROM CustomerLedgerEntry
-      WHERE shopId = ?
-    `).get(shopId) as { balance: number };
+      WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?))
+    `).get(shopId, branches) as { balance: number };
 
     const grossSales = money(grossRow.total || 0);
     const cancelledSales = money(cancelledRow.total || 0);

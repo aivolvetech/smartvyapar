@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import type { CustomerPaymentOptions, RecordCustomerPaymentInput } from '../../shared/types/ipc';
 import { ensureDefaultBankAccount, toBankMode } from './bank-account.helper';
 import { getDatabaseConnection } from '../database/database-connection';
-import type { InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { CustomerRepository } from '../database/repositories/customer.repository';
 import { ShopRepository } from '../database/repositories/shop.repository';
@@ -21,7 +21,7 @@ function money(value: number): number {
 
 export class CustomerLedgerService {
   private repo: CustomerLedgerRepository;
-  constructor(scope?: InventoryBranchScope) { this.repo = new CustomerLedgerRepository(scope); }
+  constructor(private readonly scope?: InventoryBranchScope) { this.repo = new CustomerLedgerRepository(scope); }
   private customerRepo = new CustomerRepository();
   private shopRepo = new ShopRepository();
 
@@ -245,8 +245,8 @@ export class CustomerLedgerService {
     const { customer, shop } = this.paymentCustomer(customerId);
     const invoices = getDatabaseConnection().prepare(`
       SELECT id, invoiceNumber, invoiceDate, outstandingAmount FROM SalesInvoice
-      WHERE shopId = ? AND customerId = ? AND status = 'POSTED' AND outstandingAmount > 0
-      ORDER BY invoiceDate, invoiceNumber, id`).all(shop.id, customer.id) as CustomerPaymentOptions['invoices'];
+      WHERE shopId = ? AND customerId = ? AND branchId IN (SELECT value FROM json_each(?)) AND status = 'POSTED' AND outstandingAmount > 0
+      ORDER BY invoiceDate, invoiceNumber, id`).all(shop.id, customer.id, JSON.stringify(inventoryReadBranchIds(shop.id, this.scope))) as CustomerPaymentOptions['invoices'];
     const invoiceDue = invoices.reduce((total, invoice) => total + Math.round(invoice.outstandingAmount * 100), 0);
     const ledgerDue = Math.round(this.repo.getOutstanding(customer.id).outstanding * 100);
     return { invoices, accountDue: Math.max(0, ledgerDue - invoiceDue) / 100 };
@@ -287,8 +287,8 @@ export class CustomerLedgerService {
         notes: input.notes?.trim() || `${input.isAdvance ? 'Advance' : 'Account payment'} received via ${input.paymentMode}`,
       });
       db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate,
-        reference, customerReceiptId, recordedBy) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(paymentId, accountId, toBankMode(input.paymentMode), paise, today, reference, entry.id, actor);
+        reference, customerReceiptId, recordedBy, branchId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(paymentId, accountId, toBankMode(input.paymentMode), paise, today, reference, entry.id, actor, inventoryWriteBranchId(shop.id, this.scope));
       return entry;
     }).immediate();
   }
