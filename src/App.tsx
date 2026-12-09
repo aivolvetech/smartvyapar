@@ -1825,14 +1825,14 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
                           <Button onClick={() => setDraftLogo('')} disabled={submitting}>Remove logo</Button>
                         </>}
                       </FormField>
-                      <FormField label="Phone">
-                        <input value={phone} onChange={(e) => setPhone(e.target.value)} disabled={submitting} />
+                      <FormField label="Phone" htmlFor="company-phone">
+                        <Input id="company-phone" value={phone} onChange={(e) => setPhone(e.target.value)} disabled={submitting} />
                       </FormField>
-                      <FormField label="GSTIN">
-                        <input value={gstNumber} onChange={(e) => setGstNumber(e.target.value)} disabled={submitting} />
+                      <FormField label="GSTIN" htmlFor="company-gstin">
+                        <Input id="company-gstin" value={gstNumber} onChange={(e) => setGstNumber(e.target.value)} disabled={submitting} />
                       </FormField>
-                      <FormField label="Merchant UPI ID">
-                        <input value={merchantUpiId} onChange={(e) => setMerchantUpiId(e.target.value)} disabled={submitting} />
+                      <FormField label="Merchant UPI ID" htmlFor="company-upi">
+                        <Input id="company-upi" value={merchantUpiId} onChange={(e) => setMerchantUpiId(e.target.value)} disabled={submitting} />
                       </FormField>
                     </FormGrid>
                   </FormSection>
@@ -1854,7 +1854,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'settings-branches' && (
             <BranchManagementView readOnly={!has('branches.editDraft')} onBranchesChanged={() => void refreshBranchContext()} />
           )}
-          {dmsRoute === 'settings-users' && <DmsUsersModule onFeaturesSaved={setDisabledFeatures} />}
+          {dmsRoute === 'settings-users' && <DmsUsersModule onFeaturesSaved={setDisabledFeatures} currentUsername={username} />}
           {dmsRoute === 'settings-number-series' && <NumberSeriesSettings />}
           {dmsRoute === 'settings-invoice' && shop && (
             <InvoiceSettingsView shop={shop} onSaved={(updated) => setShop(updated)} />

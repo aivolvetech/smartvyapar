@@ -23,9 +23,7 @@ export class BranchContextService {
     if (!user) return [];
     const db = getDatabaseConnection();
     const ids = db.prepare('SELECT branchId FROM DmsUserBranch WHERE userId = ?').all(user.userId) as { branchId: string }[];
-    if (ids.length) return ids.map(row => row.branchId);
-    const company = db.prepare('SELECT legacyBranchId FROM Shop LIMIT 1').get() as { legacyBranchId: string | null } | undefined;
-    return company?.legacyBranchId ? [company.legacyBranchId] : [];
+    return ids.map(row => row.branchId);
   }
 
   public getContext(senderId: number): BranchContextState | null {

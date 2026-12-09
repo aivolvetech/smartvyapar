@@ -1,4 +1,4 @@
-import { ROLE_TEMPLATES, templateCapabilities, type Capability } from '../../shared/models/feature-control';
+import { DELEGATABLE_CAPABILITIES, ROLE_TEMPLATES, templateCapabilities, type Capability } from '../../shared/models/feature-control';
 import type Database from 'better-sqlite3-multiple-ciphers';
 import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 import { existsSync } from 'fs';
@@ -66,9 +66,17 @@ export function seedDemoUsers(): void {
       [`order${String(i + 1).padStart(2, '0')}`, 'ORDER_CREATION', 'VyaparDemoOrder!']),
   ];
   db.transaction(() => {
+    const shop = db.prepare('SELECT legacyBranchId FROM Shop LIMIT 1').get() as { legacyBranchId: string | null } | undefined;
+    const assignBranch = shop?.legacyBranchId
+      ? db.prepare('INSERT OR IGNORE INTO DmsUserBranch (userId, branchId) VALUES (?, ?)')
+      : null;
     for (const [name, role, password] of users) {
       if (exists.get(name)) continue;
       insert.run(name, role, ...credentials(password));
+      if (role !== 'ADMIN' && assignBranch && shop?.legacyBranchId) {
+        const created = db.prepare('SELECT userId FROM DmsUser WHERE username = ?').get(name) as { userId: string } | undefined;
+        if (created) assignBranch.run(created.userId, shop.legacyBranchId);
+      }
     }
   })();
 }
@@ -144,8 +152,35 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
       const audit = db.prepare('INSERT INTO DmsUserEvent (username, actor, action) VALUES (?, ?, ?)');
       if (action === 'create') {
         if (exists) throw new Error('This username already exists.');
-        db.prepare('INSERT INTO DmsUser (username, role, salt, passwordHash, profile, mustChangePassword) VALUES (?, ?, ?, ?, ?, 1)')
-          .run(username, request.role, ...credentials(request.password), profile ?? null);
+        const isActive = request.isActive === undefined ? 1 : Number(Boolean(request.isActive));
+        db.prepare('INSERT INTO DmsUser (username, role, isActive, salt, passwordHash, profile, mustChangePassword) VALUES (?, ?, ?, ?, ?, ?, 1)')
+          .run(username, request.role, isActive, ...credentials(request.password), profile ?? null);
+        const created = db.prepare('SELECT userId FROM DmsUser WHERE username = ?').get(username) as { userId: string };
+        if (request.customRoleId) {
+          if (!db.prepare(`
+            SELECT 1 FROM DmsCustomRole WHERE id = ? AND shopId = (SELECT id FROM Shop LIMIT 1)
+              AND baseRole = ? AND COALESCE(templateId, baseRole) = ? AND isActive = 1
+          `).get(request.customRoleId, request.role, template)) throw new Error('Select an active custom role for the chosen base role.');
+          db.prepare('UPDATE DmsUser SET customRoleId = ? WHERE userId = ?').run(request.customRoleId, created.userId);
+        }
+        if (request.managerId) {
+          if (typeof request.managerId !== 'string' || !db.prepare(
+            'SELECT 1 FROM DmsUser WHERE userId = ? AND isActive = 1',
+          ).get(request.managerId)) throw new Error('Choose an active reporting manager.');
+          db.prepare('UPDATE DmsUser SET managerId = ? WHERE userId = ?').run(request.managerId, created.userId);
+        }
+        if (request.deniedPermissions?.length) {
+          const domain = request.customRoleId ? DELEGATABLE_CAPABILITIES : (template ? templateCapabilities(template) : []);
+          if (request.deniedPermissions.some(act => !domain.includes(act) || act === 'branches.view')) {
+            throw new Error('Choose restrictable actions in the user’s role.');
+          }
+          db.prepare('UPDATE DmsUser SET deniedPermissions = ? WHERE userId = ?')
+            .run(JSON.stringify([...new Set(request.deniedPermissions)]), created.userId);
+        }
+        if (request.branchIds?.length) updateUserBranches(created.userId, request.branchIds, request.defaultBranchId);
+        if (request.bankAccountIds?.length) updateUserAccounts(created.userId, request.bankAccountIds);
+        if (request.customerCodes?.length) updateUserCustomers(created.userId, request.customerCodes);
+        if (request.stockLocationIds?.length) updateUserStockLocations(created.userId, request.stockLocationIds);
         audit.run(username, actor, 'CREATED');
       } else {
         if (!exists) throw new Error('User was not found.');
@@ -180,7 +215,10 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
             db.prepare('UPDATE DmsUser SET managerId = ? WHERE userId = ?').run(request.managerId, exists.userId);
           }
           if (request.deniedPermissions !== undefined) {
-            const domain = template ? templateCapabilities(template) : [];
+            const hasCustomRole = request.customRoleId !== undefined
+              ? Boolean(request.customRoleId)
+              : Boolean((db.prepare('SELECT customRoleId FROM DmsUser WHERE userId = ?').get(exists.userId) as { customRoleId: string | null } | undefined)?.customRoleId);
+            const domain = hasCustomRole ? DELEGATABLE_CAPABILITIES : (template ? templateCapabilities(template) : []);
             if (!Array.isArray(request.deniedPermissions) ||
                 request.deniedPermissions.some(action => !domain.includes(action) || action === 'branches.view')) {
               throw new Error('Choose restrictable actions in the user?s base role.');
@@ -282,14 +320,13 @@ function readUserProfile(input?: DmsUserProfile): string | undefined {
 function updateUserStockLocations(userId: string, locationIds: string[]): void {
   const db = getDatabaseConnection();
   const find = db.prepare(`
-    SELECT 1 FROM StockLocation l JOIN Shop s ON s.id = l.shopId
-    WHERE l.id = ? AND l.isActive = 1 AND (
-      EXISTS (SELECT 1 FROM DmsUserBranch WHERE userId = ? AND branchId = l.branchId)
-      OR (l.branchId = s.legacyBranchId AND NOT EXISTS (SELECT 1 FROM DmsUserBranch WHERE userId = ?))
+    SELECT 1 FROM StockLocation l
+    WHERE l.id = ? AND l.isActive = 1 AND EXISTS (
+      SELECT 1 FROM DmsUserBranch WHERE userId = ? AND branchId = l.branchId
     )
   `);
   if (!Array.isArray(locationIds) || locationIds.length > 250 ||
-      locationIds.some(id => typeof id !== 'string' || !find.get(id, userId, userId))) {
+      locationIds.some(id => typeof id !== 'string' || !find.get(id, userId))) {
     throw new Error('Choose active stock locations in the user’s assigned branches.');
   }
   db.prepare('DELETE FROM DmsUserStockLocation WHERE userId = ?').run(userId);

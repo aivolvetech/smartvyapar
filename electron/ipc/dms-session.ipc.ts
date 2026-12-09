@@ -1,6 +1,6 @@
 import { implementedFeatures } from './business-capabilities';
 import { manageFeaturePolicy, manageCustomRoles, featureAccessAllowed, resolveBankingScope } from '../services/feature-control.service';
-import { templateCapabilities, type FeatureControlRequest, type CustomRoleRequest } from '../../shared/models/feature-control';
+import { DELEGATABLE_CAPABILITIES, templateCapabilities, type FeatureControlRequest, type CustomRoleRequest } from '../../shared/models/feature-control';
 import { BrowserWindow, dialog, ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
 import { getDmsSession, loginCompany, logoutCompany, manageDmsUsers, needsCompanyAdministrator, setupCompanyAdministrator, changeCompanyPassword } from '../services/dms-session.service';
@@ -20,7 +20,10 @@ const banking = new DmsBankingService();
 function sessionResponse(session: DmsSession): DmsSession {
   const user = session.user;
   if (!user || user.role === 'ADMIN' || user.mustChangePassword) return session;
-  return { ...session, effectiveCapabilities: templateCapabilities(user.roleTemplate).filter(action => featureAccessAllowed(user, action)) };
+  const candidateCapabilities = user.customRoleId
+    ? DELEGATABLE_CAPABILITIES
+    : templateCapabilities(user.roleTemplate);
+  return { ...session, effectiveCapabilities: candidateCapabilities.filter(action => featureAccessAllowed(user, action)) };
 }
 
 export function registerDmsSessionIpc() {

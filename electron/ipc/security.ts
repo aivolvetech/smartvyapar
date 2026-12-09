@@ -76,7 +76,7 @@ export function handleBusinessIpc(
           !orderBranchChannels.has(channel) && channel !== IPC_CHANNELS.BANKING_WORKSPACE && channel !== IPC_CHANNELS.SHOP_GET) {
         return { success: false, error: 'This operation requires company-wide banking access.' };
       }
-      if (role === 'BANKING' && !bankingSensitiveAccess(channel, args[0]).every(right => featureAccessAllowed(session.user!, right))) {
+      if (role !== 'ADMIN' && !bankingSensitiveAccess(channel, args[0]).every(right => featureAccessAllowed(session.user!, right))) {
         return { success: false, error: 'Your role does not have access to the financial information required for this action.' };
       }
     } catch {
@@ -89,9 +89,9 @@ export function handleBusinessIpc(
         return { success: false, error: 'This operation is only available in the Main Branch context.' };
       }
     }
-    if (session.user && ROLE_TEMPLATES[session.user.roleTemplate].surface === 'WORKSPACE') {
+    if (session.user && (Boolean(session.user.customRoleId) || ROLE_TEMPLATES[session.user.roleTemplate].surface === 'WORKSPACE')) {
       const user = session.user;
-      if (channel === IPC_CHANNELS.CUSTOMER_GET_BY_ID ||
+      if ((channel === IPC_CHANNELS.CUSTOMER_GET_BY_ID && user.roleTemplate === 'POS_CASHIER') ||
           (user.roleTemplate === 'POS_CASHIER' && !posCashierChannelAllowed(channel, args[0], user.userId))) {
         return { success: false, error: 'This record is outside your workspace access.' };
       }

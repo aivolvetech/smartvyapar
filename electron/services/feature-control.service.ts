@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { invalidateCustomRoleSessions } from './dms-session.service';
 import type { CustomDmsRole, CustomRoleRequest } from '../../shared/models/feature-control';
 import { getDatabaseConnection } from '../database/database-connection';
-import { FEATURE_REGISTRY, ROLE_DEFAULTS, ROLE_TEMPLATES, templateCapabilities, type RoleTemplateId, type Capability, type FeatureControlRequest, type FeatureControlState, type FeatureId } from '../../shared/models/feature-control';
+import { DELEGATABLE_CAPABILITIES, FEATURE_REGISTRY, ROLE_DEFAULTS, ROLE_TEMPLATES, templateCapabilities, type RoleTemplateId, type Capability, type FeatureControlRequest, type FeatureControlState, type FeatureId } from '../../shared/models/feature-control';
 import type { DmsSession } from '../../shared/models/dms-session';
 
 
@@ -35,23 +35,28 @@ export function featureAccessAllowed(user: NonNullable<DmsSession['user']>, capa
     ['banking.post', 'banking.manageSettings'].includes(capability) ||
     (!capability.startsWith('banking.') && !['application.view', 'companyProfile.view', 'branches.view'].includes(capability))
   )) return false;
-  if (!templateCapabilities(user.roleTemplate).includes(capability) ||
-      policy.roleDenied[user.role].includes(capability) ||
+  if (policy.roleDenied[user.role]?.includes(capability) ||
       policy.templateDenied[user.roleTemplate]?.includes(capability)) return false;
   const row = getDatabaseConnection().prepare('SELECT deniedPermissions FROM DmsUser WHERE userId = ? AND isActive = 1')
     .get(user.userId) as { deniedPermissions: string | null } | undefined;
   if (!row || (row.deniedPermissions && (JSON.parse(row.deniedPermissions) as Capability[]).includes(capability))) return false;
-  if (!user.customRoleId) return true;
+  if (!user.customRoleId) {
+    return templateCapabilities(user.roleTemplate).includes(capability);
+  }
   const custom = getDatabaseConnection().prepare(`
     SELECT permissions FROM DmsCustomRole WHERE id = ? AND baseRole = ? AND COALESCE(templateId, baseRole) = ?
       AND shopId = (SELECT id FROM Shop LIMIT 1) AND isActive = 1
   `).get(user.customRoleId, user.role, user.roleTemplate) as { permissions: string } | undefined;
-  return Boolean(custom && (JSON.parse(custom.permissions) as Capability[]).includes(capability));
+  return Boolean(
+    custom &&
+    DELEGATABLE_CAPABILITIES.includes(capability) &&
+    (JSON.parse(custom.permissions) as Capability[]).includes(capability),
+  );
 }
 
 export function resolveBankingScope(user: NonNullable<DmsSession['user']>): BankingScope {
   if (user.role === 'ADMIN') return {};
-  if (user.role !== 'BANKING') throw new Error('Banking access is unavailable for this role.');
+  if (!featureAccessAllowed(user, 'banking.view')) throw new Error('Banking access is unavailable for this role.');
   const accountKinds: NonNullable<BankingScope['accountKinds']> = [];
   if (featureAccessAllowed(user, 'banking.viewCashBalance')) accountKinds.push('CASH');
   if (featureAccessAllowed(user, 'banking.viewBankBalance')) accountKinds.push('BANK');
@@ -127,8 +132,8 @@ export function manageCustomRoles(user: NonNullable<DmsSession['user']>, request
     const name = typeof request.name === 'string' ? request.name.trim() : '';
     if (!name || name.length > 80 || (baseRole !== 'BANKING' && baseRole !== 'ORDER_CREATION') ||
         !Object.hasOwn(ROLE_TEMPLATES, templateId) || ROLE_TEMPLATES[templateId].baseRole !== baseRole ||
-        !Array.isArray(request.permissions) || request.permissions.some(action => !templateCapabilities(templateId).includes(action)) ||
-        typeof request.isActive !== 'boolean') throw new Error('Enter a role name and choose actions within its base role.');
+        !Array.isArray(request.permissions) || request.permissions.some(action => !DELEGATABLE_CAPABILITIES.includes(action)) ||
+        typeof request.isActive !== 'boolean') throw new Error('Enter a role name and choose supported delegatable actions.');
     const permissions = [...new Set([...request.permissions, 'branches.view'])];
     const id = request.id ?? randomUUID();
     db.transaction(() => {
