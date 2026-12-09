@@ -2,7 +2,7 @@ import { calculateLineWeight, type LineWeight } from '../../shared/models/weight
 import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
-import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import { inventoryReadBranchIds, inventoryWriteBranchId, legacyInventoryBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { SalesInvoiceRepository } from '../database/repositories/sales-invoice.repository';
 import { SalesLineRepository } from '../database/repositories/sales-line.repository';
 import { CustomerRepository } from '../database/repositories/customer.repository';
@@ -14,6 +14,7 @@ import { DocumentSequenceRepository } from '../database/repositories/document-se
 import { NumberSeriesRepository } from '../database/repositories/number-series.repository';
 import { InventoryTransactionRepository } from '../database/repositories/inventory-transaction.repository';
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
+import { resolvePlaceOfSupply } from '../../shared/models/indian-states';
 import { ShopRepository } from '../database/repositories/shop.repository';
 import { mapRowToSalesPayment } from '../database/repositories/row-mappers/sales.mapper';
 import { SalesPriceResolutionService } from './sales-price-resolution.service';
@@ -94,27 +95,48 @@ export class SalesService {
   /**
    * Helper to calculate provisional totals for an invoice detail.
    */
+  /** Preserve historical tax behavior; secondary locations require their own tax identity. */
+  private isInterstate(invoice: Pick<SalesInvoice, 'shopId' | 'branchId'>, customer: any, shop: any): boolean {
+    const branchId = invoice.branchId ?? inventoryWriteBranchId(invoice.shopId, this.scope);
+    if (branchId !== legacyInventoryBranchId(invoice.shopId)) {
+      const branch = getDatabaseConnection().prepare('SELECT profile FROM Branch WHERE id=? AND shopId=?')
+        .get(branchId, invoice.shopId) as { profile: string | null } | undefined;
+      if (!branch) throw new Error('Sales branch is unavailable.');
+      const profile = JSON.parse(branch.profile || '{}') as { gstNumber?: string; stateCode?: string };
+      const gst = profile.gstNumber?.trim().toUpperCase() || '';
+      const origin = resolvePlaceOfSupply(profile.stateCode || gst.slice(0, 2));
+      if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(gst) ||
+          !origin || origin.slice(0, 2) !== gst.slice(0, 2)) {
+        throw new Error('Configure a valid GSTIN and matching state for the sales branch.');
+      }
+      const destination = customer?.gstNumber
+        ? resolvePlaceOfSupply(customer.gstNumber.trim().slice(0, 2))
+        : resolvePlaceOfSupply(customer?.state);
+      if (!destination) {
+        if (customer?.isWalkIn || customer?.customerType === 'WALK_IN') return false;
+        throw new Error('Configure the customer state before calculating branch sales tax.');
+      }
+      return origin.slice(0, 2) !== destination.slice(0, 2);
+    }
+    if (customer?.gstNumber && shop?.gstNumber) {
+      const from = shop.gstNumber.trim().substring(0, 2);
+      const to = customer.gstNumber.trim().substring(0, 2);
+      return Boolean(from && to && from !== to);
+    }
+    if (customer?.state && shop?.address) {
+      const state = customer.state.trim().toLowerCase();
+      return Boolean(state && !shop.address.trim().toLowerCase().includes(state));
+    }
+    return false;
+  }
+
   private calculateProvisionalTotals(
     invoice: SalesInvoice,
     lines: SalesInvoiceLine[],
     customer: any,
     shop: any
   ): POSCart {
-    // Determine inter-state status
-    let interState = false;
-    if (customer && customer.gstNumber && shop && shop.gstNumber) {
-      const custStateCode = customer.gstNumber.trim().substring(0, 2);
-      const shopStateCode = shop.gstNumber.trim().substring(0, 2);
-      if (custStateCode && shopStateCode && custStateCode !== shopStateCode) {
-        interState = true;
-      }
-    } else if (customer && customer.state && shop && shop.address) {
-      const custState = customer.state.trim().toLowerCase();
-      const shopAddress = shop.address.trim().toLowerCase();
-      if (custState && !shopAddress.includes(custState)) {
-        interState = true;
-      }
-    }
+    const interState = this.isInterstate(invoice, customer, shop);
 
     let subtotal = 0;
     let lineDiscountTotal = 0;
@@ -1436,21 +1458,7 @@ export class SalesService {
         throw new Error('EMPTY_CART');
       }
 
-      // Inter-state check (for tax)
-      let interState = false;
-      if (customer.gstNumber && shop.gstNumber) {
-        const custStateCode = customer.gstNumber.trim().substring(0, 2);
-        const shopStateCode = shop.gstNumber.trim().substring(0, 2);
-        if (custStateCode && shopStateCode && custStateCode !== shopStateCode) {
-          interState = true;
-        }
-      } else if (customer.state && shop.address) {
-        const custState = customer.state.trim().toLowerCase();
-        const shopAddress = shop.address.trim().toLowerCase();
-        if (custState && !shopAddress.includes(custState)) {
-          interState = true;
-        }
-      }
+      const interState = this.isInterstate(invoice, customer, shop);
 
       let subtotalPaise = 0;
       let lineDiscountTotalPaise = 0;
@@ -1859,6 +1867,7 @@ export class SalesService {
 
     const invoice: any = {
       shopId,
+      branchId: inventoryWriteBranchId(shopId, this.scope),
       customerId,
       invoiceDate: new Date().toISOString().slice(0, 10),
       invoiceDiscountType,

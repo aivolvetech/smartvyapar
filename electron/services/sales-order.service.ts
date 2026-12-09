@@ -38,10 +38,8 @@ export class SalesOrderService {
   private readonly customers = new CustomerRepository();
   private readonly products = new ProductRepository();
   private readonly units = new UnitOfMeasureRepository();
-  private readonly sales = new SalesService();
   private readonly pricing = new SalesPriceResolutionService();
   private readonly conversion = new ConversionEngineService();
-  private readonly ledger = new CustomerLedgerService();
 
   list(search: string, page: number, status: string, scope?: SalesOrderScope) {
     return this.orders.list(this.shopId(), search.trim().toLowerCase(), page, status, scope);
@@ -155,11 +153,11 @@ export class SalesOrderService {
       }
     });
     const freightAmount = Math.round(Math.max(0, Number(input.freightAmount ?? 0)) * 100) / 100;
-    const calculated = this.sales.calculatePOSCartInMem(shopId, customer.id, cart, 'NONE', 0, freightAmount, lines);
+    const calculated = new SalesService(scope.branchScope).calculatePOSCartInMem(shopId, customer.id, cart, 'NONE', 0, freightAmount, lines);
     lines.forEach((line, i) => { line.amount = calculated.lines[i].lineTotal; });
     const totalPaise = Math.round(calculated.grandTotal * 100);
     if (!Number.isSafeInteger(totalPaise) || totalPaise < 0) throw new Error('Order total is outside the supported range.');
-    const outstanding = this.ledger.outstanding(customer.id).outstanding;
+    const outstanding = new CustomerLedgerService(scope.branchScope).outstanding(customer.id).outstanding;
     if (customer.creditLimit > 0 && Math.round(outstanding * 100) + totalPaise > Math.round(customer.creditLimit * 100)) {
       throw new Error('Order exceeds the configured retailer credit limit.');
     }
@@ -215,14 +213,15 @@ export class SalesOrderService {
         throw new Error('Enter a cancellation reason of up to 500 characters.');
       }
       let invoiceId = order.invoiceId;
+      const sales = new SalesService(scope.branchScope);
       if (status === 'CONFIRMED') this.preview(order, id, order.orderDate, scope);
       if (status === 'INVOICED') {
         const date = new Date().toISOString().slice(0, 10);
         const preview = this.preview(order, id, date, scope);
-        const draft = this.sales.createDraftForPOS(preview.shopId, preview.customer.id);
+        const draft = sales.createDraftForPOS(preview.shopId, preview.customer.id);
         const due = new Date(date);
         due.setUTCDate(due.getUTCDate() + preview.customer.paymentTermsDays);
-        const updated = this.sales.saveDraftFromPOS(draft.id, {
+        const updated = sales.saveDraftFromPOS(draft.id, {
           customerId: preview.customer.id, invoiceDate: date, dueDate: due.toISOString().slice(0, 10),
           invoiceDiscountType: 'NONE', invoiceDiscountValue: 0,
           freightAmount: preview.freightAmount,
@@ -233,9 +232,9 @@ export class SalesOrderService {
           weightUnit: order.lines[index].weightUnit,
         })));
         const payments = updated.cart.grandTotal > 0 ? [{ paymentMode: 'CREDIT', amount: updated.cart.grandTotal }] : [];
-        invoiceId = this.sales.postSale(draft.id, payments, updated.version).invoice.id;
+        invoiceId = sales.postSale(draft.id, payments, updated.version).invoice.id;
       }
-      if (status === 'DISPATCHED' && (!invoiceId || this.sales.getDraft(invoiceId).invoice.status !== 'POSTED')) {
+      if (status === 'DISPATCHED' && (!invoiceId || sales.getDraft(invoiceId).invoice.status !== 'POSTED')) {
         throw new Error('Dispatch requires a posted invoice.');
       }
       this.orders.advance(id, status, invoiceId, actor, cancellationReason || null, actorUserId);

@@ -17,10 +17,11 @@ export interface BankingScope {
 
 export class DmsBankingService {
   private readonly shops = new ShopRepository();
-  private readonly sales = new SalesService();
+  private readonly sales: SalesService;
   private readonly suppliers: SupplierRepository;
   private readonly ledger: SupplierLedgerRepository;
   constructor(private readonly branchScope?: InventoryBranchScope) {
+    this.sales = new SalesService(branchScope);
     this.suppliers = new SupplierRepository(branchScope);
     this.ledger = new SupplierLedgerRepository(branchScope);
   }
@@ -124,7 +125,7 @@ export class DmsBankingService {
           const reversalId = randomUUID();
           if (movement.paymentId) this.sales.reverseDmsReceipt(movement.paymentId, reason);
           if (movement.customerReceiptId) {
-            const ledger = new CustomerLedgerRepository();
+            const ledger = new CustomerLedgerRepository(this.branchScope);
             const receipt = ledger.findById(movement.customerReceiptId);
             if (!receipt || receipt.shopId !== shop.id) throw new Error('Customer receipt is unavailable.');
             ledger.create({ customerId: receipt.customerId, shopId: shop.id, entryType: 'RECEIPT_REVERSAL',
@@ -159,8 +160,8 @@ export class DmsBankingService {
       GROUP BY a.id ORDER BY a.name`).all(branchIds, shopId, ...scopeParameters) as BankingWorkspace['accounts'];
     const invoices = !includesLegacy || scope.accountIds !== undefined || scope.customerBalances === false ? [] : db.prepare(`SELECT i.id, i.invoiceNumber, c.name AS retailer, i.outstandingAmount
       FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId
-      WHERE i.shopId = ? AND i.status = 'POSTED' AND i.outstandingAmount > 0 AND c.isWalkIn = 0
-      ORDER BY i.invoiceDate DESC, i.id`).all(shopId) as BankingWorkspace['invoices'];
+      WHERE i.shopId = ? AND i.branchId IN (SELECT value FROM json_each(?)) AND i.status = 'POSTED' AND i.outstandingAmount > 0 AND c.isWalkIn = 0
+      ORDER BY i.invoiceDate DESC, i.id`).all(shopId, branchIds) as BankingWorkspace['invoices'];
     const suppliers = scope.accountIds !== undefined || scope.supplierBalances === false ? [] : db.prepare(`SELECT s.id, s.name, SUM(l.creditAmount - l.debitAmount) AS outstanding
       FROM Supplier s JOIN SupplierLedgerEntry l ON l.supplierId = s.id WHERE l.shopId = ? AND l.branchId IN (SELECT value FROM json_each(?))
       GROUP BY s.id HAVING outstanding > 0 ORDER BY s.name`).all(shopId, branchIds) as BankingWorkspace['suppliers'];
@@ -169,9 +170,9 @@ export class DmsBankingService {
       a.name AS account, COALESCE(i.invoiceNumber, s.name, sr.returnNumber, c.name, 'Reversal') AS source,
       EXISTS (SELECT 1 FROM BankMovement r WHERE r.reversalOf = m.id) AS reversed
       FROM BankMovement m JOIN BankAccount a ON a.id = m.accountId
-      LEFT JOIN SalesPayment p ON p.id = m.paymentId LEFT JOIN SalesInvoice i ON i.id = p.salesInvoiceId
-      LEFT JOIN Supplier s ON s.id = m.supplierId LEFT JOIN SalesReturn sr ON sr.id = m.salesReturnId
-      LEFT JOIN CustomerLedgerEntry receipt ON receipt.id = m.customerReceiptId
+      LEFT JOIN SalesPayment p ON p.id = m.paymentId LEFT JOIN SalesInvoice i ON i.id = p.salesInvoiceId AND i.branchId=m.branchId AND i.shopId=a.shopId
+      LEFT JOIN Supplier s ON s.id = m.supplierId LEFT JOIN SalesReturn sr ON sr.id = m.salesReturnId AND sr.branchId=m.branchId AND sr.shopId=a.shopId
+      LEFT JOIN CustomerLedgerEntry receipt ON receipt.id = m.customerReceiptId AND receipt.branchId=m.branchId AND receipt.shopId=a.shopId
       LEFT JOIN Customer c ON c.id = receipt.customerId
       WHERE a.shopId = ? AND m.branchId IN (SELECT value FROM json_each(?)) AND ${accountScope}
       ORDER BY m.transactionDate DESC, m.rowid DESC LIMIT 200`).all(shopId, branchIds, ...scopeParameters) as BankingWorkspace['movements'];
