@@ -1,3 +1,5 @@
+import { INDIAN_STATES } from '../../shared/models/indian-states';
+import type { BranchProfile } from '../../shared/models/branch';
 import type {
   BranchCreateInput,
   BranchFilter,
@@ -45,15 +47,40 @@ function validateBranchInput(input: BranchCreateInput | BranchUpdateInput, requi
   if (input.shippingAddress !== undefined && input.shippingAddress !== null && input.shippingAddress.trim().length > 1000) {
     throw new Error('Shipping address must be up to 1000 characters.');
   }
+  if (input.profile !== undefined) {
+    if (!input.profile || typeof input.profile !== 'object' || Array.isArray(input.profile)) throw new Error('Enter valid branch profile details.');
+    const clean: BranchProfile = {};
+    for (const key of ['manager', 'stateCode', 'pinCode', 'country', 'gstNumber'] as const) {
+      const value = input.profile[key];
+      if (value === undefined) continue;
+      if (typeof value !== 'string' || value.trim().length > 120) throw new Error('Invalid branch profile field.');
+      if (value.trim()) clean[key] = value.trim();
+    }
+    if (clean.stateCode && !INDIAN_STATES.some(state => state.code === clean.stateCode)) throw new Error('Choose a valid state.');
+    if (clean.pinCode && (!clean.country || clean.country.toLowerCase() === 'india') && !/^\d{6}$/.test(clean.pinCode)) {
+      throw new Error('Enter a six-digit PIN code.');
+    }
+    if (clean.gstNumber) {
+      clean.gstNumber = clean.gstNumber.toUpperCase();
+      if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(clean.gstNumber) ||
+          (clean.stateCode && !clean.gstNumber.startsWith(clean.stateCode))) {
+        throw new Error('Enter a valid GSTIN for the selected state.');
+      }
+    }
+    input.profile = clean;
+  }
+
 }
 
 export function registerBranchIpc() {
-  handleBusinessIpc(IPC_CHANNELS.BRANCH_LIST, (_event, filter?: BranchFilter) => {
+  handleBusinessIpc(IPC_CHANNELS.BRANCH_LIST, (event, filter?: BranchFilter) => {
     try {
       const shop = shopRepo.getShop();
       if (!shop) return { success: true, data: [] };
       branchRepo.ensureMainBranchForShop(shop.id);
-      return { success: true, data: branchRepo.listByShop(shop.id, filter) };
+      const allowed = branchContextService.authorizedBranchIds(event.sender.id);
+      return { success: true, data: branchRepo.listByShop(shop.id, filter)
+        .filter(branch => allowed === null || allowed.includes(branch.id)) };
     } catch (err) {
       logError('IPC branch:list failed', err);
       return { success: false, error: err instanceof Error ? err.message : 'Could not load branches.' };
@@ -65,6 +92,7 @@ export function registerBranchIpc() {
       const shop = shopRepo.getShop();
       if (!shop) throw new Error('Set up the company profile before creating a branch.');
       validateBranchInput(input, true);
+      branchRepo.ensureMainBranchForShop(shop.id);
       const created = branchRepo.create(shop.id, input);
       return { success: true, data: created };
     } catch (err) {
@@ -120,12 +148,12 @@ export function registerBranchIpc() {
     }
   });
 
-  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_LIST, (_event, branchId?: string) => {
+  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_LIST, (event, branchId?: string) => {
     try {
       const shop = shopRepo.getShop();
       if (!shop) return { success: true, data: [] };
       branchRepo.ensureMainBranchForShop(shop.id);
-      return { success: true, data: branchRepo.listLocationsByBranch(shop.id, branchId) };
+      return { success: true, data: branchContextService.listLocations(event.sender.id, shop.id, branchId) };
     } catch (err) {
       logError('IPC stockLocation:list failed', err);
       return { success: false, error: err instanceof Error ? err.message : 'Could not load stock locations.' };

@@ -45,7 +45,8 @@ export async function runMigrations(db: Database.Database): Promise<void> {
 
     if (row) {
       // Validate checksum (accepting CRLF/LF line-ending equivalent)
-      if (row.checksum !== checksum && row.checksum !== normalizedChecksum) {
+      if (row.checksum !== checksum && row.checksum !== normalizedChecksum &&
+          row.checksum !== computeNormalizedFileChecksum(sqlPath, '\r\n')) {
         if (!isAcceptedLegacyChecksum(name, row.checksum)) {
           throw new ChecksumMismatchException(name, row.checksum, checksum);
         }

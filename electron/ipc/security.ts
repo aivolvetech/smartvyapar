@@ -1,3 +1,9 @@
+import { getDatabaseConnection } from '../database/database-connection';
+import { ROLE_TEMPLATES } from '../../shared/models/feature-control';
+import type { Capability } from '../../shared/models/feature-control';
+import { capabilityFor } from './business-capabilities';
+import { featureAccessAllowed } from '../services/feature-control.service';
+import { branchContextService } from '../services/branch-context.service';
 import { app, ipcMain, IpcMainInvokeEvent } from 'electron';
 import path from 'path';
 import { pathToFileURL } from 'url';
@@ -38,6 +44,15 @@ const orderBranchChannels = new Set<string>([
   IPC_CHANNELS.STOCK_LOCATION_LIST,
 ]);
 
+const companyContextChannels = new Set<string>([
+  ...orderBranchChannels,
+  IPC_CHANNELS.BRANCH_CREATE, IPC_CHANNELS.BRANCH_UPDATE, IPC_CHANNELS.BRANCH_TOGGLE_ACTIVE,
+  IPC_CHANNELS.DMS_USERS, IPC_CHANNELS.DMS_CUSTOM_ROLES, IPC_CHANNELS.DMS_FEATURE_CONTROL, IPC_CHANNELS.LOCAL_SHOPS_CREATE,
+  IPC_CHANNELS.APP_GET_INFO, IPC_CHANNELS.DB_STATUS,
+  IPC_CHANNELS.SHOP_GET, IPC_CHANNELS.SHOP_CREATE,
+  IPC_CHANNELS.NUMBER_SERIES_GET, IPC_CHANNELS.NUMBER_SERIES_SAVE,
+]);
+
 export function handleBusinessIpc(
   channel: string,
   listener: Parameters<typeof ipcMain.handle>[1],
@@ -46,8 +61,73 @@ export function handleBusinessIpc(
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     const session = getDmsSession(event.sender.id);
     const role = session.user?.role;
-    if (!session.enabled || role === 'ADMIN') return listener(event, ...args);
+    if (session.user?.mustChangePassword) return { success: false, error: 'Change your temporary password to continue.' };
+    if (session.enabled && !role) return { success: false, error: 'Sign in to this company to continue.' };
+    const capability = capabilityFor(channel, args[0]);
+    try {
+      if (!capability || !session.user || !featureAccessAllowed(session.user, capability)) {
+        return { success: false, error: 'Your role does not have access to this action.' };
+      }
+      if (channel === IPC_CHANNELS.SALES_ORDER_CSV && args[0]?.importDrafts === true &&
+          !featureAccessAllowed(session.user, 'salesOrders.create')) {
+        return { success: false, error: 'You do not have permission to create sales drafts.' };
+      }
+      if (session.user.assignedBankAccountsOnly &&
+          !orderBranchChannels.has(channel) && channel !== IPC_CHANNELS.BANKING_WORKSPACE && channel !== IPC_CHANNELS.SHOP_GET) {
+        return { success: false, error: 'This operation requires company-wide banking access.' };
+      }
+      if (role === 'BANKING' && !bankingSensitiveAccess(channel, args[0]).every(right => featureAccessAllowed(session.user!, right))) {
+        return { success: false, error: 'Your role does not have access to the financial information required for this action.' };
+      }
+    } catch {
+      return { success: false, error: 'Company authorization is unavailable.' };
+    }
+    if (!companyContextChannels.has(channel)) {
+      try {
+        branchContextService.assertLegacyOperations(event.sender.id);
+      } catch {
+        return { success: false, error: 'This operation is only available in the Main Branch context.' };
+      }
+    }
+    if (session.user && ROLE_TEMPLATES[session.user.roleTemplate].surface === 'WORKSPACE') {
+      const user = session.user;
+      if (channel === IPC_CHANNELS.CUSTOMER_GET_BY_ID ||
+          (user.roleTemplate === 'POS_CASHIER' && !posCashierChannelAllowed(channel, args[0], user.userId))) {
+        return { success: false, error: 'This record is outside your workspace access.' };
+      }
+      if (channel === IPC_CHANNELS.PURCHASE_CSV) {
+        const request = args[0] as { importDrafts?: boolean; postPurchases?: boolean } | undefined;
+        if ((request?.importDrafts && !featureAccessAllowed(user, 'purchase.create')) ||
+            (request?.postPurchases && !featureAccessAllowed(user, 'purchase.post'))) {
+          return { success: false, error: 'You do not have permission to create or post these purchases.' };
+        }
+      }
+      if (capability?.startsWith('purchase.') && !featureAccessAllowed(user, 'products.viewPurchasePrice')) {
+        return { success: false, error: 'This purchase response requires purchase price access.' };
+      }
+      if ((capability.startsWith('inventory.') || capability.startsWith('stockAdjustments.')) &&
+          !featureAccessAllowed(user, 'inventory.viewValuation')) {
+        return { success: false, error: 'This inventory response requires stock valuation access.' };
+      }
+      if (capability?.startsWith('reports.') &&
+          (!featureAccessAllowed(user, 'reports.viewFinancialReports') ||
+            !featureAccessAllowed(user, 'reports.viewProfitMargin') ||
+            !featureAccessAllowed(user, 'reports.viewStockValuation'))) {
+        return { success: false, error: 'This report requires access to the financial fields it contains.' };
+      }
+      const limitedLookups = new Set<string>([IPC_CHANNELS.CUSTOMER_LIST, IPC_CHANNELS.SHOP_GET, IPC_CHANNELS.APP_GET_INFO, IPC_CHANNELS.SUPPLIER_LIST, IPC_CHANNELS.SUPPLIER_GET_BY_ID]);
+      const productLookup = channel === IPC_CHANNELS.PRODUCT_LIST || channel === IPC_CHANNELS.PRODUCT_GET_BY_ID ||
+        channel === IPC_CHANNELS.PRODUCT_GET_BY_BARCODE;
+      if (limitedLookups.has(channel) || (productLookup && !featureAccessAllowed(user, 'products.viewPurchasePrice'))) {
+        return Promise.resolve(listener(event, ...args)).then(result => limitOrderLookup(channel, result));
+      }
+      return listener(event, ...args);
+    }
+    if (role === 'ADMIN') return listener(event, ...args);
     if (role === 'BANKING' && bankingChannels.has(channel)) {
+      if (channel === IPC_CHANNELS.CUSTOMER_LIST || channel === IPC_CHANNELS.SHOP_GET) {
+        return Promise.resolve(listener(event, ...args)).then(result => limitOrderLookup(channel, result));
+      }
       if (channel === IPC_CHANNELS.SALES_HISTORY) {
         return listener(event, { ...args[0], status: 'POSTED' });
       }
@@ -55,6 +135,10 @@ export function handleBusinessIpc(
     }
     if (role === 'ORDER_CREATION') {
       if (orderBranchChannels.has(channel)) return listener(event, ...args);
+      if (channel === IPC_CHANNELS.CUSTOMER_LIST || channel === IPC_CHANNELS.PRODUCT_LIST ||
+          channel === IPC_CHANNELS.PRODUCT_GET_BY_ID || channel === IPC_CHANNELS.SHOP_GET) {
+        return Promise.resolve(listener(event, ...args)).then(result => limitOrderLookup(channel, result));
+      }
       if (channel === IPC_CHANNELS.SALES_ORDER_CSV) return listener(event, ...args);
       if (channel === IPC_CHANNELS.SALES_ORDER &&
           (['list', 'get', 'preview', 'save'].includes(args[0]?.action) ||
@@ -64,4 +148,61 @@ export function handleBusinessIpc(
     }
     return { success: false, error: 'Your role does not have access to this action.' };
   });
+}
+
+function limitOrderLookup(channel: string, value: { success?: boolean; data?: Record<string, unknown> }) {
+  if (!value.success || !value.data) return value;
+  const supplierKeys = ['id', 'supplierCode', 'name', 'phone', 'gstNumber', 'email', 'address', 'state', 'city', 'postalCode',
+    'billingAddressLine1', 'billingAddressLine2', 'shippingAddressLine1', 'shippingAddressLine2', 'paymentTermsDays', 'isActive'];
+  const keys = channel === IPC_CHANNELS.APP_GET_INFO ? ['dbStatus']
+    : channel === IPC_CHANNELS.SUPPLIER_LIST || channel === IPC_CHANNELS.SUPPLIER_GET_BY_ID ? supplierKeys
+    : channel === IPC_CHANNELS.CUSTOMER_LIST
+    ? ['id', 'customerCode', 'name', 'phone', 'gstNumber', 'address', 'city', 'state', 'pincode', 'defaultDiscountPercent', 'paymentTermsDays']
+    : channel === IPC_CHANNELS.SHOP_GET
+      ? ['id', 'name', 'address', 'billingAddress', 'shippingAddress', 'gstNumber', 'freightEnabled', 'freightTaxTreatment',
+        'freightSacCode', 'freightUom', 'freightGstRate', 'merchantUpiId', 'allowNegativeStockGlobally']
+      : ['id', 'productCode', 'name', 'sellingPrice', 'unitShortName', 'hsnSacCode', 'taxRate', 'weight', 'weightUnit', 'allowedUoms', 'printName', 'description', 'sku', 'barcodes', 'mrp', 'categoryName',
+        'brandName', 'unitName', 'productType', 'isActive', 'updatedAt', 'createdAt', 'version'];
+  const pick = (row: Record<string, unknown>) => Object.fromEntries(keys.map(key => [key, row[key]]));
+  if (Array.isArray(value.data.items)) {
+    return { success: true, data: { pagination: value.data.pagination, items: value.data.items.map(pick) } };
+  }
+  return { success: true, data: pick(value.data) };
+}
+
+function bankingSensitiveAccess(channel: string, payload: unknown): Capability[] {
+  if (channel === IPC_CHANNELS.DMS_ACCOUNTS) {
+    const party = typeof payload === 'object' && payload !== null ? (payload as { party?: unknown }).party : undefined;
+    return party === 'customer' ? ['outstanding.customerBalance'] : ['outstanding.supplierBalance'];
+  }
+  if (channel === IPC_CHANNELS.SALES_HISTORY || channel === IPC_CHANNELS.CUSTOMER_LEDGER || channel === IPC_CHANNELS.CUSTOMER_OUTSTANDING) {
+    return ['outstanding.customerBalance'];
+  }
+  if (channel === IPC_CHANNELS.SUPPLIER_OUTSTANDING || channel === IPC_CHANNELS.SUPPLIER_LIST) return ['outstanding.supplierBalance'];
+  return [];
+}
+
+const cashierChannels = new Set<string>([
+  IPC_CHANNELS.POS_SEARCH_PRODUCTS, IPC_CHANNELS.POS_RESOLVE_BARCODE, IPC_CHANNELS.POS_LIST_HELD,
+  IPC_CHANNELS.POS_CREATE_DRAFT, IPC_CHANNELS.POS_GET_DRAFT, IPC_CHANNELS.POS_SAVE_DRAFT,
+  IPC_CHANNELS.POS_ADD_LINE, IPC_CHANNELS.POS_UPDATE_LINE, IPC_CHANNELS.POS_REMOVE_LINE,
+  IPC_CHANNELS.POS_HOLD_BILL, IPC_CHANNELS.POS_RESUME_BILL, IPC_CHANNELS.POS_DELETE_DRAFT,
+  IPC_CHANNELS.POS_REPRICE_CART, IPC_CHANNELS.POS_CALCULATE_CART, IPC_CHANNELS.POS_POST_SALE,
+]);
+
+function posCashierChannelAllowed(channel: string, payload: unknown, userId: string): boolean {
+  if (!channel.startsWith('pos:')) return true;
+  if (!cashierChannels.has(channel)) return false;
+  if (typeof payload !== 'object' || payload === null) return false;
+  const request = payload as { shopId?: unknown; id?: unknown; invoiceId?: unknown };
+  const db = getDatabaseConnection();
+  const company = db.prepare('SELECT id FROM Shop LIMIT 1').get() as { id: string } | undefined;
+  if (!company || (request.shopId !== undefined && request.shopId !== company.id)) return false;
+  const recordId = channel === IPC_CHANNELS.POS_REPRICE_CART ? request.invoiceId : request.id;
+  if (recordId !== undefined) return typeof recordId === 'string' && Boolean(db.prepare(
+    'SELECT 1 FROM SalesInvoice WHERE id = ? AND shopId = ? AND posOwnerUserId = ?',
+  ).get(recordId, company.id, userId));
+  return channel === IPC_CHANNELS.POS_CREATE_DRAFT || channel === IPC_CHANNELS.POS_LIST_HELD ||
+    channel === IPC_CHANNELS.POS_SEARCH_PRODUCTS || channel === IPC_CHANNELS.POS_RESOLVE_BARCODE ||
+    channel === IPC_CHANNELS.POS_CALCULATE_CART;
 }

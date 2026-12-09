@@ -1,3 +1,6 @@
+import { ROLE_TEMPLATES } from '../shared/models/feature-control';
+import type { AccountParty } from '../shared/models/accounts';
+import type { BranchContextState } from '../shared/models/branch';
 import { FormEvent, useEffect, useState } from 'react';
 import { BookOpen, Landmark, ShoppingCart } from 'lucide-react';
 import App from './App';
@@ -7,7 +10,7 @@ import BankingModule from './components/banking/BankingModule';
 import SalesOrderModule from './components/sales/SalesOrderModule';
 import LocalShopManager from './components/workspace/LocalShopManager';
 import AccountsModule from './components/accounts/AccountsModule';
-import { AppShell, Button, PageHeader, Sidebar, SidebarItem, TopHeader } from './components/ui';
+import { AppShell, Button, FormField, Input, PageHeader, Sidebar, SidebarItem, TopHeader } from './components/ui';
 
 export default function DesktopRoot() {
   const [session, setSession] = useState<DmsSession>();
@@ -15,6 +18,8 @@ export default function DesktopRoot() {
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [branchContext, setBranchContext] = useState<BranchContextState | null>(null);
+  const [branchBusy, setBranchBusy] = useState(false);
   const [bankingPage, setBankingPage] = useState<'banking' | 'accounts'>('banking');
   const api = window.smartVyapar;
   useEffect(() => {
@@ -28,13 +33,76 @@ export default function DesktopRoot() {
     }).catch(() => setError('Unable to load the local session.'));
   }, [api]);
 
+  const signedIn = Boolean(session?.user);
+  useEffect(() => {
+    if (!signedIn) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const result = await api.dmsSession();
+        if (result.success && result.data) setSession(result.data);
+      } catch {
+        // Backend authorization still governs every operation.
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [api, signedIn]);
+
+  async function changePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.dmsChangePassword(String(form.get('password')), String(form.get('newPassword')));
+      if (!result.success || !result.data) throw new Error(result.error || 'Password change failed.');
+      setSession(result.data);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Password change failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const restrictedUsername = session?.user?.role !== 'ADMIN' ? session?.user?.username : undefined;
+  useEffect(() => {
+    if (!restrictedUsername) {
+      setBranchContext(null);
+      return;
+    }
+    let active = true;
+    void api.getBranchContext().then(result => {
+      if (active && result.success) setBranchContext(result.data ?? null);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [api, restrictedUsername]);
+
+  async function selectBranch(id: string) {
+    if (branchBusy || id === branchContext?.activeBranchId ||
+        !window.confirm('Switch branch? Save any open work first. The current view will reload.')) return;
+    setBranchBusy(true);
+    setError('');
+    try {
+      const result = await api.selectBranchContext(id);
+      if (!result.success || !result.data) throw new Error(result.error || 'Could not switch branch.');
+      setBranchContext(result.data);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not switch branch.');
+    } finally {
+      setBranchBusy(false);
+    }
+  }
+
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError('');
     const form = new FormData(event.currentTarget);
     try {
-      const result = await api.dmsLogin(String(form.get('username')), String(form.get('password')));
+      const username = String(form.get('username'));
+      const password = String(form.get('password'));
+      const result = session?.needsAdministrator
+        ? await api.dmsSetupAdministrator(username, password)
+        : await api.dmsLogin(username, password);
       if (!result.success || !result.data) throw new Error(result.error || 'Sign-in failed.');
       setSession(result.data);
       setBankingPage('banking');
@@ -56,7 +124,7 @@ export default function DesktopRoot() {
   if (!session.user) {
     return (
       <main className="dms-login-shell">
-        <section className="dms-login-card" aria-label="Distributor Demo Sign In">
+        <section className="dms-login-card" aria-label={session.needsAdministrator ? "Company administrator setup" : "Company sign in"}>
           <aside className="dms-login-brand">
             <div className="dms-brand-badge">
               <span className="dms-brand-mark" aria-hidden="true">SV</span>
@@ -82,9 +150,9 @@ export default function DesktopRoot() {
 
           <div className="dms-login-panel">
             <header className="dms-login-header">
-              <span className="dms-login-pill">Distributor Demo</span>
-              <h1>Smart Vyapar Distributor Demo</h1>
-              <p>Sign in with your assigned username and password to continue.</p>
+              <span className="dms-login-pill">{session.demo ? "Distributor Demo" : "Company Workspace"}</span>
+              <h1>{session.needsAdministrator ? "Create company administrator" : "Sign in to Smart Vyapar"}</h1>
+              <p>{session.needsAdministrator ? "Choose an administrator username and a password of at least 12 characters." : "Sign in with your company username and password."}</p>
             </header>
 
             <LocalShopManager switchOnly disabled={busy} />
@@ -109,7 +177,7 @@ export default function DesktopRoot() {
                       id="dms-password"
                       name="password"
                       type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
+                      autoComplete={session.needsAdministrator ? "new-password" : "current-password"}
                       placeholder="Enter password"
                       required
                     />
@@ -131,7 +199,7 @@ export default function DesktopRoot() {
                 )}
 
                 <button type="submit" className="dms-login-submit">
-                  {busy ? 'Signing in…' : 'Sign in'}
+                  {busy ? 'Please wait…' : session.needsAdministrator ? 'Create administrator' : 'Sign in'}
                 </button>
               </fieldset>
             </form>
@@ -150,9 +218,40 @@ export default function DesktopRoot() {
   const { user } = session;
   const logout = async () => {
     const response = await api.dmsLogout();
-    if (response.success) setSession({ enabled: true, user: null });
+    if (response.success) setSession({ ...session, user: null });
   };
+  if (user.mustChangePassword) {
+    return <main className="dms-login-shell">
+      <form className="sv-card dms-login-form" onSubmit={changePassword}>
+        <h1>Change your temporary password</h1>
+        <FormField label="Current password" htmlFor="current-password">
+          <Input id="current-password" name="password" type="password" autoComplete="current-password" required />
+        </FormField>
+        <FormField label="New password" htmlFor="new-password">
+          <Input id="new-password" name="newPassword" type="password" autoComplete="new-password" minLength={12} maxLength={200} required />
+        </FormField>
+        {error && <p role="alert">{error}</p>}
+        <Button type="submit" variant="primary" disabled={busy}>Change password</Button>
+        <Button onClick={() => void logout()} disabled={busy}>Sign out</Button>
+      </form>
+    </main>;
+  }
   if (user.role === 'ADMIN') return <App username={user.username} onLogout={() => void logout()} />;
+  const effective = session.effectiveCapabilities ?? [];
+  if (ROLE_TEMPLATES[user.roleTemplate].surface === 'WORKSPACE') {
+    return <App username={user.username} roleLabel={ROLE_TEMPLATES[user.roleTemplate].label}
+      capabilities={effective} assignedBankAccountsOnly={user.assignedBankAccountsOnly} onLogout={() => void logout()} />;
+  }
+  const accountParties: AccountParty[] = [];
+  if (effective.includes('outstanding.customerBalance')) accountParties.push('customer');
+  if (effective.includes('outstanding.supplierBalance')) accountParties.push('supplier');
+  const tabs = [
+    { id: 'banking' as const, icon: <Landmark size={18} />, label: 'Banking', available: effective.includes('banking.view') },
+    { id: 'accounts' as const, icon: <BookOpen size={18} />, label: 'Accounts', available: !user.assignedBankAccountsOnly && effective.includes('accounts.view') &&
+        accountParties.length > 0 },
+    { id: 'salesOrders' as const, icon: <ShoppingCart size={18} />, label: 'Sales Orders', available: effective.includes('salesOrders.view') },
+  ].filter(tab => tab.available);
+  const activeTab = tabs.find(tab => tab.id === bankingPage) ?? tabs[0];
   return (
     <AppShell
       collapsed={collapsed}
@@ -163,70 +262,36 @@ export default function DesktopRoot() {
           roleLabel={user.role === 'BANKING' ? 'Banking Operator' : 'Order Entry'}
           onLogout={() => void logout()}
         >
-          {user.role === 'BANKING' ? (
-            <>
-              <SidebarItem
-                icon={<Landmark size={18} />}
-                label="Banking"
-                collapsed={collapsed}
-                active={bankingPage === 'banking'}
-                onClick={() => setBankingPage('banking')}
-              />
-              <SidebarItem
-                icon={<BookOpen size={18} />}
-                label="Accounts"
-                collapsed={collapsed}
-                active={bankingPage === 'accounts'}
-                onClick={() => setBankingPage('accounts')}
-              />
-            </>
-          ) : (
-            <SidebarItem
-              icon={<ShoppingCart size={18} />}
-              label="Sales Orders"
-              collapsed={collapsed}
-              active
-              onClick={() => {}}
-            />
-          )}
+          {tabs.map(tab => <SidebarItem key={tab.id} icon={tab.icon} label={tab.label}
+            collapsed={collapsed} active={activeTab?.id === tab.id}
+            onClick={() => { if (tab.id !== 'salesOrders') setBankingPage(tab.id); }} />)}
+
         </Sidebar>
       }
       header={
         <TopHeader
-          distributor="Smart Vyapar Distributor Demo"
+          distributor="Smart Vyapar"
           username={user.username}
           collapsed={collapsed}
           onToggle={() => setCollapsed((v) => !v)}
           onLogout={() => void logout()}
+          branchContext={branchContext}
+          branchBusy={branchBusy}
+          onSelectBranch={id => void selectBranch(id)}
         />
       }
     >
-      {user.role === 'BANKING' ? (
-        <>
-          <PageHeader
-            group="Restricted Workspace"
-            title={bankingPage === 'accounts' ? 'Accounts & Ledgers' : 'Banking Workspace'}
-            description={
-              bankingPage === 'accounts'
-                ? 'Review customer and supplier ledgers and outstanding balances.'
-                : 'Record payments, manage bank/cash books, and reconcile entries.'
-            }
-            actions={
-              <>
-                <Button variant={bankingPage === 'banking' ? 'primary' : 'secondary'} onClick={() => setBankingPage('banking')}>
-                  Banking
-                </Button>
-                <Button variant={bankingPage === 'accounts' ? 'primary' : 'secondary'} onClick={() => setBankingPage('accounts')}>
-                  Accounts
-                </Button>
-              </>
-            }
-          />
-          {bankingPage === 'accounts' ? <AccountsModule /> : <BankingModule />}
-        </>
-      ) : (
-        <SalesOrderModule orderEntryOnly />
-      )}
+      {error && <p role="alert">{error}</p>}
+      {!activeTab || branchContext?.supportsLegacyOperations !== true
+        ? <PageHeader title="Workspace view unavailable" description={branchContext?.supportsLegacyOperations === false
+          ? 'Existing transactions are available only in the Main Branch.'
+          : 'No transaction workspace is available for this account or branch.'} />
+        : <div key={branchContext.activeBranchId}>
+          {activeTab.id === 'banking' && <BankingModule capabilities={effective} assignedAccountsOnly={user.assignedBankAccountsOnly} />}
+          {activeTab.id === 'accounts' && <AccountsModule parties={accountParties} />}
+          {activeTab.id === 'salesOrders' && <SalesOrderModule orderEntryOnly capabilities={effective} />}
+        </div>}
+
     </AppShell>
   );
 }

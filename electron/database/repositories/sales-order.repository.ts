@@ -1,25 +1,42 @@
 import { getDatabaseConnection } from '../database-connection';
-import { SalesOrderDetail, SalesOrderInput, SalesOrderLine, SalesOrderStatus, SalesOrderSummary } from '../../../shared/models/sales-order';
+import { SalesOrderDetail, SalesOrderInput, SalesOrderLine, SalesOrderStatus, SalesOrderSummary, SalesOrderScope } from '../../../shared/models/sales-order';
+
+const orderColumns = `
+  o.id, o.reference, o.orderDate, o.deliveryDate, o.salesperson, o.paymentTerms, o.notes,
+  o.status, o.invoiceId, o.totalPaise, o.createdAt, o.placeOfSupply, o.retailerDiscountPercent,
+  o.freightAmount, o.freightTaxTreatment, o.freightTaxAmount, o.roundOff
+`;
 
 const summary = `
-  SELECT o.*, c.customerCode AS retailerCode, c.name AS retailerName, i.invoiceNumber
+  SELECT ${orderColumns}, c.customerCode AS retailerCode, c.name AS retailerName, i.invoiceNumber
   FROM SalesOrder o JOIN Customer c ON c.id = o.customerId
   LEFT JOIN SalesInvoice i ON i.id = o.invoiceId
 `;
 
+const withinScope = `
+  (? IS NULL OR o.ownerUserId IN (SELECT value FROM json_each(?)))
+  AND (? IS NULL OR o.customerId IN (SELECT value FROM json_each(?)))
+`;
+
+function scopeBindings(scope: SalesOrderScope) {
+  const owners = scope.ownerUserIds === undefined ? null : JSON.stringify(scope.ownerUserIds);
+  const customers = scope.customerIds === undefined ? null : JSON.stringify(scope.customerIds);
+  return [owners, owners, customers, customers];
+}
+
 export class SalesOrderRepository {
-  list(shopId: string, search: string, page: number, status: string): SalesOrderSummary[] {
+  list(shopId: string, search: string, page: number, status: string, scope: SalesOrderScope = {}): SalesOrderSummary[] {
     return getDatabaseConnection().prepare(`${summary}
-      WHERE o.shopId = ? AND (? = '' OR o.status = ?)
+      WHERE o.shopId = ? AND ${withinScope} AND (? = '' OR o.status = ?)
         AND (instr(lower(o.reference), ?) OR instr(lower(c.name), ?) OR instr(lower(c.customerCode), ?))
       ORDER BY o.createdAt DESC, o.rowid DESC LIMIT 25 OFFSET ?
-    `).all(shopId, status, status, search, search, search, (page - 1) * 25) as SalesOrderSummary[];
+    `).all(shopId, ...scopeBindings(scope), status, status, search, search, search, (page - 1) * 25) as SalesOrderSummary[];
   }
 
-  get(shopId: string, id: string): SalesOrderDetail {
+  get(shopId: string, id: string, scope: SalesOrderScope = {}): SalesOrderDetail {
     const db = getDatabaseConnection();
     const order = db.prepare(`
-      SELECT o.*, c.customerCode AS retailerCode, c.name AS retailerName,
+      SELECT ${orderColumns}, c.customerCode AS retailerCode, c.name AS retailerName,
              c.phone AS customerPhone, c.gstNumber AS customerGstNumber,
              NULLIF(TRIM(COALESCE(c.billingAddressLine1, '') ||
                CASE WHEN c.billingAddressLine2 IS NOT NULL AND TRIM(c.billingAddressLine2) <> '' THEN ', ' || c.billingAddressLine2 ELSE '' END ||
@@ -32,7 +49,7 @@ export class SalesOrderRepository {
                CASE WHEN c.state IS NOT NULL AND TRIM(c.state) <> '' THEN ', ' || c.state ELSE '' END ||
                CASE WHEN c.postalCode IS NOT NULL AND TRIM(c.postalCode) <> '' THEN ' - ' || c.postalCode ELSE '' END), '') AS shippingAddress,
              pb.name AS priceBookName,
-             (SELECT b.name FROM Branch b WHERE b.shopId = o.shopId AND b.isActive = 1 ORDER BY b.isDefault DESC LIMIT 1) AS branchName,
+             (SELECT b.name FROM Shop s JOIN Branch b ON b.id = s.legacyBranchId WHERE s.id = o.shopId) AS branchName,
              i.invoiceNumber,
              i.subtotal AS invoiceSubtotal,
              (COALESCE(i.lineDiscountTotal, 0) + COALESCE(i.invoiceDiscountTotal, 0)) AS invoiceDiscountTotal,
@@ -47,8 +64,8 @@ export class SalesOrderRepository {
       JOIN Customer c ON c.id = o.customerId
       LEFT JOIN PriceBook pb ON pb.id = c.priceBookId
       LEFT JOIN SalesInvoice i ON i.id = o.invoiceId
-      WHERE o.shopId = ? AND o.id = ?
-    `).get(shopId, id) as SalesOrderDetail | undefined;
+      WHERE o.shopId = ? AND o.id = ? AND ${withinScope}
+    `).get(shopId, id, ...scopeBindings(scope)) as SalesOrderDetail | undefined;
     if (!order) throw new Error('Sales order was not found.');
     order.lines = db.prepare(`
       SELECT p.productCode, p.name AS productName, u.shortName AS uom, l.quantity,
@@ -78,7 +95,7 @@ export class SalesOrderRepository {
     freightTaxTreatment?: string | null;
     freightTaxAmount?: number;
     roundOff?: number;
-  }, totalPaise: number, lines: SalesOrderLine[], editing: boolean) {
+  }, totalPaise: number, lines: SalesOrderLine[], editing: boolean, actorUserId?: string, actor?: string) {
     const db = getDatabaseConnection();
     const fields = [customerId, input.reference, input.orderDate, input.deliveryDate || null, input.salesperson || null,
       input.paymentTerms || null, input.placeOfSupply || null, Number(input.freightAmount ?? 0),
@@ -87,13 +104,16 @@ export class SalesOrderRepository {
     if (editing) {
       db.prepare(`UPDATE SalesOrder SET customerId = ?, reference = ?, orderDate = ?, deliveryDate = ?, salesperson = ?,
         paymentTerms = ?, placeOfSupply = ?, freightAmount = ?, freightTaxTreatment = ?, freightTaxAmount = ?, roundOff = ?,
-        notes = ?, retailerDiscountPercent = ?, totalPaise = ? WHERE id = ?`).run(...fields, id);
+        notes = ?, retailerDiscountPercent = ?, totalPaise = ?, modifiedByUserId = COALESCE(?, modifiedByUserId)
+        WHERE id = ?`).run(...fields, actorUserId ?? null, id);
       db.prepare('DELETE FROM SalesOrderLine WHERE orderId = ?').run(id);
     } else {
       db.prepare(`INSERT INTO SalesOrder (customerId, reference, orderDate, deliveryDate, salesperson, paymentTerms,
-        placeOfSupply, freightAmount, freightTaxTreatment, freightTaxAmount, roundOff, notes, retailerDiscountPercent, totalPaise, id, shopId, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT')`).run(...fields, id, shopId);
-      this.recordEvent(id, 'DRAFT');
+        placeOfSupply, freightAmount, freightTaxTreatment, freightTaxAmount, roundOff, notes, retailerDiscountPercent, totalPaise, id, shopId, status,
+        createdByUserId, ownerUserId, modifiedByUserId)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`)
+        .run(...fields, id, shopId, actorUserId ?? null, actorUserId ?? null, actorUserId ?? null);
+      this.recordEvent(id, 'DRAFT', actor ?? null);
     }
     const insert = db.prepare('INSERT INTO SalesOrderLine (orderId, position, productId, unitId, quantity, pricePaise, discountPercent, extraDiscountPercent, extraDiscountAmount, weight, weightUnit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     lines.forEach((line, index) =>
@@ -101,8 +121,12 @@ export class SalesOrderRepository {
     );
   }
 
-  advance(id: string, status: SalesOrderStatus, invoiceId: string | null, actor: string, reason: string | null) {
-    getDatabaseConnection().prepare('UPDATE SalesOrder SET status = ?, invoiceId = ? WHERE id = ?').run(status, invoiceId, id);
+  advance(id: string, status: SalesOrderStatus, invoiceId: string | null, actor: string, reason: string | null, actorUserId?: string) {
+    getDatabaseConnection().prepare(`
+      UPDATE SalesOrder SET status = ?, invoiceId = ?, modifiedByUserId = COALESCE(?, modifiedByUserId),
+        approvedByUserId = CASE WHEN ? = 'CONFIRMED' THEN COALESCE(?, approvedByUserId) ELSE approvedByUserId END
+      WHERE id = ?
+    `).run(status, invoiceId, actorUserId ?? null, status, actorUserId ?? null, id);
     this.recordEvent(id, status, actor, reason);
   }
 

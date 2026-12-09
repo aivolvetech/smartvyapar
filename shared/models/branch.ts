@@ -2,7 +2,16 @@ export type BranchType = 'MAIN' | 'BRANCH' | 'WAREHOUSE' | 'DEPOT' | 'RETAIL';
 
 export type StockLocationType = 'GODOWN' | 'STORE' | 'SHOWROOM' | 'DAMAGED' | 'TRANSIT';
 
+export interface BranchProfile {
+  manager?: string;
+  gstNumber?: string;
+  stateCode?: string;
+  pinCode?: string;
+  country?: string;
+}
+
 export interface Branch {
+  profile?: BranchProfile;
   id: string;
   shopId: string;
   code: string;
@@ -39,6 +48,7 @@ export interface BranchFilter {
 }
 
 export interface BranchCreateInput {
+  profile?: BranchProfile;
   code: string;
   name: string;
   branchType?: BranchType;
@@ -50,6 +60,7 @@ export interface BranchCreateInput {
 }
 
 export interface BranchUpdateInput {
+  profile?: BranchProfile;
   code?: string;
   name?: string;
   branchType?: BranchType;
@@ -70,4 +81,5 @@ export interface BranchContextState {
   branches: Branch[];
   locations: StockLocation[];
   canSelectAllBranches: boolean;
+  supportsLegacyOperations?: boolean;
 }

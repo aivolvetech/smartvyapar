@@ -166,6 +166,7 @@ export function TopHeader({
   branchContext,
   onSelectBranch,
   branchBusy = false,
+  financialYearStartMonth = 4,
 }: {
   distributor?: string;
   username?: string;
@@ -176,9 +177,10 @@ export function TopHeader({
   branchContext?: BranchContextState | null;
   onSelectBranch?: (branchId: string) => void;
   branchBusy?: boolean;
+  financialYearStartMonth?: number;
 }) {
   const now = new Date();
-  const start = now.getFullYear() - (now.getMonth() < 3 ? 1 : 0);
+  const start = now.getFullYear() - (now.getMonth() + 1 < financialYearStartMonth ? 1 : 0);
   return (
     <header className="sv-top-header">
       <div className="sv-header-left">

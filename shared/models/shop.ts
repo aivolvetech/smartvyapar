@@ -1,8 +1,23 @@
 import type { FreightTaxTreatment } from './freight';
 
+export const COMPANY_PROFILE_FIELDS = {
+  tradeName: 'Trade name',
+  companyCode: 'Company code',
+  businessType: 'Business type',
+  pan: 'PAN',
+  email: 'Email',
+  registeredAddress: 'Registered address',
+} as const;
+export type CompanyProfileField = keyof typeof COMPANY_PROFILE_FIELDS;
+export type CompanyProfile = Partial<Record<CompanyProfileField, string>> & {
+  financialYearStartMonth?: number;
+  logoDataUrl?: string;
+};
+
 export interface Shop {
   id: string;
   name: string;
+  companyProfile?: CompanyProfile;
   phone?: string | null;
   address?: string | null;
   billingAddress?: string | null;
@@ -21,6 +36,7 @@ export interface Shop {
 
 export interface CreateShopInput {
   name: string;
+  companyProfile?: CompanyProfile;
   phone?: string;
   address?: string;
   billingAddress?: string | null;
@@ -37,6 +53,7 @@ export interface CreateShopInput {
 
 export interface UpdateShopInput {
   name?: string;
+  companyProfile?: CompanyProfile;
   phone?: string | null;
   address?: string | null;
   billingAddress?: string | null;

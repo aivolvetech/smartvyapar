@@ -1,3 +1,4 @@
+import type { CompanyProfile } from '../models/shop';
 import type { LineWeight } from '../models/weight';
 // ============================================================================
 // Smart Vyapar — Shared IPC Types
@@ -26,6 +27,7 @@ export interface AppInfo {
 // Shop
 // --------------------------------------------------------------------------
 export interface ShopData {
+  companyProfile?: CompanyProfile;
   id: string;
   name: string;
   phone: string | null;
@@ -45,6 +47,7 @@ export interface ShopData {
 }
 
 export interface ShopCreateInput {
+  companyProfile?: CompanyProfile;
   name: string;
   phone?: string;
   address?: string;
@@ -459,6 +462,8 @@ export interface IPCResponse<T> {
 export const IPC_CHANNELS = {
   DMS_SESSION: 'dms:session',
   DMS_USERS: 'dms:users',
+  DMS_FEATURE_CONTROL: 'dms:featureControl',
+  DMS_CUSTOM_ROLES: 'dms:customRoles',
   DMS_ACCOUNTS: 'dms:accounts',
   SALES_RETURN_LIST: 'sales-return:list',
   SALES_RETURN_GET: 'sales-return:get',
@@ -471,6 +476,8 @@ export const IPC_CHANNELS = {
   SALES_RETURN_CANCEL: 'sales-return:cancel',
   DMS_COMMERCIAL_NOTES: 'dms:commercialNotes',
   DMS_LOGIN: 'dms:login',
+  DMS_SETUP_ADMIN: 'dms:setupAdmin',
+  DMS_CHANGE_PASSWORD: 'dms:changePassword',
   DMS_LOGOUT: 'dms:logout',
   BANKING_WORKSPACE: 'dms:banking',
   REPORT_WORKSPACE_READ: 'reportWorkspace:read',

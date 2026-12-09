@@ -16,7 +16,9 @@ import {
   TransactionLayout,
 } from '../ui';
 
-export default function PurchaseForm({ purchaseId, onSaved, onCancel }: { purchaseId?: string; onSaved: (id: string) => void; onCancel: () => void }) {
+export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = true }: {
+  purchaseId?: string; onSaved: (id: string) => void; onCancel: () => void; canPost?: boolean;
+}) {
   const [suppliers, setSuppliers] = useState<SupplierListItem[]>([]);
   const [supplierId, setSupplierId] = useState('');
   const [supplierInvoiceNumber, setSupplierInvoiceNumber] = useState('');
@@ -135,7 +137,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel }: { purcha
               left={<Button variant="outline" onClick={onCancel}>Cancel</Button>}
             >
               <Button variant="secondary" onClick={save}>Save Draft</Button>
-              <Button variant="primary" onClick={() => setPostOpen(true)}>Post Purchase</Button>
+              {canPost && <Button variant="primary" onClick={() => setPostOpen(true)}>Post Purchase</Button>}
             </FormActionFooter>
           </div>
           <PurchasePostDialog open={postOpen} onConfirm={post} onCancel={() => setPostOpen(false)} />

@@ -4,16 +4,20 @@ import PurchaseList from './PurchaseList';
 import PurchaseView from './PurchaseView';
 import TransactionCsvWizard from '../import/TransactionCsvWizard';
 import { Button, PageHeader } from '../ui';
+import type { Capability } from '../../../shared/models/feature-control';
 
 type Route = { page: 'LIST' } | { page: 'CREATE' } | { page: 'IMPORT' } | { page: 'EDIT'; id: string } | { page: 'VIEW'; id: string };
 
 export default function PurchaseModule({
   initialStatus = '',
   onCreateRoute,
+  capabilities,
 }: {
   initialStatus?: '' | 'DRAFT' | 'POSTED' | 'CANCELLED';
   onCreateRoute?: () => void;
+  capabilities?: Capability[];
 }) {
+  const can = (action: Capability) => !capabilities || capabilities.includes(action);
   const [route, setRoute] = useState<Route>({ page: 'LIST' });
   useEffect(() => {
     setRoute((prev) => (prev.page === 'CREATE' && initialStatus === '' ? prev : { page: 'LIST' }));
@@ -35,13 +39,13 @@ export default function PurchaseModule({
       {route.page === 'LIST' && (
         <PurchaseList
           initialStatus={initialStatus}
-          onCreate={() => {
+          onCreate={can('purchase.create') ? () => {
             onCreateRoute?.();
             setRoute({ page: 'CREATE' });
-          }}
-          onImport={() => setRoute({ page: 'IMPORT' })}
+          } : undefined}
+          onImport={can('purchase.import') ? () => setRoute({ page: 'IMPORT' }) : undefined}
           onView={(id) => setRoute({ page: 'VIEW', id })}
-          onEdit={(id) => setRoute({ page: 'EDIT', id })}
+          onEdit={can('purchase.editDraft') ? (id) => setRoute({ page: 'EDIT', id }) : undefined}
         />
       )}
       {route.page === 'CREATE' && (
@@ -52,7 +56,7 @@ export default function PurchaseModule({
             description="Create a supplier purchase draft or post directly to stock and supplier ledger."
             actions={<Button onClick={() => setRoute({ page: 'LIST' })}>Back to Purchases</Button>}
           />
-          <PurchaseForm onSaved={(id) => setRoute({ page: 'VIEW', id })} onCancel={() => setRoute({ page: 'LIST' })} />
+          <PurchaseForm canPost={can('purchase.post')} onSaved={(id) => setRoute({ page: 'VIEW', id })} onCancel={() => setRoute({ page: 'LIST' })} />
         </>
       )}
       {route.page === 'EDIT' && (
@@ -63,7 +67,7 @@ export default function PurchaseModule({
             description="Update supplier invoice details and line items before posting."
             actions={<Button onClick={() => setRoute({ page: 'LIST' })}>Back to Purchases</Button>}
           />
-          <PurchaseForm purchaseId={route.id} onSaved={(id) => setRoute({ page: 'VIEW', id })} onCancel={() => setRoute({ page: 'LIST' })} />
+          <PurchaseForm purchaseId={route.id} canPost={can('purchase.post')} onSaved={(id) => setRoute({ page: 'VIEW', id })} onCancel={() => setRoute({ page: 'LIST' })} />
         </>
       )}
       {route.page === 'VIEW' && (
@@ -74,7 +78,9 @@ export default function PurchaseModule({
             description="Review supplier purchase lines, tax breakdown, and posting status."
             actions={<Button onClick={() => setRoute({ page: 'LIST' })}>Back to Purchases</Button>}
           />
-          <PurchaseView purchaseId={route.id} onBack={() => setRoute({ page: 'LIST' })} onEdit={() => setRoute({ page: 'EDIT', id: route.id })} />
+          <PurchaseView purchaseId={route.id} onBack={() => setRoute({ page: 'LIST' })}
+            onEdit={can('purchase.editDraft') ? () => setRoute({ page: 'EDIT', id: route.id }) : undefined}
+            canPost={can('purchase.post')} canCancel={can('purchase.cancel')} canPrint={can('documents.print')} />
         </>
       )}
     </section>

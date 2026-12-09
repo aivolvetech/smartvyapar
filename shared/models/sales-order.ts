@@ -1,6 +1,12 @@
 import type { LineWeight } from './weight';
 export type SalesOrderStatus = 'DRAFT' | 'CONFIRMED' | 'INVOICED' | 'DISPATCHED' | 'CLOSED' | 'CANCELLED';
 
+/** Backend-resolved scope. This type is never accepted in an IPC request. */
+export interface SalesOrderScope {
+  ownerUserIds?: string[];
+  customerIds?: string[];
+}
+
 export interface SalesOrderLineInput {
   productCode: string;
   uom: string;

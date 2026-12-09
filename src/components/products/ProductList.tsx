@@ -12,6 +12,7 @@ interface Props {
   onEdit: (id: string) => void;
   onCreate: () => void;
   onImport?: () => void;
+  readOnly?: boolean;
 }
 
 const DEFAULT_FILTER: ProductListFilter = {
@@ -20,7 +21,7 @@ const DEFAULT_FILTER: ProductListFilter = {
   isActive: true,
 };
 
-export default function ProductList({ onView, onEdit, onCreate, onImport, revision = 0 }: Props) {
+export default function ProductList({ onView, onEdit, onCreate, onImport, revision = 0, readOnly = false }: Props) {
   const [result, setResult] = useState<ProductListResult | null>(null);
   const [filter, setFilter] = useState<ProductListFilter>(DEFAULT_FILTER);
   const [searchInput, setSearchInput] = useState('');
@@ -145,9 +146,9 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
             <input type="checkbox" checked={showAll} onChange={toggleShowAll} />
             Show inactive
           </label>
-          <Button disabled={exporting || loading} onClick={() => void exportProducts()}><Download size={16} /> Export CSV</Button>
-          {onImport && <Button onClick={onImport}><Upload size={16} /> Import</Button>}
-          <Button id="product-create-btn" variant="primary" onClick={onCreate}><Plus size={16} /> New Product</Button>
+          {!readOnly && <Button disabled={exporting || loading} onClick={() => void exportProducts()}><Download size={16} /> Export CSV</Button>}
+          {!readOnly && onImport && <Button onClick={onImport}><Upload size={16} /> Import</Button>}
+          {!readOnly && <Button id="product-create-btn" variant="primary" onClick={onCreate}><Plus size={16} /> New Product</Button>}
         </div>
       </div>
 
@@ -214,9 +215,9 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
                   <td>
                     <DropdownMenu label={`Actions for ${item.name}`} items={[
                         { key: 'view', label: 'View', onClick: () => onView(item.id) },
-                        { key: 'edit', label: 'Edit', onClick: () => onEdit(item.id) },
+                        ...(!readOnly ? [{ key: 'edit', label: 'Edit', onClick: () => onEdit(item.id) },
                         { key: 'status', label: item.isActive ? 'Deactivate' : 'Activate', danger: item.isActive,
-                          onClick: () => void toggleActive(item) },
+                          onClick: () => void toggleActive(item) }] : []),
                       ]} />
                   </td>
                 </tr>

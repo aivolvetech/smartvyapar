@@ -24,10 +24,16 @@ export default function PurchaseView({
   onBack,
   onEdit,
   onOpenSupplier,
+  canPost = true,
+  canCancel = true,
+  canPrint = true,
 }: {
   purchaseId: string;
   onBack: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
+  canPost?: boolean;
+  canCancel?: boolean;
+  canPrint?: boolean;
   onOpenSupplier?: (supplierId: string) => void;
 }) {
   const [detail, setDetail] = useState<any>(null);
@@ -123,20 +129,20 @@ export default function PurchaseView({
           actions={
             <div data-print-exclude style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <BackToListButton label="Back to Purchases" onClick={onBack} />
-              <Button onClick={() => void print()}>
+              {canPrint && <Button onClick={() => void print()}>
                 <Printer size={14} /> Print Invoice
-              </Button>
-              {p.status === 'DRAFT' && (
+              </Button>}
+              {p.status === 'DRAFT' && onEdit && (
                 <Button onClick={onEdit}>
                   <Edit2 size={14} /> Edit Draft
                 </Button>
               )}
-              {p.status === 'DRAFT' && (
+              {p.status === 'DRAFT' && canPost && (
                 <Button variant="primary" onClick={post}>
                   <Send size={14} /> Post Purchase
                 </Button>
               )}
-              {p.status === 'POSTED' && (
+              {p.status === 'POSTED' && canCancel && (
                 <Button variant="danger" onClick={() => setCancelOpen(true)}>
                   <XCircle size={14} /> Cancel Purchase
                 </Button>

@@ -4,19 +4,23 @@ import { saveCsv } from '../import/saveCsv';
 import { SummaryCards } from '../workspace/Workspace';
 
 const format = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+const allParties: AccountParty[] = ['customer', 'supplier'];
 const label = (value: string) => value.toLowerCase().replaceAll('_', ' ').replace(/^./, first => first.toUpperCase());
 
 export default function AccountsModule({
   initialParty = 'customer',
+  parties = allParties,
 }: {
   initialParty?: AccountParty;
+  parties?: AccountParty[];
 }) {
-  const [party, setParty] = useState<AccountParty>(initialParty);
+  const firstParty = parties.includes(initialParty) ? initialParty : parties[0];
+  const [party, setParty] = useState<AccountParty>(firstParty ?? 'customer');
   useEffect(() => {
-    setParty(initialParty);
+    if (firstParty) setParty(firstParty);
     setSelected('');
     setPage(1);
-  }, [initialParty]);
+  }, [firstParty]);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState('');
   const [page, setPage] = useState(1);
@@ -38,7 +42,7 @@ export default function AccountsModule({
   const outstanding = balances.reduce((total, item) => total + Math.max(item.balance, 0), 0);
   return <section>
     <div className="sub-nav">
-      {(['customer', 'supplier'] as const).map(value => <button key={value} className={`sub-nav-btn ${value === party ? 'active' : ''}`}
+      {parties.map(value => <button key={value} className={`sub-nav-btn ${value === party ? 'active' : ''}`}
         onClick={() => { setParty(value); setSelected(''); setSearch(''); setPage(1); }}>{label(value)} Accounts</button>)}
     </div>
     {data && <SummaryCards metrics={[

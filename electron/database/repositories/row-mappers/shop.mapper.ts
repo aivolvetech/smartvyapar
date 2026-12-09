@@ -7,6 +7,7 @@ export function mapRowToShop(row: any): Shop {
   return {
     id: row.id,
     name: row.name,
+    companyProfile: row.companyProfile ? JSON.parse(row.companyProfile) : undefined,
     phone: row.phone || null,
     address: row.billingAddress ?? row.address ?? null,
     billingAddress: row.billingAddress ?? row.address ?? null,

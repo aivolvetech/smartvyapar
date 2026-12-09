@@ -571,7 +571,7 @@ export class SalesService {
   /**
    * Creates a new draft sales invoice for POS.
    */
-  public createDraftForPOS(shopId: string, customerId: string): POSDraftViewModel {
+  public createDraftForPOS(shopId: string, customerId: string, posOwnerUserId?: string): POSDraftViewModel {
     const db = getDatabaseConnection();
     return db.transaction(() => {
       // Validate customer
@@ -590,6 +590,7 @@ export class SalesService {
         draftReference: draftRef,
         invoiceDate,
         status: 'DRAFT',
+        posOwnerUserId,
         createdAt: now,
         updatedAt: now
       });
@@ -627,7 +628,7 @@ export class SalesService {
   /**
    * Lists held bills for POS.
    */
-  public listHeldBillsForPOS(shopId: string): POSHeldBillListItem[] {
+  public listHeldBillsForPOS(shopId: string, posOwnerUserId?: string): POSHeldBillListItem[] {
     const db = getDatabaseConnection();
     const rows = db.prepare(`
       SELECT 
@@ -645,9 +646,9 @@ export class SalesService {
         (SELECT COALESCE(SUM(quantity), 0) FROM SalesInvoiceLine WHERE salesInvoiceId = si.id) AS totalQty
       FROM SalesInvoice si
       JOIN Customer c ON c.id = si.customerId
-      WHERE si.shopId = ? AND (si.status = 'HELD' OR si.status = 'DRAFT')
+      WHERE si.shopId = ? AND (? IS NULL OR si.posOwnerUserId = ?) AND (si.status = 'HELD' OR si.status = 'DRAFT')
       ORDER BY COALESCE(si.heldAt, si.createdAt) DESC
-    `).all(shopId) as any[];
+    `).all(shopId, posOwnerUserId ?? null, posOwnerUserId ?? null) as any[];
 
     return rows.map(r => ({
       id: r.id,

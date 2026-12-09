@@ -1,3 +1,4 @@
+import type { Capability } from '../../../shared/models/feature-control';
 import { convertToBaseQuantity } from '../../../shared/models/base-quantity';
 import { calculateLineWeight, formatTotalWeight, formatWeight, type LineWeight } from '../../../shared/models/weight';
 import { calculateSalesLineDiscount } from '../../../shared/models/sales-line-discount';
@@ -96,14 +97,22 @@ export default function SalesOrderModule({
   onInvoices,
   onCreateReturn,
   orderEntryOnly = false,
+  capabilities,
   initialStatus = '',
 }: {
   onPos?: () => void;
   onCreateReturn?: (invoiceId: string) => void;
   onInvoices?: () => void;
   orderEntryOnly?: boolean;
+  capabilities?: Capability[];
   initialStatus?: OrderTab;
 }) {
+  const canEdit = !capabilities || capabilities.includes('salesOrders.editDraft');
+  const canCreate = !capabilities || capabilities.includes('salesOrders.create');
+  const canImport = !capabilities || capabilities.includes('salesOrders.import');
+  const canAdvance = (status: SalesOrderStatus) => !capabilities || capabilities.includes(
+    status === 'CONFIRMED' ? 'salesOrders.confirm' : status === 'CANCELLED' ? 'salesOrders.cancel' : 'salesOrders.post',
+  );
   const [route, setRoute] = useState<'LIST' | 'FORM' | 'DETAIL' | 'IMPORT'>('LIST');
   const [details, setDetails] = useState<SalesOrderDetail>();
   const [form, setForm] = useState<SalesOrderInput>(emptyOrder);
@@ -685,7 +694,7 @@ export default function SalesOrderModule({
           label={`Actions for ${r.reference}`}
           items={[
             { key: 'view', label: 'View Order', icon: <Eye size={14} />, onClick: () => open(r.id) },
-            {
+            ...(canEdit ? [{
               key: 'edit',
               label: 'Edit Draft',
               icon: <Pencil size={14} />,
@@ -696,9 +705,9 @@ export default function SalesOrderModule({
                   const full = await call<SalesOrderDetail>({ action: 'get', id: r.id });
                   edit(full);
                 }),
-            },
+            }] : []),
             ...(actions[r.status] ?? [])
-              .filter(([next]) => !orderEntryOnly || next === 'CONFIRMED')
+              .filter(([next]) => (!orderEntryOnly || next === 'CONFIRMED') && canAdvance(next))
               .map(([next, label]) => ({
                 key: next,
                 label,
@@ -738,7 +747,7 @@ export default function SalesOrderModule({
                   <Download size={15} />
                   <span>Download Template</span>
                 </Button>
-                <Button onClick={() => navigate('IMPORT')}>
+                <Button disabled={!canImport} onClick={() => navigate('IMPORT')}>
                   <Upload size={15} />
                   <span>Import CSV</span>
                 </Button>
@@ -754,7 +763,7 @@ export default function SalesOrderModule({
                     <span>Export</span>
                   </Button>
                 )}
-                <Button variant="primary" disabled={busy} onClick={() => edit()}>
+                <Button variant="primary" disabled={busy || !canCreate} onClick={() => edit()}>
                   <Plus size={15} />
                   <span>New Order</span>
                 </Button>
@@ -1250,7 +1259,7 @@ export default function SalesOrderModule({
               right={
                 <>
                   <Button onClick={() => navigate('LIST')}>Cancel</Button>
-                  <Button type="submit" disabled={busy}>Save Draft</Button>
+                  <Button type="submit" disabled={busy || !(details ? canEdit : canCreate)}>Save Draft</Button>
                   {!orderEntryOnly && (
                     <Button variant="primary" disabled={busy} onClick={(e) => save(e as unknown as FormEvent, true)}>
                       <CheckCircle2 size={15} />
@@ -1287,14 +1296,14 @@ export default function SalesOrderModule({
                       <span>Order Locked</span>
                     </span>
                   )}
-                  {details.status === 'DRAFT' && (
+                  {details.status === 'DRAFT' && canEdit && (
                     <Button disabled={busy} onClick={() => edit(details)}>
                       <Pencil size={14} />
                       <span>Edit Draft</span>
                     </Button>
                   )}
                   {actions[details.status]
-                    ?.filter(([next]) => !orderEntryOnly || next === 'CONFIRMED')
+                    ?.filter(([next]) => (!orderEntryOnly || next === 'CONFIRMED') && canAdvance(next))
                     .map(([next, label]) => (
                       <Button
                         key={next}

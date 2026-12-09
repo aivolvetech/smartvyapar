@@ -1,7 +1,10 @@
-import { ipcMain } from 'electron';
+import { implementedFeatures } from './business-capabilities';
+import { manageFeaturePolicy, manageCustomRoles, featureAccessAllowed, resolveBankingScope } from '../services/feature-control.service';
+import { templateCapabilities, type FeatureControlRequest, type CustomRoleRequest } from '../../shared/models/feature-control';
+import { BrowserWindow, dialog, ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
-import { getDmsSession, loginDemo, logoutDemo, manageDmsUsers } from '../services/dms-session.service';
-import { DmsUserRequest } from '../../shared/models/dms-session';
+import { getDmsSession, loginCompany, logoutCompany, manageDmsUsers, needsCompanyAdministrator, setupCompanyAdministrator, changeCompanyPassword } from '../services/dms-session.service';
+import { DmsSession, DmsUserRequest } from '../../shared/models/dms-session';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { BankingRequest } from '../../shared/models/dms-banking';
 import { DmsBankingService } from '../services/dms-banking.service';
@@ -14,7 +17,31 @@ import { CommercialNoteService } from '../services/commercial-note.service';
 
 const banking = new DmsBankingService();
 
+function sessionResponse(session: DmsSession): DmsSession {
+  const user = session.user;
+  if (!user || user.role === 'ADMIN' || user.mustChangePassword) return session;
+  return { ...session, effectiveCapabilities: templateCapabilities(user.roleTemplate).filter(action => featureAccessAllowed(user, action)) };
+}
+
 export function registerDmsSessionIpc() {
+  handleBusinessIpc(IPC_CHANNELS.DMS_CUSTOM_ROLES, (event, request: CustomRoleRequest) => {
+    try {
+      const user = getDmsSession(event.sender.id).user;
+      if (!user) throw new Error('Sign in to continue.');
+      return { success: true, data: manageCustomRoles(user, request) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Could not manage roles.' };
+    }
+  });
+  handleBusinessIpc(IPC_CHANNELS.DMS_FEATURE_CONTROL, (event, request: FeatureControlRequest) => {
+    try {
+      const user = getDmsSession(event.sender.id).user;
+      if (!user) throw new Error('Sign in to continue.');
+      return { success: true, data: manageFeaturePolicy(user, request, implementedFeatures) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Could not manage feature access.' };
+    }
+  });
   handleBusinessIpc(IPC_CHANNELS.DMS_COMMERCIAL_NOTES, (event, request: CommercialNoteRequest) => {
     try {
       const session = getDmsSession(event.sender.id);
@@ -54,31 +81,65 @@ export function registerDmsSessionIpc() {
   });
   handleBusinessIpc(IPC_CHANNELS.BANKING_WORKSPACE, (event, request: BankingRequest) => {
     try {
-      const actor = getDmsSession(event.sender.id).user?.username ?? 'desktop';
-      return { success: true, data: banking.run(request, actor) };
+      const user = getDmsSession(event.sender.id).user;
+      if (!user) throw new Error('Sign in to continue.');
+      return { success: true, data: banking.run(request, user.username, resolveBankingScope(user)) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Banking action failed.' };
     }
   });
   ipcMain.handle(IPC_CHANNELS.DMS_SESSION, event => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
-    return { success: true, data: getDmsSession(event.sender.id) };
+    return { success: true, data: sessionResponse(getDmsSession(event.sender.id)) };
   });
   ipcMain.handle(IPC_CHANNELS.DMS_LOGIN, (event, request) => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = event.sender.id;
       const previous = getDmsSession(id).user;
-      const data = loginDemo(id, request?.username, request?.password);
-      if (!previous) event.sender.once('destroyed', () => logoutDemo(id));
-      return { success: true, data };
+      const data = loginCompany(id, request?.username, request?.password);
+      if (!previous) event.sender.once('destroyed', () => logoutCompany(id));
+      return { success: true, data: sessionResponse(data) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Login failed.' };
     }
   });
+  ipcMain.handle(IPC_CHANNELS.DMS_SETUP_ADMIN, async (event, request) => {
+    if (!isTrustedSender(event) || !needsCompanyAdministrator()) return { success: false, error: 'Access denied.' };
+    try {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      if (!window) throw new Error('Open the company setup window first.');
+      const confirmation = await dialog.showMessageBox(window, {
+        type: 'question',
+        title: 'Set up company administrator',
+        message: 'Create the first administrator for this encrypted company?',
+        detail: 'Confirm only if you are authorized to administer the company on this Windows account.',
+        buttons: ['Cancel', 'Create administrator'],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (confirmation.response !== 1 || event.sender.isDestroyed()) {
+        return { success: false, error: 'Administrator setup cancelled.' };
+      }
+      const id = event.sender.id;
+      const data = setupCompanyAdministrator(id, request?.username, request?.password);
+      event.sender.once('destroyed', () => logoutCompany(id));
+      return { success: true, data: sessionResponse(data) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Administrator setup failed.' };
+    }
+  });
+  ipcMain.handle(IPC_CHANNELS.DMS_CHANGE_PASSWORD, (event, request) => {
+    if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
+    try {
+      return { success: true, data: sessionResponse(changeCompanyPassword(event.sender.id, request?.password, request?.newPassword)) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Password change failed.' };
+    }
+  });
   ipcMain.handle(IPC_CHANNELS.DMS_LOGOUT, event => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
-    logoutDemo(event.sender.id);
+    logoutCompany(event.sender.id);
     return { success: true };
   });
 }

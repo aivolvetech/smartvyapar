@@ -13,6 +13,7 @@ import type {
 import { RepositoryError } from './repository-errors';
 
 interface BranchRow {
+  profile: string | null;
   id: string;
   shopId: string;
   code: string;
@@ -45,6 +46,7 @@ interface StockLocationRow {
 function mapBranch(row: BranchRow): Branch {
   return {
     id: row.id,
+    profile: row.profile ? JSON.parse(row.profile) : undefined,
     shopId: row.shopId,
     code: row.code,
     name: row.name,
@@ -108,7 +110,7 @@ export class BranchRepository {
 
       const rows = this.db.prepare(`
         SELECT b.id, b.shopId, b.code, b.name, b.branchType, b.isActive, b.isDefault,
-               b.phone, b.email, b.billingAddress, b.shippingAddress, b.createdAt, b.updatedAt,
+               b.phone, b.email, b.billingAddress, b.shippingAddress, b.createdAt, b.updatedAt, b.profile,
                COUNT(l.id) AS locationCount
         FROM Branch b
         LEFT JOIN StockLocation l ON l.branchId = b.id AND l.isActive = 1
@@ -127,7 +129,7 @@ export class BranchRepository {
     try {
       const row = this.db.prepare(`
         SELECT b.id, b.shopId, b.code, b.name, b.branchType, b.isActive, b.isDefault,
-               b.phone, b.email, b.billingAddress, b.shippingAddress, b.createdAt, b.updatedAt,
+               b.phone, b.email, b.billingAddress, b.shippingAddress, b.createdAt, b.updatedAt, b.profile,
                COUNT(l.id) AS locationCount
         FROM Branch b
         LEFT JOIN StockLocation l ON l.branchId = b.id AND l.isActive = 1
@@ -145,7 +147,7 @@ export class BranchRepository {
     try {
       const row = this.db.prepare(`
         SELECT id, shopId, code, name, branchType, isActive, isDefault,
-               phone, email, billingAddress, shippingAddress, createdAt, updatedAt
+               phone, email, billingAddress, shippingAddress, createdAt, updatedAt, profile
         FROM Branch
         WHERE shopId = ? AND isActive = 1
         ORDER BY isDefault DESC, createdAt ASC
@@ -170,7 +172,7 @@ export class BranchRepository {
 
     const anyBranch = this.db.prepare(`
       SELECT id, shopId, code, name, branchType, isActive, isDefault,
-             phone, email, billingAddress, shippingAddress, createdAt, updatedAt
+             phone, email, billingAddress, shippingAddress, createdAt, updatedAt, profile
       FROM Branch WHERE shopId = ? ORDER BY createdAt ASC LIMIT 1
     `).get(shopId) as BranchRow | undefined;
 
@@ -245,8 +247,8 @@ export class BranchRepository {
       this.db.prepare(`
         INSERT INTO Branch (
           id, shopId, code, name, branchType, isActive, isDefault,
-          phone, email, billingAddress, shippingAddress, createdAt, updatedAt
-        ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
+          phone, email, billingAddress, shippingAddress, createdAt, updatedAt, profile
+        ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         shopId,
@@ -260,6 +262,7 @@ export class BranchRepository {
         input.shippingAddress?.trim() || null,
         now,
         now,
+        input.profile ? JSON.stringify(input.profile) : null,
       );
 
       this.ensureDefaultLocationForBranch(shopId, id, code, name);
@@ -304,7 +307,7 @@ export class BranchRepository {
       this.db.prepare(`
         UPDATE Branch
         SET code = ?, name = ?, branchType = ?, isDefault = ?,
-            phone = ?, email = ?, billingAddress = ?, shippingAddress = ?, updatedAt = ?
+            phone = ?, email = ?, billingAddress = ?, shippingAddress = ?, updatedAt = ?, profile = COALESCE(?, profile)
         WHERE shopId = ? AND id = ?
       `).run(
         code,
@@ -316,6 +319,7 @@ export class BranchRepository {
         input.billingAddress !== undefined ? (input.billingAddress?.trim() || null) : existing.billingAddress,
         input.shippingAddress !== undefined ? (input.shippingAddress?.trim() || null) : existing.shippingAddress,
         now,
+        input.profile ? JSON.stringify(input.profile) : null,
         shopId,
         id,
       );
@@ -325,6 +329,9 @@ export class BranchRepository {
   }
 
   public setActiveStatus(shopId: string, id: string, isActive: boolean): Branch {
+    if (!isActive && this.db.prepare('SELECT 1 FROM Shop WHERE id = ? AND legacyBranchId = ?').get(shopId, id)) {
+      throw new RepositoryError('The branch used by existing transactions must remain active.');
+    }
     const now = new Date().toISOString();
     return this.db.transaction(() => {
       const existing = this.findById(shopId, id);

@@ -18,10 +18,10 @@ export default function PurchaseList({
   onEdit,
 }: {
   initialStatus?: '' | 'DRAFT' | 'POSTED' | 'CANCELLED';
-  onCreate: () => void;
-  onImport: () => void;
+  onCreate?: () => void;
+  onImport?: () => void;
   onView: (id: string) => void;
-  onEdit: (id: string) => void;
+  onEdit?: (id: string) => void;
 }) {
   const [result, setResult] = useState<PurchaseListResult | null>(null);
   const [search, setSearch] = useState('');
@@ -128,22 +128,22 @@ export default function PurchaseList({
         description="Manage supplier purchase bills, drafts, stock receipts, and payables."
         actions={
           <>
-            <Button onClick={() => saveCsv('purchase_import_template.csv', [[...PURCHASE_CSV_COLUMNS]])}>
+            {onImport && <Button onClick={() => saveCsv('purchase_import_template.csv', [[...PURCHASE_CSV_COLUMNS]])}>
               <Download size={15} />
               <span>Download Template</span>
-            </Button>
-            <Button onClick={onImport}>
+            </Button>}
+            {onImport && <Button onClick={onImport}>
               <Upload size={15} />
               <span>Import CSV</span>
-            </Button>
+            </Button>}
             <Button disabled={busy} onClick={() => void exportPurchases()}>
               <FileSpreadsheet size={15} />
               <span>Export</span>
             </Button>
-            <Button variant="primary" onClick={onCreate}>
+            {onCreate && <Button variant="primary" onClick={onCreate}>
               <Plus size={15} />
               <span>New Purchase</span>
-            </Button>
+            </Button>}
           </>
         }
       />
@@ -211,7 +211,7 @@ export default function PurchaseList({
             title="No purchases found"
             description="Create a new purchase bill or import purchases from CSV."
             action={
-              <Button variant="primary" onClick={onCreate}>
+              onCreate && <Button variant="primary" onClick={onCreate}>
                 <Plus size={15} />
                 <span>New Purchase</span>
               </Button>
@@ -257,14 +257,14 @@ export default function PurchaseList({
                         label={`Actions for ${p.purchaseNumber}`}
                         items={[
                           { key: 'view', label: 'View Purchase', icon: <Eye size={14} />, onClick: () => onView(p.id) },
-                          {
+                          ...(onEdit ? [{
                             key: 'edit',
                             label: 'Edit Draft',
                             icon: <Pencil size={14} />,
                             disabled: p.status !== 'DRAFT',
                             reason: 'Only draft purchases can be edited.',
                             onClick: () => onEdit(p.id),
-                          },
+                          }] : []),
                         ]}
                       />
                     </td>

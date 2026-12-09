@@ -1,3 +1,4 @@
+import { resolveSalesOrderScope } from '../services/sales-order-scope.service';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse, CustomerFilter } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
@@ -34,7 +35,14 @@ export function registerCustomerIpc() {
   handleBusinessIpc(IPC_CHANNELS.CUSTOMER_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: customerService.listCustomers(customerFilter(payload)) };
+      const user = getDmsSession(event.sender.id).user;
+      if (!user) throw new Error('Sign in to continue.');
+      const filter = customerFilter(payload);
+      if (user.role !== 'ADMIN') {
+        filter.outstandingState = 'ALL';
+        if (filter.sortBy === 'outstanding') filter.sortBy = 'name';
+      }
+      return { success: true, data: customerService.listCustomers(filter, resolveSalesOrderScope(user).customerIds) };
     } catch (err: any) {
       logError('IPC customer:list failed', err);
       return { success: false, error: err.message || 'Failed to list customers.' };

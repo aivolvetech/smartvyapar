@@ -12,30 +12,38 @@ export interface NumberSeriesConfig {
   paddingLength: number;
   nextNumber: number;
   preview: string;
+  financialYearStartMonth?: number;
 }
 
-export function computeIndianFyCode(dateStr?: string): string {
+export function computeIndianFyCode(dateStr?: string, startMonth = 4): string {
   const date = dateStr ? new Date(dateStr) : new Date();
   const year = Number.isFinite(date.getTime()) ? date.getUTCFullYear() : new Date().getFullYear();
   const month = Number.isFinite(date.getTime()) ? date.getUTCMonth() + 1 : new Date().getMonth() + 1;
-  const startYear = month >= 4 ? year : year - 1;
+  const startYear = month >= startMonth ? year : year - 1;
   const endYear = startYear + 1;
   return `${String(startYear).slice(-2)}${String(endYear).slice(-2)}`;
 }
 
 export function formatSeriesNumber(
-  config: Pick<NumberSeriesConfig, 'prefix' | 'separator' | 'includeFy' | 'fyOverride' | 'paddingLength'>,
+  config: Pick<NumberSeriesConfig, 'prefix' | 'separator' | 'includeFy' | 'fyOverride' | 'paddingLength' | 'financialYearStartMonth'>,
   sequenceNumber: number,
   dateStr?: string,
 ): string {
   const parts: string[] = [];
   if (config.prefix) parts.push(config.prefix);
-  if (config.includeFy) parts.push(config.fyOverride || computeIndianFyCode(dateStr));
+  if (config.includeFy) parts.push(config.fyOverride || computeIndianFyCode(dateStr, config.financialYearStartMonth));
   parts.push(String(Math.max(1, sequenceNumber)).padStart(config.paddingLength, '0'));
   return parts.join(config.separator);
 }
 
 export class NumberSeriesRepository {
+  private financialYearStartMonth(shopId: string): number {
+    const result = getDatabaseConnection().prepare('SELECT companyProfile FROM Shop WHERE id = ?')
+      .get(shopId) as { companyProfile: string | null } | undefined;
+    const month = result?.companyProfile ? JSON.parse(result.companyProfile).financialYearStartMonth : undefined;
+    return Number.isInteger(month) && month >= 1 && month <= 12 ? month : 4;
+  }
+
   public get(shopId: string, documentType = 'SALES_INVOICE'): NumberSeriesConfig {
     const db = getDatabaseConnection();
     const row = db
@@ -54,6 +62,7 @@ export class NumberSeriesRepository {
         paddingLength: 5,
         nextNumber: 1,
         preview: '',
+        financialYearStartMonth: this.financialYearStartMonth(shopId),
       };
       defaults.preview = formatSeriesNumber(defaults, defaults.nextNumber);
       return defaults;
@@ -70,6 +79,7 @@ export class NumberSeriesRepository {
       paddingLength: Number(row.paddingLength) || 5,
       nextNumber: Number(row.nextNumber) || 1,
       preview: '',
+      financialYearStartMonth: this.financialYearStartMonth(shopId),
     };
     cfg.preview = formatSeriesNumber(cfg, cfg.nextNumber);
     return cfg;
@@ -105,7 +115,7 @@ export class NumberSeriesRepository {
     }
 
     const preview = formatSeriesNumber(
-      { prefix, separator, includeFy: input.includeFy, fyOverride, paddingLength },
+      { prefix, separator, includeFy: input.includeFy, fyOverride, paddingLength, financialYearStartMonth: this.financialYearStartMonth(shopId) },
       nextNumber,
     );
     if (preview.length > 18) {

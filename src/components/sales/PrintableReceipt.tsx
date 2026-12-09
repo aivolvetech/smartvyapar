@@ -32,6 +32,8 @@ export default function PrintableReceipt({ detail, shop, customer }: Props) {
     }}>
       {/* Shop Header */}
       <div style={{ textAlign: 'center', marginBottom: '15px' }}>
+        {shop?.companyProfile?.logoDataUrl && <img src={shop.companyProfile.logoDataUrl} alt="Company logo"
+          style={{ maxWidth: 90, maxHeight: 56, objectFit: 'contain' }} />}
         <h2 style={{ margin: '0 0 5px 0', fontSize: '18px', fontWeight: 'bold', color: '#000' }}>{shop?.name || 'Smart Vyapar Shop'}</h2>
         {shop?.address && <div style={{ fontSize: '12px', color: '#000' }}>{shop.address}</div>}
         {shop?.phone && <div style={{ fontSize: '12px', color: '#000' }}>Contact: {shop.phone}</div>}

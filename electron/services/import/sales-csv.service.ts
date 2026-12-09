@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { SalesOrderInput } from '../../../shared/models/sales-order';
+import { SalesOrderInput, SalesOrderScope } from '../../../shared/models/sales-order';
 import { resolvePlaceOfSupply } from '../../../shared/models/indian-states';
 import { SALES_CSV_COLUMNS, SALES_CSV_REQUIRED, TransactionCsvGroup, TransactionCsvRequest, TransactionCsvResult } from '../../../shared/types/transaction-csv';
 import { SalesOrderService } from '../sales-order.service';
@@ -9,7 +9,7 @@ type CsvOrder = Record<typeof SALES_CSV_COLUMNS[number], string>;
 export class SalesCsvService {
   private readonly orders = new SalesOrderService();
 
-  run(request: TransactionCsvRequest): TransactionCsvResult {
+  run(request: TransactionCsvRequest, actorUserId?: string, actor?: string, scope: SalesOrderScope = {}): TransactionCsvResult {
     if (typeof request?.csv !== 'string' || !request.csv.trim() || Buffer.byteLength(request.csv) > 2_000_000) {
       throw new Error('Select a nonempty UTF-8 CSV file up to 2 MB.');
     }
@@ -84,7 +84,7 @@ export class SalesCsvService {
         continue;
       }
       try {
-        const preview = this.orders.preview(input);
+        const preview = this.orders.preview(input, undefined, input.orderDate, scope);
         preview.lines.forEach((line, index) => { result.rows[index].amount = line.amount; });
         ready.set(result, input);
       } catch (error) {
@@ -98,7 +98,7 @@ export class SalesCsvService {
     if (request.importDrafts === true && (request.skipBlocked === true || ready.size === groups.size)) {
       for (const [result, input] of ready) {
         try {
-          result.draftId = this.orders.save(input).id;
+          result.draftId = this.orders.save(input, undefined, actorUserId, actor, scope).id;
         } catch (error) {
           result.error = error instanceof Error ? error.message : String(error);
         }

@@ -7,7 +7,7 @@ import { openEncryptedDatabaseAt } from '../database/database-connection';
 import { runMigrations } from '../database/migrations/migration-runner';
 import { ShopRepository } from '../database/repositories/shop.repository';
 import { WindowsDpapiKeyProvider } from '../security/windows-dpapi-key-provider';
-import { createLocalShopAdministrator, isDmsDemo } from './dms-session.service';
+import { createLocalShopAdministrator, requiresCompanyAuthentication } from './dms-session.service';
 import { readShopProfile } from './shop.service';
 
 const PRIMARY = 'primary';
@@ -84,7 +84,7 @@ function currentIndex(): ProfileIndex {
 }
 
 export function listLocalShops(): LocalShopWorkspace {
-  return { ...currentIndex(), requiresSignIn: isDmsDemo };
+  return { ...currentIndex(), requiresSignIn: requiresCompanyAuthentication() };
 }
 
 export async function createLocalShop(request: LocalShopCreateInput): Promise<LocalShopWorkspace> {
@@ -96,7 +96,7 @@ export async function createLocalShop(request: LocalShopCreateInput): Promise<Lo
   if (current.shops.some((shop) => shop.name.toLowerCase() === input.name.toLowerCase())) {
     throw new Error('A local shop with this name already exists.');
   }
-  if (isDmsDemo && !request.administrator) throw new Error('Set up an administrator for the new shop.');
+  if (requiresCompanyAuthentication() && !request.administrator) throw new Error('Set up an administrator for the new shop.');
 
   changing = true;
   try {
@@ -108,7 +108,7 @@ export async function createLocalShop(request: LocalShopCreateInput): Promise<Lo
     try {
       await runMigrations(db);
       db.transaction(() => {
-        if (isDmsDemo && request.administrator) createLocalShopAdministrator(db, request.administrator);
+        if (request.administrator) createLocalShopAdministrator(db, request.administrator);
         new ShopRepository(db).createShop(input);
       }).immediate();
     } finally {

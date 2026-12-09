@@ -1426,3 +1426,17 @@ All existing and future Smart Vyapar UI development MUST obey these permanent st
 8. **Centralized ESC Keyboard Navigation (`src/utils/escapeNavigation.ts`):**
    - All ESC shortcuts must register through `useEscapeLayer(kind, active, handler)` with priority: `1. dropdown/popover` -> `2. topmost modal/drawer` -> `3. active edit (with unsaved confirmation)` -> `4. record detail -> originating list (preserving filters/scroll)` -> `5. list page (no-op)`.
    - Display `<kbd className="sv-esc-hint">ESC</kbd>` via `BackToListButton` on record detail screens and preserve existing POS keyboard shortcuts (`F2`, `F6`, `F8`).
+
+---
+
+# 52. COMPANY, BRANCH, AND ACCESS GOVERNANCE
+
+- Keep one encrypted SQLCipher database and one DPAPI-protected key per company workspace. Preserve the registry format, workspace UUIDs, database paths, identities, and transaction references on upgrade. Switching companies starts a fresh authenticated session for the selected database.
+- Store company branches and shared masters in that company database. Pin unscoped historical records to the legacy branch independently of the configurable default branch. Legacy reads and writes require authorization for that branch. A consolidated or secondary-branch context cannot read or mutate legacy transactions.
+- Derive identity from the authenticated backend session and branch assignments from the company database. A renderer's route, role, owner, company, or branch identifier grants no authority. Evaluate the registered operation, company feature, action permission, branch scope, record visibility, and sensitive data requirements before exposing data or mutating state. Unknown operations and unavailable authorization fail closed.
+- Configure features at company level separately from role authorization. Explicit restrictions override inherited or custom permissions. Limit custom roles to operations their base role may delegate. Finance, export, and print permissions require the same data scope as their source operations.
+- Preserve stable user IDs and existing historical actor labels. Keep credentials out of renderer payloads and logs. Ordinary workspaces require administrator enrollment or company sign-in. Demo credentials belong to the isolated demo profile. Credential, role, and branch-assignment changes invalidate affected sessions.
+- Add visibility filters at the query boundary before filtering, counting, pagination, reporting, or export. When a historical workflow cannot enforce the requested scope, refuse the operation. Project sensitive fields in backend responses before sending data to the renderer.
+- Validate stock location assignments against company and branch membership. Restrict assigned-location users to their authorized location directory and shared master lookups until the transaction services can enforce location scope.
+- Keep posted documents and financial and stock history immutable. Feature and access changes preserve historical data. Audit administrator and authorization changes with stable actor and entity IDs, UTC timestamps, and details that exclude passwords, hashes, and encryption secrets.
+- Apply the shared UI, record detail, date formatting, and ESC rules in section 51 to all new settings and role-dependent routes. Derive visible navigation from available capabilities while preserving the approved sidebar.

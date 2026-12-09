@@ -18,9 +18,9 @@ export class CustomerService {
   private shopRepo = new ShopRepository();
   private priceBookRepo = new PriceBookRepository();
 
-  public listCustomers(filter: CustomerFilter): CustomerListResult {
+  public listCustomers(filter: CustomerFilter, authorizedCustomerIds?: string[]): CustomerListResult {
     const shop = this.requireShop();
-    return this.repo.list(shop.id, filter);
+    return this.repo.list(shop.id, filter, authorizedCustomerIds);
   }
 
   public getCustomerById(id: string): CustomerDetail | null {

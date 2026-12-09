@@ -1,3 +1,4 @@
+import type { FeatureId } from '../../shared/models/feature-control';
 export type DmsRouteId =
   | 'dashboard'
   | 'purchases-all'
@@ -53,6 +54,7 @@ export type DmsRouteId =
   | 'reports-outstanding'
   | 'reports-collection'
   | 'reports-notes'
+  | 'settings-company-workspaces'
   | 'settings-company'
   | 'settings-branches'
   | 'settings-users'
@@ -175,7 +177,8 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
     key: 'Settings',
     label: 'Settings',
     entries: [
-      { id: 'settings-company', label: 'Company Workspace', group: 'Settings', description: 'Manage isolated company workspaces, GSTIN, billing/shipping addresses, and UPI settings.' },
+      { id: 'settings-company', label: 'Company Profile', group: 'Settings', description: 'Manage company identity, tax registration, and addresses.' },
+      { id: 'settings-company-workspaces', label: 'Company Workspaces', group: 'Settings', description: 'Create and switch isolated encrypted company workspaces.' },
       { id: 'settings-branches', label: 'Branch Management', group: 'Settings', description: 'Create and manage branches, stock locations, and branch addresses within this company.' },
       { id: 'settings-users', label: 'Users & Permissions', group: 'Settings', description: 'Manage local DMS operators, roles, and passwords.' },
       { id: 'settings-invoice', label: 'Invoice Settings', group: 'Settings', description: 'Configure freight tax treatment, SAC, UOM, and invoice preferences.' },
@@ -190,3 +193,33 @@ export const DMS_ROUTE_META: Record<DmsRouteId, DmsNavEntry> = {
   dashboard: { id: 'dashboard', label: 'Dashboard', group: 'Overview', description: 'Real-time distributor sales, orders, inventory, receivables, and cash/bank summary.' },
   ...Object.fromEntries(DMS_NAV_GROUPS.flatMap((g) => g.entries.map((e) => [e.id, e]))) as Record<Exclude<DmsRouteId, 'dashboard'>, DmsNavEntry>,
 };
+
+export function routeFeature(route: DmsRouteId): FeatureId {
+  if (route === 'dashboard') return 'dashboard';
+  if (route === 'pos-billing') return 'pos';
+  if (route === 'sales-returns') return 'salesReturns';
+  if (route === 'purchases-returns') return 'purchaseReturns';
+  if (route.startsWith('sales-orders-')) return 'salesOrders';
+  if (route.startsWith('sales-') || route === 'e-invoice') return 'salesInvoices';
+  if (route.startsWith('purchases-')) return 'purchase';
+  if (route === 'inventory-adjustment') return 'stockAdjustments';
+  if (route === 'inventory-transfer') return 'stockTransfers';
+  if (route.startsWith('inventory-')) return 'inventory';
+  if (route.startsWith('banking-')) return 'banking';
+  if (route === 'accounts-credit-notes') return 'creditNotes';
+  if (route === 'accounts-debit-notes') return 'debitNotes';
+  if (route.startsWith('accounts-')) return 'accounts';
+  if (route.startsWith('reports-')) return 'reports';
+  if (route === 'masters-customers') return 'customers';
+  if (route === 'masters-suppliers') return 'suppliers';
+  if (route === 'masters-schemes') return 'schemes';
+  if (route === 'masters-price-books') return 'priceBooks';
+  if (route.startsWith('masters-')) return 'products';
+  if (route === 'settings-company') return 'companyProfile';
+  if (route === 'settings-company-workspaces') return 'companyWorkspace';
+  if (route === 'settings-branches') return 'branches';
+  if (route === 'settings-users') return 'users';
+  if (route === 'settings-import') return 'import';
+  if (route === 'settings-backup') return 'data';
+  return 'documents';
+}

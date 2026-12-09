@@ -1,25 +1,41 @@
+import type { Capability } from '../../../shared/models/feature-control';
 import { FormEvent, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { BANK_MODES, BankingRequest, BankingWorkspace, BankMode } from '../../../shared/models/dms-banking';
-import { Button, ErrorState, FormField, FormSection, LoadingState, StatusBadge, Tabs, formatDateDisplay } from '../ui';
+import { Button, ErrorState, FormField, FormSection, Input, LoadingState, Select, StatusBadge, Tabs, formatDateDisplay } from '../ui';
 
 const money = (value: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(value);
 
 export default function BankingModule({
   initialTab = 'collections',
   initialParty = 'retailer',
+  capabilities,
+  assignedAccountsOnly = false,
 }: {
   initialTab?: 'collections' | 'accounts' | 'ledger';
   initialParty?: 'retailer' | 'supplier';
+  capabilities?: Capability[];
+  assignedAccountsOnly?: boolean;
 }) {
+  const canViewCustomers = !capabilities || capabilities.includes('outstanding.customerBalance');
+  const canViewSuppliers = !capabilities || capabilities.includes('outstanding.supplierBalance');
+  const canCollect = !assignedAccountsOnly && (!capabilities || capabilities.includes('banking.post')) &&
+    (canViewCustomers || canViewSuppliers);
+  const canAddAccount = !assignedAccountsOnly && (!capabilities || capabilities.includes('banking.manageSettings'));
+  const canReverse = !capabilities || capabilities.includes('banking.reverse');
+  const canReconcile = !capabilities || capabilities.includes('banking.editDraft');
+  const effectiveTab = initialTab === 'collections' && !canCollect ? 'ledger' : initialTab;
+  const effectiveParty = initialParty === 'retailer' && !canViewCustomers ? 'supplier'
+    : initialParty === 'supplier' && !canViewSuppliers ? 'retailer' : initialParty;
+
   const [data, setData] = useState<BankingWorkspace>();
-  const [tab, setTab] = useState<'collections' | 'accounts' | 'ledger'>(initialTab);
-  const [party, setParty] = useState<string>(initialParty);
+  const [tab, setTab] = useState<'collections' | 'accounts' | 'ledger'>(effectiveTab);
+  const [party, setParty] = useState<string>(effectiveParty);
 
   useEffect(() => {
-    setTab(initialTab);
-    setParty(initialParty);
-  }, [initialTab, initialParty]);
+    setTab(effectiveTab);
+    setParty(effectiveParty);
+  }, [effectiveTab, effectiveParty]);
   const [mode, setMode] = useState<BankMode>('CASH');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -66,7 +82,7 @@ export default function BankingModule({
         active={tab}
         onChange={setTab}
         items={[
-          { key: 'collections', label: 'Payment Collection' },
+          ...(canCollect ? [{ key: 'collections' as const, label: 'Payment Collection' }] : []),
           { key: 'accounts', label: 'Accounts' },
           { key: 'ledger', label: 'Bank Ledger' },
         ]}
@@ -80,31 +96,32 @@ export default function BankingModule({
       <ErrorState message={error} />
       {feedback && <div className="sv-alert sv-alert-success" role="status">{feedback}</div>}
       {busy && <LoadingState message="Processing…" />}
-      {tab === 'collections' && data && <form onSubmit={payment}>
+      {tab === 'collections' && canCollect && data && <form onSubmit={payment}>
         <FormSection title="Record Manual Payment" description="Collect retailer invoice payments or pay supplier outstanding balances.">
         <fieldset disabled={busy} className="sv-form-grid" style={{ border: 0, margin: 0, padding: 0 }}>
-          <FormField label="Payment For"><select value={party} onChange={e => setParty(e.target.value)}>
-            <option value="retailer">Retailer Invoice</option><option value="supplier">Supplier Outstanding</option>
-          </select></FormField>
-          <FormField label={party === 'retailer' ? 'Invoice' : 'Supplier'} required><select key={party} name="party" required defaultValue="">
+          <FormField label="Payment For"><Select value={party} onChange={e => setParty(e.target.value)}>
+            {canViewCustomers && <option value="retailer">Retailer Invoice</option>}
+            {canViewSuppliers && <option value="supplier">Supplier Outstanding</option>}
+          </Select></FormField>
+          <FormField label={party === 'retailer' ? 'Invoice' : 'Supplier'} required><Select key={party} name="party" required defaultValue="">
             <option value="">Select</option>
             {party === 'retailer' ? data.invoices.map(invoice => <option key={invoice.id} value={invoice.id}>
               {invoice.invoiceNumber} · {invoice.retailer} · {money(invoice.outstandingAmount)}
             </option>) : data.suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>
               {supplier.name} · {money(supplier.outstanding)}
             </option>)}
-          </select></FormField>
-          <FormField label="Mode"><select value={mode} onChange={e => setMode(e.target.value as BankMode)}>
+          </Select></FormField>
+          <FormField label="Mode"><Select value={mode} onChange={e => setMode(e.target.value as BankMode)}>
             {BANK_MODES.map(value => <option key={value}>{value}</option>)}
-          </select></FormField>
-          <FormField label="Account" required><select key={mode} required name="account" defaultValue="">
+          </Select></FormField>
+          <FormField label="Account" required><Select key={mode} required name="account" defaultValue="">
             <option value="">Select</option>
             {data.accounts.filter(account => (account.kind === 'CASH') === (mode === 'CASH')).map(account =>
               <option key={account.id} value={account.id}>{account.name}</option>)}
-          </select></FormField>
-          <FormField label="Amount" required><input name="amount" type="number" step="0.01" min="0.01" required /></FormField>
-          <FormField label="Transaction Date" required><input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></FormField>
-          <FormField label="Reference"><input name="reference" required={mode !== 'CASH'} /></FormField>
+          </Select></FormField>
+          <FormField label="Amount" required><Input name="amount" type="number" step="0.01" min="0.01" required /></FormField>
+          <FormField label="Transaction Date" required><Input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></FormField>
+          <FormField label="Reference"><Input name="reference" required={mode !== 'CASH'} /></FormField>
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
             <Button type="submit" variant="primary" disabled={busy}>Record Payment</Button>
           </div>
@@ -113,15 +130,15 @@ export default function BankingModule({
       </form>}
       {tab === 'accounts' && data && <>
         <h2 className="sv-section-title">Cash and Bank Accounts</h2>
-        <form className="sv-filter-bar" onSubmit={event => {
+        {canAddAccount && <form className="sv-filter-bar" onSubmit={event => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           void send({ action: 'account', name: String(form.get('name')), kind: form.get('kind') === 'BANK' ? 'BANK' : 'CASH' });
         }}>
-          <FormField label="Account Name" required><input name="name" required /></FormField>
-          <FormField label="Type"><select name="kind"><option value="BANK">Bank</option><option value="CASH">Cash</option></select></FormField>
+          <FormField label="Account Name" required><Input name="name" required /></FormField>
+          <FormField label="Type"><Select name="kind"><option value="BANK">Bank</option><option value="CASH">Cash</option></Select></FormField>
           <Button type="submit" variant="primary" disabled={busy}>Add Account</Button>
-        </form>
+        </form>}
         <div className="sv-table-wrap"><table className="sv-table"><thead><tr><th>Account</th><th>Type</th><th className="sv-num">Recorded Balance</th></tr></thead>
           <tbody>{data.accounts.map(account => <tr key={account.id}><td><strong>{account.name}</strong></td><td><StatusBadge status={account.kind} /></td>
             <td className="sv-num"><strong>{money(account.balancePaise / 100)}</strong></td></tr>)}</tbody></table></div>
@@ -136,15 +153,15 @@ export default function BankingModule({
           <td className="sv-num"><strong>{money(movement.amountPaise / 100)}</strong></td><td>{movement.displayReference ?? movement.reference}</td><td>{movement.recordedBy}</td>
           <td><StatusBadge status={movement.reversalOf ? 'REVERSAL' : movement.reversed ? 'REVERSED' : movement.reconciledAt ? 'RECONCILED' : 'RECORDED'} /></td>
           <td>{!movement.reversalOf && !movement.reversed && <div style={{ display: 'flex', gap: 6 }}>
-            {!movement.reconciledAt && <Button size="sm" disabled={busy} onClick={() => void send({ action: 'reconcile', id: movement.id })}>Reconcile</Button>}
-            {!movement.salesReturnId && <Button size="sm" variant="danger" disabled={busy} onClick={() => setReversal({ id: movement.id, reason: '' })}>Reverse</Button>}
+            {canReconcile && !movement.reconciledAt && <Button size="sm" disabled={busy} onClick={() => void send({ action: 'reconcile', id: movement.id })}>Reconcile</Button>}
+            {canReverse && !movement.salesReturnId && <Button size="sm" variant="danger" disabled={busy} onClick={() => setReversal({ id: movement.id, reason: '' })}>Reverse</Button>}
           </div>}</td>
         </tr>)}</tbody></table></div>
         {reversal && <form onSubmit={event => {
           event.preventDefault();
           void send({ action: 'reverse', id: reversal.id, reason: reversal.reason });
         }}>
-          <label>Reversal reason <input required value={reversal.reason}
+          <label>Reversal reason <Input required value={reversal.reason}
             onChange={event => setReversal({ ...reversal, reason: event.target.value })} /></label>
           <button type="submit" disabled={busy || !reversal.reason.trim()}>Confirm Reversal</button>
           <button type="button" disabled={busy} onClick={() => setReversal(undefined)}>Cancel</button>

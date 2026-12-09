@@ -143,6 +143,10 @@ contextBridge.exposeInMainWorld('smartVyapar', {
     ipcRenderer.invoke(IPC_CHANNELS.DMS_COMMERCIAL_NOTES, request),
   dmsUsers: (request: import('../../shared/models/dms-session').DmsUserRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.DMS_USERS, request),
+  dmsChangePassword: (password: string, newPassword: string) => ipcRenderer.invoke(IPC_CHANNELS.DMS_CHANGE_PASSWORD, { password, newPassword }),
+  dmsCustomRoles: (request: import('../../shared/models/feature-control').CustomRoleRequest) => ipcRenderer.invoke(IPC_CHANNELS.DMS_CUSTOM_ROLES, request),
+  dmsFeatureControl: (request: import('../../shared/models/feature-control').FeatureControlRequest) => ipcRenderer.invoke(IPC_CHANNELS.DMS_FEATURE_CONTROL, request),
+  dmsSetupAdministrator: (username: string, password: string) => ipcRenderer.invoke(IPC_CHANNELS.DMS_SETUP_ADMIN, { username, password }),
   dmsLogin: (username: string, password: string) => ipcRenderer.invoke(IPC_CHANNELS.DMS_LOGIN, { username, password }),
   dmsLogout: () => ipcRenderer.invoke(IPC_CHANNELS.DMS_LOGOUT),
   banking: (request: import('../../shared/models/dms-banking').BankingRequest) =>

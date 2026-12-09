@@ -98,6 +98,7 @@ export class SalesInvoiceRepository {
     invoiceDate: string;
     status: SalesInvoiceStatus;
     notes?: string | null;
+    posOwnerUserId?: string;
     createdAt: string;
     updatedAt: string;
   }): SalesInvoice {
@@ -110,14 +111,14 @@ export class SalesInvoiceRepository {
           invoiceDiscountType, invoiceDiscountValue, invoiceDiscountTotal,
           taxableAmount, cgstTotal, sgstTotal, igstTotal, cessTotal, roundOff, grandTotal,
           paidAmount, outstandingAmount, changeAmount, notes, heldAt, postedAt, cancelledAt,
-          cancellationReason, createdAt, updatedAt, version
+          cancellationReason, createdAt, updatedAt, version, posOwnerUserId
         ) VALUES (
           ?, ?, ?, ?, NULL, ?, NULL,
           ?, 'UNPAID', 'POS', 0, 0,
           'NONE', 0, 0,
           0, 0, 0, 0, 0, 0, 0,
           0, 0, 0, ?, NULL, NULL, NULL,
-          NULL, ?, ?, 1
+          NULL, ?, ?, 1, ?
         )
       `).run(
         input.id,
@@ -128,7 +129,8 @@ export class SalesInvoiceRepository {
         input.status,
         input.notes ?? null,
         input.createdAt,
-        input.updatedAt
+        input.updatedAt,
+        input.posOwnerUserId ?? null
       );
 
       const row = db.prepare('SELECT * FROM SalesInvoice WHERE id = ?').get(input.id);

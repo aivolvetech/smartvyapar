@@ -10,6 +10,7 @@ import ReportLayout, { ReportTable, reportValue } from '../reports/ReportLayout'
 interface Props {
   productId: string;
   onEdit: (id: string) => void;
+  readOnly?: boolean;
   onBack: () => void;
 }
 
@@ -72,7 +73,7 @@ function ProductRates({ product }: { product: ProductData }) {
   </>;
 }
 
-export default function ProductView({ productId, onEdit, onBack }: Props) {
+export default function ProductView({ productId, onEdit, onBack, readOnly = false }: Props) {
   const [product, setProduct] = useState<ProductData>();
   const [stock, setStock] = useState<InventoryStockSummary>();
   const [stockValue, setStockValue] = useState<number | null>(null);
@@ -95,7 +96,7 @@ export default function ProductView({ productId, onEdit, onBack }: Props) {
         if (!result.success || !result.data) throw new Error(result.error || 'Product not found.');
         const item = result.data;
         setProduct(item);
-        if (item.productType !== 'GOODS' || !item.trackInventory) return;
+        if (readOnly || item.productType !== 'GOODS' || !item.trackInventory) return;
         try {
           const [balance, valuation] = await Promise.all([
             window.smartVyapar.getProductStock(productId),
@@ -117,7 +118,7 @@ export default function ProductView({ productId, onEdit, onBack }: Props) {
     }
     void load();
     return () => { active = false; };
-  }, [productId, retry]);
+  }, [productId, retry, readOnly]);
 
   useEscapeLayer('detail', true, onBack);
   const back = <BackToListButton label="Back to Products" onClick={onBack} />;
@@ -136,7 +137,7 @@ export default function ProductView({ productId, onEdit, onBack }: Props) {
       </div>
       <div className="sv-report-actions">
         <StatusBadge status={product.isActive ? 'ACTIVE' : 'INACTIVE'} />
-        <Button variant="primary" onClick={() => onEdit(product.id)}><Pencil size={15} /> Edit Product</Button>
+        {!readOnly && <Button variant="primary" onClick={() => onEdit(product.id)}><Pencil size={15} /> Edit Product</Button>}
       </div>
     </header>
     <div className="sv-report-metrics">

@@ -208,11 +208,16 @@ export class CustomerRepository {
     }
   }
 
-  public list(shopId: string, filter: CustomerFilter): CustomerListResult {
+  public list(shopId: string, filter: CustomerFilter, authorizedCustomerIds?: string[]): CustomerListResult {
     try {
       const db = getDatabaseConnection();
       const conditions: string[] = ['c.shopId = ?'];
       const params: any[] = [shopId];
+
+      if (authorizedCustomerIds !== undefined) {
+        conditions.push('c.id IN (SELECT value FROM json_each(?))');
+        params.push(JSON.stringify(authorizedCustomerIds));
+      }
 
       if (filter.isActive !== undefined) {
         conditions.push('c.isActive = ?');

@@ -1,3 +1,5 @@
+import type { Capability, FeatureId } from '../shared/models/feature-control';
+import { COMPANY_PROFILE_FIELDS, type CompanyProfileField } from '../shared/models/shop';
 import React, { useState, useEffect } from 'react';
 
 import {
@@ -99,6 +101,10 @@ declare global {
         Promise<IPCResponse<import('../shared/types/transaction-csv').TransactionCsvResult>>;
       salesOrders(request: import('../shared/models/sales-order').SalesOrderRequest): Promise<IPCResponse<unknown>>;
       dmsSession(): Promise<IPCResponse<import('../shared/models/dms-session').DmsSession>>;
+      dmsChangePassword(password: string, newPassword: string): Promise<IPCResponse<import('../shared/models/dms-session').DmsSession>>;
+      dmsCustomRoles(request: import('../shared/models/feature-control').CustomRoleRequest): Promise<IPCResponse<import('../shared/models/feature-control').CustomDmsRole[]>>;
+      dmsFeatureControl(request: import('../shared/models/feature-control').FeatureControlRequest): Promise<IPCResponse<import('../shared/models/feature-control').FeatureControlState>>;
+      dmsSetupAdministrator(username: string, password: string): Promise<IPCResponse<import('../shared/models/dms-session').DmsSession>>;
       dmsLogin(username: string, password: string): Promise<IPCResponse<import('../shared/models/dms-session').DmsSession>>;
       dmsLogout(): Promise<IPCResponse<void>>;
       accounts(request: import('../shared/models/accounts').AccountsRequest):
@@ -139,8 +145,8 @@ import InvoiceSettingsView from './components/settings/InvoiceSettingsView';
 import AccountsModule from './components/accounts/AccountsModule';
 import CommercialNotesModule from './components/accounts/CommercialNotesModule';
 import { WorkspaceHeader, WorkspacePage } from './components/workspace/Workspace';
-import { AppShell, EmptyState, FormActionFooter, FormField, FormGrid, FormSection, PageHeader, Sidebar, SidebarGroup, SidebarItem, TopHeader } from './components/ui';
-import { DMS_NAV_GROUPS, DMS_ROUTE_META, DmsRouteId } from './navigation/dmsNavigation';
+import { AppShell, Button, EmptyState, FormActionFooter, FormField, FormGrid, FormSection, Input, Select, PageHeader, Sidebar, SidebarGroup, SidebarItem, TopHeader } from './components/ui';
+import { DMS_NAV_GROUPS, DMS_ROUTE_META, routeFeature, DmsRouteId } from './navigation/dmsNavigation';
 import { PendingModuleView } from './components/workspace/PendingModuleView';
 import BrandManager from './components/products/masters/BrandManager';
 import CategoryManager from './components/products/masters/CategoryManager';
@@ -993,7 +999,13 @@ const workspacePages: Partial<Record<Tab, [string | undefined, string, string]>>
   'e-invoice': ['Sales', 'E-Invoice', 'Online GST E-Invoice Integration will be available in a future release.'],
 };
 
-export default function App({ onLogout, username = '' }: { onLogout?: () => void; username?: string }) {
+export default function App({ onLogout, username = '', roleLabel = 'Administrator', capabilities, assignedBankAccountsOnly = false }: {
+  onLogout?: () => void;
+  username?: string;
+  roleLabel?: string;
+  capabilities?: Capability[];
+  assignedBankAccountsOnly?: boolean;
+}) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [startupState, setStartupState] = useState<StartupState>('APP_STARTING');
   const [dbStatus, setDbStatus] = useState<{ state: string; encrypted: boolean; offline: boolean } | null>(null);
@@ -1002,12 +1014,40 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
   const [purchaseDashboard, setPurchaseDashboard] = useState<PurchaseDashboardSummary | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
   const [returnInvoiceId, setReturnInvoiceId] = useState<string>();
-  const [dmsRoute, setDmsRoute] = useState<DmsRouteId>('dashboard');
+  const has = (capability: Capability) => !capabilities || capabilities.includes(capability);
+  function canOpenRoute(route: DmsRouteId) {
+    if (!capabilities) return true;
+    if (route === 'inventory-adjustment') return has('stockAdjustments.post');
+    if (route === 'inventory-add') return has('inventory.post');
+    if (route === 'banking-accounts' || route === 'banking-cash' || route === 'banking-transactions' || route === 'banking-reconciliation') return has('banking.view');
+    if (route === 'banking-receive' || route === 'banking-make') return has('banking.post');
+    if (route === 'accounts-customer-outstanding' || route === 'accounts-customer-ledger') return has('accounts.view') && has('outstanding.customerBalance');
+    if (route === 'accounts-supplier-outstanding' || route === 'accounts-supplier-ledger') return has('accounts.view') && has('outstanding.supplierBalance');
+    if (route === 'settings-branches') return has('branches.view');
+    if (route === 'settings-company' || route === 'e-invoice' || route === 'purchases-returns') return false;
+    const feature = routeFeature(route);
+    return has(`${feature}.view`);
+  }
+  const initialRoute = () => {
+    if (canOpenRoute('dashboard')) return 'dashboard';
+    return DMS_NAV_GROUPS.flatMap(group => group.entries).find(entry => !entry.statusTag && canOpenRoute(entry.id))?.id ?? 'dashboard';
+  };
+  const [dmsRoute, setDmsRoute] = useState<DmsRouteId>(initialRoute);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({ Sales: true });
   const [resumeSalesInvoiceId, setResumeSalesInvoiceId] = useState<string | null>(null);
   const [branchContext, setBranchContext] = useState<BranchContextState | null>(null);
   const [branchBusy, setBranchBusy] = useState(false);
   const [branchSwitchKey, setBranchSwitchKey] = useState(0);
+
+  const [draftLogo, setDraftLogo] = useState<string>();
+  const [disabledFeatures, setDisabledFeatures] = useState<FeatureId[]>([]);
+
+  useEffect(() => {
+    if (!onLogout || capabilities) return;
+    void window.smartVyapar.dmsFeatureControl({ action: 'get' }).then(result => {
+      if (result.success && result.data) setDisabledFeatures(result.data.disabled);
+    }).catch(() => undefined);
+  }, [username]);
 
   const refreshBranchContext = async () => {
     try {
@@ -1022,21 +1062,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
 
   const handleSelectBranch = async (branchId: string) => {
     if (!branchContext || branchId === branchContext.activeBranchId || branchBusy) return;
-    const transactionRoutes: DmsRouteId[] = [
-      'pos-billing',
-      'sales-orders-all',
-      'sales-orders-draft',
-      'purchases-all',
-      'purchases-draft',
-      'sales-returns',
-      'inventory-adjustment',
-    ];
-    if (transactionRoutes.includes(dmsRoute)) {
-      const confirmed = window.confirm(
-        'Switch active branch? Any unsaved transaction form will be reset so records do not silently change branch.',
-      );
-      if (!confirmed) return;
-    }
+    if (!window.confirm('Switch active branch? Save any open work first. The current workspace view will reload.')) return;
     setBranchBusy(true);
     try {
       const res = await window.smartVyapar.selectBranchContext(branchId);
@@ -1290,8 +1316,15 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
 
     try {
       setSubmitting(true);
-        const res = await window.smartVyapar.createShop({
+      const profileForm = new FormData(e.currentTarget as HTMLFormElement);
+      const companyProfile = profileForm.has('company-tradeName') ? {
+        ...Object.fromEntries(Object.keys(COMPANY_PROFILE_FIELDS).map(key => [key, String(profileForm.get('company-' + key) ?? '')])),
+        financialYearStartMonth: Number(profileForm.get('financial-year-month')),
+        logoDataUrl: draftLogo ?? shop?.companyProfile?.logoDataUrl,
+      } : undefined;
+      const res = await window.smartVyapar.createShop({
         name: name.trim(),
+        companyProfile,
         phone: phone.trim() || undefined,
         billingAddress: address.trim() || null,
         shippingAddress: shippingAddress.trim() || null,
@@ -1302,6 +1335,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
 
       if (res.success && res.data) {
         setShop(res.data);
+        setDraftLogo(undefined);
         setName(res.data.name);
         setPhone(res.data.phone || '');
         setAddress(res.data.billingAddress ?? res.data.address ?? '');
@@ -1490,6 +1524,10 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
 
   // Render DMS Workspace Shell when authenticated via DesktopRoot
   if (onLogout) {
+    const feature = routeFeature(dmsRoute);
+    const companyFeature = ['companyProfile', 'companyWorkspace', 'branches', 'users', 'documents'].includes(feature);
+    const routeAvailable = canOpenRoute(dmsRoute) && !disabledFeatures.includes(feature) &&
+      (branchContext?.supportsLegacyOperations !== false || companyFeature);
     const routeMeta = DMS_ROUTE_META[dmsRoute];
     const selfHeaderRoutes: DmsRouteId[] = [
       'dashboard',
@@ -1519,17 +1557,19 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
             <Sidebar
               collapsed={sidebarCollapsed}
               username={username || 'admin'}
-              roleLabel="Administrator"
+              roleLabel={roleLabel}
               onLogout={onLogout}
             >
-              <SidebarItem
+              {canOpenRoute('dashboard') && !disabledFeatures.includes('dashboard') && <SidebarItem
                 icon={<LayoutDashboard size={17} />}
                 label="Dashboard"
                 collapsed={sidebarCollapsed}
                 active={dmsRoute === 'dashboard'}
                 onClick={() => navigateDms('dashboard')}
-              />
+              />}
               {DMS_NAV_GROUPS.map((group) => {
+                const entries = group.entries.filter(entry => canOpenRoute(entry.id) && !disabledFeatures.includes(routeFeature(entry.id)));
+                if (!entries.length) return null;
                 const isGroupActive = group.entries.some((e) => e.id === dmsRoute);
                 const isExpanded = Boolean(expandedGroups[group.key] || isGroupActive);
                 return (
@@ -1549,7 +1589,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
                       }
                     }}
                   >
-                    {group.entries.map((entry) => (
+                    {entries.map((entry) => (
                       <button
                         key={entry.id}
                         type="button"
@@ -1578,10 +1618,15 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
               branchContext={branchContext}
               onSelectBranch={(branchId) => void handleSelectBranch(branchId)}
               branchBusy={branchBusy}
+              financialYearStartMonth={shop?.companyProfile?.financialYearStartMonth}
             />
           }
         >
           <div key={branchSwitchKey}>
+          {!routeAvailable ? <PageHeader title="Workspace view unavailable"
+            description={disabledFeatures.includes(feature) ? 'This feature is disabled for the company.'
+              : !canOpenRoute(dmsRoute) ? 'This feature is outside your authorized workspace.'
+              : 'Switch to the Main Branch to view or change existing transactions.'} /> : <>
           {!hasOwnHeader && (
             <PageHeader
               group={routeMeta.group === 'Overview' ? undefined : routeMeta.group}
@@ -1595,6 +1640,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
           {/* Purchase Routes */}
           {(dmsRoute === 'purchases-all' || dmsRoute === 'purchases-draft' || dmsRoute === 'purchases-posted' || dmsRoute === 'purchases-cancelled') && (
             <PurchaseModule
+              capabilities={capabilities}
               initialStatus={
                 dmsRoute === 'purchases-draft'
                   ? 'DRAFT'
@@ -1683,12 +1729,12 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
           )}
 
           {/* Banking Routes */}
-          {dmsRoute === 'banking-accounts' && <BankingModule initialTab="accounts" />}
-          {dmsRoute === 'banking-cash' && <BankingModule initialTab="accounts" />}
-          {dmsRoute === 'banking-receive' && <BankingModule initialTab="collections" initialParty="retailer" />}
-          {dmsRoute === 'banking-make' && <BankingModule initialTab="collections" initialParty="supplier" />}
-          {dmsRoute === 'banking-transactions' && <BankingModule initialTab="ledger" />}
-          {dmsRoute === 'banking-reconciliation' && <BankingModule initialTab="ledger" />}
+          {dmsRoute === 'banking-accounts' && <BankingModule capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="accounts" />}
+          {dmsRoute === 'banking-cash' && <BankingModule capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="accounts" />}
+          {dmsRoute === 'banking-receive' && <BankingModule capabilities={capabilities} initialTab="collections" initialParty="retailer" />}
+          {dmsRoute === 'banking-make' && <BankingModule capabilities={capabilities} initialTab="collections" initialParty="supplier" />}
+          {dmsRoute === 'banking-transactions' && <BankingModule capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="ledger" />}
+          {dmsRoute === 'banking-reconciliation' && <BankingModule capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="ledger" />}
 
           {/* Accounts Routes */}
           {(dmsRoute === 'accounts-customer-ledger' || dmsRoute === 'accounts-customer-outstanding') && (
@@ -1714,6 +1760,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
             <ProductModule
               initialSection="LIST"
               hideTabs
+              readOnly={Boolean(capabilities)}
               onNavigateToImport={() => {
                 setPreselectedImportType('PRODUCT');
                 navigateDms('settings-import');
@@ -1732,18 +1779,51 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
           {REPORT_IDS.map((report) => dmsRoute === `reports-${report}` && <ReportLayout key={report} report={report} />)}
 
           {/* Settings Routes */}
+          {dmsRoute === 'settings-company-workspaces' && <LocalShopManager />}
           {dmsRoute === 'settings-company' && shop && (
             <div className="sv-local-shop-stack">
-              <LocalShopManager />
               <div className="sv-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                   <h2 className="sv-section-title" style={{ margin: 0 }}>Company Profile</h2>
                 </div>
-                <form onSubmit={handleSaveShopProfile}>
+                <form key={shop?.updatedAt} onSubmit={handleSaveShopProfile}>
                   <FormSection title="Business Information" description="Company identity, contact details, and tax/UPI registration.">
                     <FormGrid columns={2}>
-                      <FormField label="Company Name" required>
-                        <input value={name} onChange={(e) => setName(e.target.value)} required disabled={submitting} />
+                      <FormField label="Legal business name" required htmlFor="company-legal-name">
+                        <Input id="company-legal-name" value={name} onChange={(e) => setName(e.target.value)} required disabled={submitting} />
+                      </FormField>
+                      {(Object.entries(COMPANY_PROFILE_FIELDS) as [CompanyProfileField, string][]).map(([key, label]) => (
+                        <FormField key={key} label={label} htmlFor={'company-' + key}>
+                          <Input id={'company-' + key} name={'company-' + key} type={key === 'email' ? 'email' : 'text'}
+                            maxLength={key === 'registeredAddress' ? 1000 : 120}
+                            defaultValue={shop?.companyProfile?.[key] ?? ''} disabled={submitting} />
+                        </FormField>
+                      ))}
+                      <FormField label="Financial year starts in" htmlFor="financial-year-month">
+                        <Select id="financial-year-month" name="financial-year-month" disabled={submitting}
+                          defaultValue={shop?.companyProfile?.financialYearStartMonth ?? 4}>
+                          {Array.from({ length: 12 }, (_, month) => <option key={month} value={month + 1}>
+                            {new Intl.DateTimeFormat('en-IN', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, month, 1)))}
+                          </option>)}
+                        </Select>
+                      </FormField>
+                      <FormField label="Company logo" htmlFor="company-logo">
+                        <Input id="company-logo" type="file" accept="image/png,image/jpeg,image/webp" disabled={submitting}
+                          onChange={event => {
+                            const file = event.target.files?.[0];
+                            if (!file) return;
+                            if (file.size > 256 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                              setToast({ type: 'error', message: 'Choose a PNG, JPEG or WebP logo up to 256 KB.' });
+                              return;
+                            }
+                            const reader = new FileReader();
+                            reader.onload = () => { if (typeof reader.result === 'string') setDraftLogo(reader.result); };
+                            reader.readAsDataURL(file);
+                          }} />
+                        {(draftLogo ?? shop?.companyProfile?.logoDataUrl) && <>
+                          <img src={draftLogo ?? shop?.companyProfile?.logoDataUrl} alt="Company logo" width={80} />
+                          <Button onClick={() => setDraftLogo('')} disabled={submitting}>Remove logo</Button>
+                        </>}
                       </FormField>
                       <FormField label="Phone">
                         <input value={phone} onChange={(e) => setPhone(e.target.value)} disabled={submitting} />
@@ -1772,9 +1852,9 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
             </div>
           )}
           {dmsRoute === 'settings-branches' && (
-            <BranchManagementView onBranchesChanged={() => void refreshBranchContext()} />
+            <BranchManagementView readOnly={!has('branches.editDraft')} onBranchesChanged={() => void refreshBranchContext()} />
           )}
-          {dmsRoute === 'settings-users' && <DmsUsersModule />}
+          {dmsRoute === 'settings-users' && <DmsUsersModule onFeaturesSaved={setDisabledFeatures} />}
           {dmsRoute === 'settings-number-series' && <NumberSeriesSettings />}
           {dmsRoute === 'settings-invoice' && shop && (
             <InvoiceSettingsView shop={shop} onSaved={(updated) => setShop(updated)} />
@@ -1783,7 +1863,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
             <BulkImportModule preselectedType={preselectedImportType} onClearPreselect={() => setPreselectedImportType(null)} />
           )}
           {dmsRoute === 'settings-backup' && <DataManagementModule />}
-          </div>
+          </>}</div>
         </AppShell>
 
         {toast && (

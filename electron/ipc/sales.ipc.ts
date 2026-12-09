@@ -1,3 +1,4 @@
+import { resolveSalesOrderScope } from '../services/sales-order-scope.service';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
@@ -20,21 +21,24 @@ export function registerSalesIpc() {
   handleBusinessIpc(IPC_CHANNELS.SALES_ORDER, (event, request: SalesOrderRequest): IPCResponse<unknown> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
+      const user = getDmsSession(event.sender.id).user;
+      if (!user) throw new Error('Sign in to continue.');
+      const scope = resolveSalesOrderScope(user);
       switch (request.action) {
         case 'list': {
           if (!Number.isSafeInteger(request.page) || request.page < 1 || request.page > 100000) throw new Error('Invalid page.');
-          return { success: true, data: orders.list(request.search, request.page, request.status) };
+          return { success: true, data: orders.list(request.search, request.page, request.status, scope) };
         }
         case 'get':
-          return { success: true, data: orders.get(request.id) };
+          return { success: true, data: orders.get(request.id, scope) };
         case 'preview': {
-          const { totalPaise, lines } = orders.preview(request.input, request.id);
+          const { totalPaise, lines } = orders.preview(request.input, request.id, request.input.orderDate, scope);
           return { success: true, data: { totalPaise, lines } };
         }
         case 'save':
-          return { success: true, data: orders.save(request.input, request.id) };
+          return { success: true, data: orders.save(request.input, request.id, user.userId, user.username, scope) };
         case 'advance':
-          return { success: true, data: orders.advance(request.id, request.status, getDmsSession(event.sender.id).user?.username, request.reason) };
+          return { success: true, data: orders.advance(request.id, request.status, user.username, request.reason, user.userId, scope) };
         default:
           throw new Error('Unknown sales order action.');
       }
@@ -45,7 +49,9 @@ export function registerSalesIpc() {
   handleBusinessIpc(IPC_CHANNELS.SALES_ORDER_CSV, (event, request: TransactionCsvRequest): IPCResponse<TransactionCsvResult> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: ordersCsv.run(request) };
+      const user = getDmsSession(event.sender.id).user;
+      if (!user) throw new Error('Sign in to continue.');
+      return { success: true, data: ordersCsv.run(request, user.userId, user.username, resolveSalesOrderScope(user)) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Sales order CSV processing failed.' };
     }
@@ -257,7 +263,9 @@ export function registerSalesIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.shopId) return { success: false, error: 'Shop ID is required.' };
-      const list = salesService.listHeldBillsForPOS(String(payload.shopId));
+      const user = getDmsSession(event.sender.id).user;
+      const list = salesService.listHeldBillsForPOS(String(payload.shopId),
+        user?.roleTemplate === 'POS_CASHIER' ? user.userId : undefined);
       return { success: true, data: list };
     } catch (err: any) {
       logError('IPC pos:listHeld failed', err);
@@ -285,7 +293,9 @@ export function registerSalesIpc() {
       if (!payload?.shopId || !payload?.customerId) {
         return { success: false, error: 'Shop ID and Customer ID are required.' };
       }
-      const draft = salesService.createDraftForPOS(String(payload.shopId), String(payload.customerId));
+      const user = getDmsSession(event.sender.id).user;
+      const draft = salesService.createDraftForPOS(String(payload.shopId), String(payload.customerId),
+        user?.roleTemplate === 'POS_CASHIER' ? user.userId : undefined);
       return { success: true, data: draft };
     } catch (err: any) {
       logError('IPC pos:createDraft failed', err);

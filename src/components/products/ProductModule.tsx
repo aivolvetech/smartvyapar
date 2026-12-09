@@ -16,10 +16,12 @@ export default function ProductModule({
   onNavigateToImport,
   initialSection = 'LIST',
   hideTabs = false,
+  readOnly = false,
   initialMasterTab = 'units',
 }: {
   onNavigateToImport?: () => void;
   hideTabs?: boolean;
+  readOnly?: boolean;
   initialSection?: 'LIST' | 'MASTERS';
   initialMasterTab?: 'units' | 'categories' | 'brands' | 'taxRates';
 }) {
@@ -40,11 +42,11 @@ export default function ProductModule({
     const close = () => setRoute({ page: 'LIST' });
     return <div ref={root} className="sv-master-workspace">
       {route.page === 'VIEW' ? <ProductView productId={route.productId}
-        onEdit={(productId) => setRoute({ page: 'EDIT', productId })} onBack={close} />
+        readOnly={readOnly} onEdit={(productId) => setRoute({ page: 'EDIT', productId })} onBack={close} />
         : <ProductList onView={(productId) => setRoute({ page: 'VIEW', productId })}
           onEdit={(productId) => setRoute({ page: 'EDIT', productId })}
-          onCreate={() => setRoute({ page: 'CREATE' })} onImport={onNavigateToImport} revision={revision} />}
-      {editing && <Modal open title={route.page === 'EDIT' ? 'Edit Product' : 'New Product'} maxWidth={1000} onClose={close} dismissible={false}>
+          onCreate={() => setRoute({ page: 'CREATE' })} onImport={onNavigateToImport} revision={revision} readOnly={readOnly} />}
+      {editing && !readOnly && <Modal open title={route.page === 'EDIT' ? 'Edit Product' : 'New Product'} maxWidth={1000} onClose={close} dismissible={false}>
         <div className="sv-master-form">
           <ProductForm productId={route.page === 'EDIT' ? route.productId : undefined} onCancel={close}
             onSuccess={() => { setRevision((value) => value + 1); close(); }} />

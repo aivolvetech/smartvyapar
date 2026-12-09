@@ -7,7 +7,7 @@ import { ProductRepository } from '../database/repositories/product.repository';
 import { SalesOrderRepository } from '../database/repositories/sales-order.repository';
 import { ShopRepository } from '../database/repositories/shop.repository';
 import { UnitOfMeasureRepository } from '../database/repositories/unit-of-measure.repository';
-import { SalesOrderInput, SalesOrderLine, SalesOrderStatus } from '../../shared/models/sales-order';
+import { SalesOrderInput, SalesOrderLine, SalesOrderStatus, SalesOrderScope } from '../../shared/models/sales-order';
 import { resolvePlaceOfSupply } from '../../shared/models/indian-states';
 import { POSCartLineInput } from '../../shared/types/pos';
 import { ConversionEngineService } from './conversion-engine.service';
@@ -43,21 +43,27 @@ export class SalesOrderService {
   private readonly inventory = new InventoryService();
   private readonly ledger = new CustomerLedgerService();
 
-  list(search: string, page: number, status: string) {
-    return this.orders.list(this.shopId(), search.trim().toLowerCase(), page, status);
+  list(search: string, page: number, status: string, scope?: SalesOrderScope) {
+    return this.orders.list(this.shopId(), search.trim().toLowerCase(), page, status, scope);
   }
 
-  get(id: string) {
-    return this.orders.get(this.shopId(), id);
+  get(id: string, scope?: SalesOrderScope) {
+    return this.orders.get(this.shopId(), id, scope);
   }
 
-  preview(input: SalesOrderInput, existingId?: string, pricingDate = input.orderDate) {
+  preview(input: SalesOrderInput, existingId?: string, pricingDate = input.orderDate, scope: SalesOrderScope = {}) {
     const shopId = this.shopId();
+    if (existingId && (scope.ownerUserIds || scope.customerIds)) this.orders.get(shopId, existingId, scope);
     const customer = this.customers.findByNormalizedCode(shopId, input.retailerCode.trim().toLowerCase());
-    if (!customer?.isActive || customer.isWalkIn) throw new Error('Retailer code must identify an active retailer.');
+    if (!customer?.isActive || customer.isWalkIn ||
+        (scope.customerIds !== undefined && !scope.customerIds.includes(customer.id))) {
+      throw new Error('Retailer code must identify an available active retailer.');
+    }
     const reference = input.reference.trim();
     if (!reference || reference.length > 100) throw new Error('An order reference of up to 100 characters is required.');
-    if (this.orders.duplicate(shopId, customer.id, reference, existingId)) throw new Error('Order reference already exists for this retailer.');
+    if (this.orders.duplicate(shopId, customer.id, reference, existingId)) {
+      throw new Error(scope.ownerUserIds ? 'Order reference is unavailable for this retailer.' : 'Order reference already exists for this retailer.');
+    }
     if (!isDate(input.orderDate)) throw new Error('Enter a valid order date.');
     if (input.deliveryDate && (!isDate(input.deliveryDate) || input.deliveryDate < input.orderDate)) {
       throw new Error('Delivery date must be on or after the order date.');
@@ -177,10 +183,10 @@ export class SalesOrderService {
     };
   }
 
-  save(input: SalesOrderInput, id?: string) {
+  save(input: SalesOrderInput, id?: string, actorUserId?: string, actor?: string, scope: SalesOrderScope = {}) {
     return getDatabaseConnection().transaction(() => {
-      if (id && this.get(id).status !== 'DRAFT') throw new Error('Only draft orders can be edited.');
-      const preview = this.preview(input, id);
+      if (id && this.get(id, scope).status !== 'DRAFT') throw new Error('Only draft orders can be edited.');
+      const preview = this.preview(input, id, input.orderDate, scope);
       const orderId = id ?? randomUUID();
       this.orders.save(orderId, preview.shopId, preview.customer.id,
         {
@@ -192,24 +198,24 @@ export class SalesOrderService {
           freightTaxAmount: preview.freightTaxAmount,
           roundOff: preview.roundOff,
         },
-        preview.totalPaise, preview.lines, !!id);
+        preview.totalPaise, preview.lines, !!id, actorUserId, actor);
       return this.get(orderId);
     }).immediate();
   }
 
-  advance(id: string, status: SalesOrderStatus, actor = 'Desktop', reason?: string) {
+  advance(id: string, status: SalesOrderStatus, actor = 'Desktop', reason?: string, actorUserId?: string, scope: SalesOrderScope = {}) {
     return getDatabaseConnection().transaction(() => {
-      const order = this.get(id);
+      const order = this.get(id, scope);
       if (!transitions[order.status].includes(status)) throw new Error('Invalid order status transition.');
       const cancellationReason = status === 'CANCELLED' && typeof reason === 'string' ? reason.trim() : '';
       if (status === 'CANCELLED' && (!cancellationReason || cancellationReason.length > 500)) {
         throw new Error('Enter a cancellation reason of up to 500 characters.');
       }
       let invoiceId = order.invoiceId;
-      if (status === 'CONFIRMED') this.preview(order, id);
+      if (status === 'CONFIRMED') this.preview(order, id, order.orderDate, scope);
       if (status === 'INVOICED') {
         const date = new Date().toISOString().slice(0, 10);
-        const preview = this.preview(order, id, date);
+        const preview = this.preview(order, id, date, scope);
         const draft = this.sales.createDraftForPOS(preview.shopId, preview.customer.id);
         const due = new Date(date);
         due.setUTCDate(due.getUTCDate() + preview.customer.paymentTermsDays);
@@ -229,7 +235,7 @@ export class SalesOrderService {
       if (status === 'DISPATCHED' && (!invoiceId || this.sales.getDraft(invoiceId).invoice.status !== 'POSTED')) {
         throw new Error('Dispatch requires a posted invoice.');
       }
-      this.orders.advance(id, status, invoiceId, actor, cancellationReason || null);
+      this.orders.advance(id, status, invoiceId, actor, cancellationReason || null, actorUserId);
       return this.get(id);
     }).immediate();
   }

@@ -1,7 +1,16 @@
+import { useEscapeLayer } from '../../utils/escapeNavigation';
+import type { DmsUserSummary } from '../../../shared/models/dms-session';
+import type { StockLocation } from '../../../shared/models/branch';
+import { INDIAN_STATES } from '../../../shared/models/indian-states';
+import type { BranchProfile } from '../../../shared/models/branch';
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { Building2, CheckCircle2, Edit2, Layers, Plus, Power, ShieldCheck, Star, Warehouse } from 'lucide-react';
 import type { Branch, BranchType } from '../../../shared/models/branch';
 import {
+  BackToListButton,
+  RecordDetailsCard,
+  RecordHeader,
+  formatDateTimeDisplay,
   Button,
   EmptyState,
   ErrorState,
@@ -32,9 +41,15 @@ const BRANCH_TYPE_LABELS: Record<BranchType, string> = {
 
 export default function BranchManagementView({
   onBranchesChanged,
+  readOnly = false,
 }: {
   onBranchesChanged?: () => void;
+  readOnly?: boolean;
 }) {
+  const [detailId, setDetailId] = useState<string>();
+  const [locations, setLocations] = useState<StockLocation[]>([]);
+  const [assignedUsers, setAssignedUsers] = useState<DmsUserSummary[]>([]);
+  const [detailError, setDetailError] = useState('');
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -48,6 +63,7 @@ export default function BranchManagementView({
   const [branchType, setBranchType] = useState<BranchType>('BRANCH');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [profile, setProfile] = useState<BranchProfile>({});
   const [billingAddress, setBillingAddress] = useState('');
   const [shippingAddress, setShippingAddress] = useState('');
   const [isDefault, setIsDefault] = useState(false);
@@ -56,6 +72,25 @@ export default function BranchManagementView({
 
   const [toggleTarget, setToggleTarget] = useState<Branch | null>(null);
   const [toggling, setToggling] = useState(false);
+
+  useEscapeLayer('detail', Boolean(detailId), () => setDetailId(undefined));
+  useEffect(() => {
+    if (!detailId) return;
+    let active = true;
+    setLocations([]);
+    setAssignedUsers([]);
+    setDetailError('');
+    void Promise.all([
+      window.smartVyapar.listStockLocations(detailId),
+      readOnly ? Promise.resolve(null) : window.smartVyapar.dmsUsers({ action: 'list' }),
+    ]).then(([stock, users]) => {
+      if (!active) return;
+      if (!stock.success || (users && !users.success)) throw new Error(stock.error || users?.error || 'Could not load branch relationships.');
+      setLocations(stock.data ?? []);
+      setAssignedUsers((users?.data ?? []).filter(user => user.branchIds.includes(detailId)));
+    }).catch((failure: Error) => { if (active) setDetailError(failure.message); });
+    return () => { active = false; };
+  }, [detailId, readOnly]);
 
   const formId = useId();
 
@@ -108,6 +143,7 @@ export default function BranchManagementView({
     setBranchType('BRANCH');
     setPhone('');
     setEmail('');
+    setProfile({});
     setBillingAddress('');
     setShippingAddress('');
     setIsDefault(false);
@@ -122,6 +158,7 @@ export default function BranchManagementView({
     setBranchType(branch.branchType);
     setPhone(branch.phone || '');
     setEmail(branch.email || '');
+    setProfile(branch.profile ?? {});
     setBillingAddress(branch.billingAddress || '');
     setShippingAddress(branch.shippingAddress || '');
     setIsDefault(branch.isDefault);
@@ -139,6 +176,7 @@ export default function BranchManagementView({
         code: code.trim().toUpperCase(),
         name: name.trim(),
         branchType,
+        profile,
         phone: phone.trim() || null,
         email: email.trim() || null,
         billingAddress: billingAddress.trim() || null,
@@ -181,6 +219,39 @@ export default function BranchManagementView({
     }
   }
 
+  const selected = branches.find(branch => branch.id === detailId);
+  if (selected) {
+    return <PageLayout>
+      <RecordHeader title={selected.name} subtitle={selected.code}
+        status={selected.isActive ? 'Active' : 'Inactive'}
+        actions={<BackToListButton label="Back to Branches" onClick={() => setDetailId(undefined)} />} />
+      <ErrorState message={detailError} />
+      <RecordDetailsCard title="Branch profile" items={[
+        { label: 'Type', value: BRANCH_TYPE_LABELS[selected.branchType] },
+        { label: 'Default branch', value: selected.isDefault ? 'Yes' : 'No' },
+        { label: 'Manager', value: selected.profile?.manager },
+        { label: 'Phone', value: selected.phone },
+        { label: 'Email', value: selected.email },
+        { label: 'GSTIN', value: selected.profile?.gstNumber },
+        { label: 'State and code', value: INDIAN_STATES.find(state => state.code === selected.profile?.stateCode)?.label },
+        { label: 'PIN code', value: selected.profile?.pinCode },
+        { label: 'Country', value: selected.profile?.country },
+        { label: 'Billing address', value: selected.billingAddress },
+        { label: 'Shipping address', value: selected.shippingAddress },
+      ]} />
+      <RecordDetailsCard title="Stock locations" items={locations.map(location => ({
+        label: location.name, value: `${location.code} ? ${location.isActive ? 'Active' : 'Inactive'}`,
+      }))} />
+      {!readOnly && <RecordDetailsCard title="Assigned users" items={assignedUsers.map(user => ({
+        label: user.profile.fullName ?? user.username, value: user.isActive ? 'Active' : 'Inactive',
+      }))} />}
+      <RecordDetailsCard title="System information" items={[
+        { label: 'Created', value: formatDateTimeDisplay(selected.createdAt) },
+        { label: 'Updated', value: formatDateTimeDisplay(selected.updatedAt) },
+      ]} />
+    </PageLayout>;
+  }
+
   return (
     <PageLayout>
       <PageHeader
@@ -188,7 +259,7 @@ export default function BranchManagementView({
         title="Branch Management"
         description="Create and manage branches, stock locations, and branch addresses within this company."
         actions={
-          <Button variant="primary" onClick={openCreate}>
+          !readOnly && <Button variant="primary" onClick={openCreate}>
             <Plus size={16} /> Create Branch
           </Button>
         }
@@ -281,7 +352,7 @@ export default function BranchManagementView({
                     <td>
                       <code style={{ fontWeight: 700, fontSize: 12.5 }}>{branch.code}</code>
                     </td>
-                    <td style={{ fontWeight: 600, color: '#0F172A' }}>{branch.name}</td>
+                    <td><button className="sv-doc-link" type="button" onClick={() => setDetailId(branch.id)}>{branch.name}</button></td>
                     <td>{BRANCH_TYPE_LABELS[branch.branchType] || branch.branchType}</td>
                     <td>
                       <StatusBadge
@@ -306,7 +377,7 @@ export default function BranchManagementView({
                       {branch.phone || branch.email || '—'}
                     </td>
                     <td className="sv-num">
-                      <div style={{ display: 'inline-flex', gap: 6 }}>
+                      {!readOnly && <div style={{ display: 'inline-flex', gap: 6 }}>
                         <Button size="sm" onClick={() => openEdit(branch)}>
                           <Edit2 size={13} /> Edit
                         </Button>
@@ -325,7 +396,7 @@ export default function BranchManagementView({
                         >
                           <Power size={13} /> {branch.isActive ? 'Deactivate' : 'Activate'}
                         </Button>
-                      </div>
+                      </div>}
                     </td>
                   </tr>
                 ))}
@@ -404,6 +475,20 @@ export default function BranchManagementView({
                     Set as Default Branch
                   </label>
                 </div>
+                <FormField label="State" htmlFor={`${formId}-state`}>
+                  <Select id={`${formId}-state`} value={profile.stateCode ?? ''}
+                    onChange={event => setProfile({ ...profile, stateCode: event.target.value })}>
+                    <option value="">Select a state</option>
+                    {INDIAN_STATES.map(state => <option key={state.code} value={state.code}>{state.label}</option>)}
+                  </Select>
+                </FormField>
+                {([['manager', 'Branch manager'], ['gstNumber', 'Branch GSTIN'],
+                  ['pinCode', 'PIN code'], ['country', 'Country']] as const).map(([key, label]) => (
+                  <FormField key={key} label={label} htmlFor={`${formId}-${key}`}>
+                    <Input id={`${formId}-${key}`} value={profile[key] ?? ''} maxLength={120}
+                      onChange={event => setProfile({ ...profile, [key]: event.target.value })} />
+                  </FormField>
+                ))}
                 <ShopAddressFields
                   billing={billingAddress}
                   shipping={shippingAddress}

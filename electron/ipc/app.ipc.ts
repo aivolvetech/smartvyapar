@@ -62,7 +62,9 @@ export function registerAppIpc() {
         show: false,
         webPreferences: {
           nodeIntegration: false,
-          contextIsolation: true
+          contextIsolation: true,
+          sandbox: true,
+          javascript: false,
         }
       });
 

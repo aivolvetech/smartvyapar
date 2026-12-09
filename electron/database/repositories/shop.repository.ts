@@ -39,8 +39,8 @@ export class ShopRepository {
 
       const billingAddress = input.billingAddress !== undefined ? input.billingAddress : input.address;
       db.prepare(`
-        INSERT INTO Shop (id, name, phone, address, billingAddress, shippingAddress, gstNumber, merchantUpiId, allowNegativeStockGlobally, createdAt, updatedAt)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO Shop (id, name, phone, address, billingAddress, shippingAddress, gstNumber, merchantUpiId, allowNegativeStockGlobally, createdAt, updatedAt, companyProfile)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         input.name,
@@ -52,7 +52,8 @@ export class ShopRepository {
         input.merchantUpiId || null,
         input.allowNegativeStockGlobally ? 1 : 0,
         nowStr,
-        nowStr
+        nowStr,
+        input.companyProfile ? JSON.stringify(input.companyProfile) : null
       );
 
       const row = db.prepare('SELECT * FROM Shop WHERE id = ?').get(id);
@@ -88,7 +89,7 @@ export class ShopRepository {
       db.prepare(`
         UPDATE Shop
         SET name = ?, phone = ?, address = ?, billingAddress = ?, shippingAddress = ?, gstNumber = ?, merchantUpiId = ?, allowNegativeStockGlobally = ?,
-            freightEnabled = ?, freightTaxTreatment = ?, freightSacCode = ?, freightUom = ?, freightGstRate = ?, updatedAt = ?
+            freightEnabled = ?, freightTaxTreatment = ?, freightSacCode = ?, freightUom = ?, freightGstRate = ?, updatedAt = ?, companyProfile = COALESCE(?, companyProfile)
         WHERE id = ?
       `).run(
         name,
@@ -105,6 +106,7 @@ export class ShopRepository {
         freightUom,
         freightGstRate,
         nowStr,
+        input.companyProfile ? JSON.stringify(input.companyProfile) : null,
         existing.id
       );
 
