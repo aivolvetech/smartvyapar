@@ -114,7 +114,7 @@ export function purchaseSource(lines: boolean): string {
           i.taxableAmount taxable, i.cgstTotal + i.sgstTotal + i.igstTotal gst, i.grandTotal total`}
       FROM PurchaseInvoice i JOIN Supplier s ON s.id = i.supplierId
       ${lines ? 'JOIN PurchaseInvoiceLine l ON l.purchaseInvoiceId = i.id' : ''}
-      WHERE i.shopId = @shop AND i.status = 'POSTED' AND (@documentId IS NULL OR i.id = @documentId)
+      WHERE i.shopId = @shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.status = 'POSTED' AND (@documentId IS NULL OR i.id = @documentId)
         AND ${dateRange('i.invoiceDate')}
     ) WHERE (@productId IS NULL OR productId = @productId) AND ${matches('party','party')}
       AND ${search('document', 'original', 'party', 'sku', 'product')}
@@ -127,7 +127,7 @@ export function purchaseReport(view: string, product: boolean): ReportQuery {
   const metrics = {
     sql: `WITH matched AS (${source}), balances AS (
       SELECT supplierId, ${sum('creditAmount - debitAmount')} amount FROM SupplierLedgerEntry
-      WHERE shopId = @shop AND supplierId IN (SELECT partyId FROM matched)
+      WHERE shopId = @shop AND branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND supplierId IN (SELECT partyId FROM matched)
       GROUP BY supplierId HAVING amount > 0
     ) SELECT COALESCE(${sum('total')}, 0) gross, NULL returned, COALESCE(${sum('total')}, 0) net,
       COALESCE((SELECT ${sum('amount')} FROM balances), 0) payable FROM matched`,

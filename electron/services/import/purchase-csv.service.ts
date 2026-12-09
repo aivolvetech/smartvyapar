@@ -8,7 +8,7 @@ import {
   PURCHASE_CSV_COLUMNS, PURCHASE_CSV_REQUIRED, TransactionCsvGroup, TransactionCsvRequest, TransactionCsvResult,
 } from '../../../shared/types/transaction-csv';
 import { PurchaseService } from '../purchase.service';
-import { inventoryWriteBranchId, legacyInventoryBranchId, type InventoryBranchScope } from '../../database/repositories/inventory-branch-scope';
+import { inventoryWriteBranchId, type InventoryBranchScope } from '../../database/repositories/inventory-branch-scope';
 import { ShopRepository } from '../../database/repositories/shop.repository';
 
 type CsvLine = Record<typeof PURCHASE_CSV_COLUMNS[number], string>;
@@ -89,7 +89,6 @@ export class PurchaseCsvService {
     const branchId = inventoryWriteBranchId(shop.id, this.scope);
     const branch = getDatabaseConnection().prepare('SELECT code FROM Branch WHERE id=? AND shopId=?').get(branchId, shop.id) as {code:string} | undefined;
     if (!branch) throw new Error('Active branch is unavailable.');
-    if (branchId !== legacyInventoryBranchId(shop.id)) throw new Error('Purchase import is not enabled for this branch yet.');
     const ready = new Map<TransactionCsvGroup, PurchaseDraftInput>();
     for (const { result, header, lines } of groups.values()) {
       try {

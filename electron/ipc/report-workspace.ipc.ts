@@ -1,4 +1,5 @@
-﻿import { dialog } from 'electron';
+﻿import { branchContextService } from '../services/branch-context.service';
+import { dialog } from 'electron';
 import { writeFileSync } from 'node:fs';
 import * as XLSX from 'xlsx';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
@@ -32,9 +33,9 @@ export function registerReportWorkspaceIpc() {
   const repository = new ReportWorkspaceRepository();
   const today = () => new Date().toISOString().slice(0,10);
   handleBusinessIpc(IPC_CHANNELS.REPORT_WORKSPACE_READ, (_event, input: ReportRequest) =>
-    result(() => repository.read(shopId(), today(), input)));
+    result(() => new ReportWorkspaceRepository(branchContextService.requireInventoryScope(_event.sender.id)).read(shopId(), today(), input)));
   handleBusinessIpc(IPC_CHANNELS.REPORT_WORKSPACE_DOCUMENT, (_event, reference: ReportReference) =>
-    result(() => repository.document(shopId(), today(), reference)));
+    result(() => new ReportWorkspaceRepository(branchContextService.requireInventoryScope(_event.sender.id)).document(shopId(), today(), reference)));
   handleBusinessIpc(IPC_CHANNELS.REPORT_PRODUCT_RATES, (_event, productId: string) =>
     result(() => { shopId(); return repository.productRates(productId, today()); }));
 
@@ -42,7 +43,7 @@ export function registerReportWorkspaceIpc() {
     try {
       if (format !== 'csv' && format !== 'xlsx') throw new Error('Choose CSV or Excel.');
       const date = today();
-      const page = repository.read(shopId(), date, input, true);
+      const page = new ReportWorkspaceRepository(branchContextService.requireInventoryScope(_event.sender.id)).read(shopId(), date, input, true);
       if (page.pending) throw new Error(page.pending);
       if (!page.rows.length) throw new Error('There are no matching report rows to export.');
       const destination = await dialog.showSaveDialog({

@@ -1,4 +1,5 @@
-﻿import { getDatabaseConnection } from '../database-connection';
+﻿import { inventoryReadBranchIds, type InventoryBranchScope } from './inventory-branch-scope';
+import { getDatabaseConnection } from '../database-connection';
 import { REPORT_VIEWS } from '../../../shared/models/report-workspace';
 import type {
   ProductBookRate, ReportCell, ReportDocument, ReportPage, ReportReference, ReportRequest, ReportRow,
@@ -58,6 +59,7 @@ function documentQuery(kind: ReportReference['kind']): ReportQuery {
 }
 
 export class ReportWorkspaceRepository {
+  constructor(private readonly scope?: InventoryBranchScope) {}
   read(shopId: string, today: string, input: ReportRequest, exportAll = false): ReportPage {
     const views = Object.hasOwn(REPORT_VIEWS, input?.report) ? REPORT_VIEWS[input.report] : undefined;
     const view = views?.find((item) => item.key === input.view);
@@ -81,7 +83,7 @@ export class ReportWorkspaceRepository {
       : ['date','net','total','amount','outstanding','overdueDays'].includes(sort) ? 'DESC' : 'ASC';
     const db = getDatabaseConnection();
     const params: Bindings = {
-      shop: shopId, today, dateFrom, dateTo, search: input.search?.trim() || '', productId: input.productId ?? null,
+      shop: shopId, purchaseBranches: JSON.stringify(inventoryReadBranchIds(shopId, this.scope)), today, dateFrom, dateTo, search: input.search?.trim() || '', productId: input.productId ?? null,
       party: input.party?.trim() || '', salesperson: input.salesperson?.trim() || '', paymentMode: input.paymentMode?.trim() || '',
       documentId: null,
     };
@@ -119,7 +121,7 @@ export class ReportWorkspaceRepository {
     const query = documentQuery(ref.kind);
     const rows = getDatabaseConnection().prepare(`SELECT * FROM (${query.sql})
       WHERE docId = @id AND docKind = @kind`).all({
-      shop: shopId, today, dateFrom: null, dateTo: null, search: '', productId: null, id: ref.id, kind: ref.kind,
+      shop: shopId, purchaseBranches: JSON.stringify(inventoryReadBranchIds(shopId, this.scope)), today, dateFrom: null, dateTo: null, search: '', productId: null, id: ref.id, kind: ref.kind,
       party: '', salesperson: '', paymentMode: '', documentId: ref.id,
     }) as Data[];
     if (!rows.length) throw new Error('This document is unavailable.');

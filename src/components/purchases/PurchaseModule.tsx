@@ -12,12 +12,16 @@ export default function PurchaseModule({
   initialStatus = '',
   onCreateRoute,
   capabilities,
+  readOnly = false,
+  scopeLabel,
 }: {
   initialStatus?: '' | 'DRAFT' | 'POSTED' | 'CANCELLED';
   onCreateRoute?: () => void;
   capabilities?: Capability[];
+  readOnly?: boolean;
+  scopeLabel?: string;
 }) {
-  const can = (action: Capability) => !capabilities || capabilities.includes(action);
+  const can = (action: Capability) => (!readOnly || action === 'documents.print') && (!capabilities || capabilities.includes(action));
   const [route, setRoute] = useState<Route>({ page: 'LIST' });
   useEffect(() => {
     setRoute((prev) => (prev.page === 'CREATE' && initialStatus === '' ? prev : { page: 'LIST' }));
@@ -25,6 +29,7 @@ export default function PurchaseModule({
 
   return (
     <section aria-label="Purchases">
+      {scopeLabel && <p className="sv-section-title">{scopeLabel}{readOnly ? ' — Read only' : ''}</p>}
       {route.page === 'IMPORT' && (
         <>
           <PageHeader

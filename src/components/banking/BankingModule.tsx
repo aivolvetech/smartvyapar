@@ -11,19 +11,25 @@ export default function BankingModule({
   initialParty = 'retailer',
   capabilities,
   assignedAccountsOnly = false,
+  readOnly = false,
+  supplierOnly = false,
+  scopeLabel,
 }: {
   initialTab?: 'collections' | 'accounts' | 'ledger';
   initialParty?: 'retailer' | 'supplier';
   capabilities?: Capability[];
   assignedAccountsOnly?: boolean;
+  readOnly?: boolean;
+  supplierOnly?: boolean;
+  scopeLabel?: string;
 }) {
-  const canViewCustomers = !capabilities || capabilities.includes('outstanding.customerBalance');
+  const canViewCustomers = !supplierOnly && (!capabilities || capabilities.includes('outstanding.customerBalance'));
   const canViewSuppliers = !capabilities || capabilities.includes('outstanding.supplierBalance');
-  const canCollect = !assignedAccountsOnly && (!capabilities || capabilities.includes('banking.post')) &&
+  const canCollect = !readOnly && !assignedAccountsOnly && (!capabilities || capabilities.includes('banking.post')) &&
     (canViewCustomers || canViewSuppliers);
-  const canAddAccount = !assignedAccountsOnly && (!capabilities || capabilities.includes('banking.manageSettings'));
-  const canReverse = !capabilities || capabilities.includes('banking.reverse');
-  const canReconcile = !capabilities || capabilities.includes('banking.editDraft');
+  const canAddAccount = !readOnly && !supplierOnly && !assignedAccountsOnly && (!capabilities || capabilities.includes('banking.manageSettings'));
+  const canReverse = !readOnly && (!capabilities || capabilities.includes('banking.reverse'));
+  const canReconcile = !readOnly && (!capabilities || capabilities.includes('banking.editDraft'));
   const effectiveTab = initialTab === 'collections' && !canCollect ? 'ledger' : initialTab;
   const effectiveParty = initialParty === 'retailer' && !canViewCustomers ? 'supplier'
     : initialParty === 'supplier' && !canViewSuppliers ? 'retailer' : initialParty;
@@ -77,6 +83,7 @@ export default function BankingModule({
   }
 
   return <section className="sv-card" aria-label="Banking">
+    {scopeLabel && <p className="sv-section-title">{scopeLabel} — recorded movements {readOnly ? '(read only)' : ''}</p>}
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
       <Tabs<'collections' | 'accounts' | 'ledger'>
         active={tab}
@@ -123,7 +130,7 @@ export default function BankingModule({
           <FormField label="Transaction Date" required><Input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></FormField>
           <FormField label="Reference"><Input name="reference" required={mode !== 'CASH'} /></FormField>
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-            <Button type="submit" variant="primary" disabled={busy}>Record Payment</Button>
+            <Button type="submit" variant="primary" disabled={busy}>Submit Payment</Button>
           </div>
         </fieldset>
         </FormSection>

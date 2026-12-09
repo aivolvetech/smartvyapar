@@ -1,3 +1,4 @@
+import type { InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { getDatabaseConnection } from '../database/database-connection';
 import { ShopRepository } from '../database/repositories/shop.repository';
 import { SupplierRepository, normalizeSupplierText } from '../database/repositories/supplier.repository';
@@ -41,7 +42,8 @@ function numberOrZero(value: unknown): number {
 }
 
 export class SupplierService {
-  private repo = new SupplierRepository();
+  private repo: SupplierRepository;
+  constructor(scope?: InventoryBranchScope) { this.repo = new SupplierRepository(scope); }
   private shopRepo = new ShopRepository();
   private ledger = new SupplierLedgerService();
 

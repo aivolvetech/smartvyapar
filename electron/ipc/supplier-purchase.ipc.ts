@@ -1,3 +1,4 @@
+import { branchContextService } from '../services/branch-context.service';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import {
   IPC_CHANNELS,
@@ -13,9 +14,7 @@ import { PurchaseCsvService } from '../services/import/purchase-csv.service';
 import { TransactionCsvRequest, TransactionCsvResult } from '../../shared/types/transaction-csv';
 
 const supplierService = new SupplierService();
-const purchaseService = new PurchaseService();
-const supplierLedgerService = new SupplierLedgerService();
-const purchaseCsv = new PurchaseCsvService();
+const purchase = (senderId: number, write = false) => new PurchaseService(branchContextService.requireInventoryScope(senderId, write));
 
 function supplierFilter(payload: any): SupplierFilter {
   return {
@@ -46,7 +45,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.PURCHASE_CSV, (event, request: TransactionCsvRequest): IPCResponse<TransactionCsvResult> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: purchaseCsv.run(request) };
+      return { success: true, data: new PurchaseCsvService(branchContextService.requireInventoryScope(event.sender.id, true)).run(request) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Purchase CSV processing failed.' };
     }
@@ -54,7 +53,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.SUPPLIER_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: supplierService.listSuppliers(supplierFilter(payload)) };
+      return { success: true, data: new SupplierService(branchContextService.requireInventoryScope(event.sender.id)).listSuppliers(supplierFilter(payload)) };
     } catch (err: any) {
       logError('IPC supplier:list failed', err);
       return { success: false, error: err.message || 'Failed to list suppliers.' };
@@ -64,7 +63,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.SUPPLIER_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: supplierService.getSupplierById(String(payload || '')) };
+      return { success: true, data: new SupplierService(branchContextService.requireInventoryScope(event.sender.id)).getSupplierById(String(payload || '')) };
     } catch (err: any) {
       logError('IPC supplier:getById failed', err);
       return { success: false, error: err.message || 'Failed to get supplier.' };
@@ -109,7 +108,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.SUPPLIER_OUTSTANDING, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: supplierLedgerService.outstanding(String(payload || '')) };
+      return { success: true, data: new SupplierLedgerService(branchContextService.requireInventoryScope(event.sender.id)).outstanding(String(payload || '')) };
     } catch (err: any) {
       logError('IPC supplier:outstanding failed', err);
       return { success: false, error: err.message || 'Failed to load supplier outstanding.' };
@@ -119,7 +118,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.PURCHASE_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: purchaseService.listPurchases(purchaseFilter(payload)) };
+      return { success: true, data: purchase(event.sender.id).listPurchases(purchaseFilter(payload)) };
     } catch (err: any) {
       logError('IPC purchase:list failed', err);
       return { success: false, error: err.message || 'Failed to list purchases.' };
@@ -129,7 +128,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.PURCHASE_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: purchaseService.getPurchaseById(String(payload || '')) };
+      return { success: true, data: purchase(event.sender.id).getPurchaseById(String(payload || '')) };
     } catch (err: any) {
       logError('IPC purchase:getById failed', err);
       return { success: false, error: err.message || 'Failed to get purchase.' };
@@ -139,7 +138,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.PURCHASE_CREATE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: purchaseService.createPurchaseDraft(payload) };
+      return { success: true, data: purchase(event.sender.id, true).createPurchaseDraft(payload) };
     } catch (err: any) {
       logError('IPC purchase:createDraft failed', err);
       return { success: false, error: err.message || 'Failed to create purchase draft.' };
@@ -151,7 +150,7 @@ export function registerSupplierPurchaseIpc() {
     try {
       if (!payload?.id) return { success: false, error: 'Purchase ID is required.' };
       const { id, ...input } = payload;
-      return { success: true, data: purchaseService.updatePurchaseDraft(id, input) };
+      return { success: true, data: purchase(event.sender.id, true).updatePurchaseDraft(id, input) };
     } catch (err: any) {
       logError('IPC purchase:updateDraft failed', err);
       return { success: false, error: err.message || 'Failed to update purchase draft.' };
@@ -161,7 +160,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.PURCHASE_DELETE_DRAFT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      purchaseService.deletePurchaseDraft(String(payload || ''));
+      purchase(event.sender.id, true).deletePurchaseDraft(String(payload || ''));
       return { success: true, data: true };
     } catch (err: any) {
       logError('IPC purchase:deleteDraft failed', err);
@@ -172,7 +171,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.PURCHASE_CALCULATE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: purchaseService.calculatePurchase(payload) };
+      return { success: true, data: purchase(event.sender.id, true).calculatePurchase(payload) };
     } catch (err: any) {
       logError('IPC purchase:calculate failed', err);
       return { success: false, error: err.message || 'Failed to calculate purchase.' };
@@ -182,7 +181,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.PURCHASE_POST, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: purchaseService.postPurchase(String(payload || '')) };
+      return { success: true, data: purchase(event.sender.id, true).postPurchase(String(payload || '')) };
     } catch (err: any) {
       logError('IPC purchase:post failed', err);
       return { success: false, error: err.message || 'Failed to post purchase.' };
@@ -193,7 +192,7 @@ export function registerSupplierPurchaseIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id) return { success: false, error: 'Purchase ID is required.' };
-      return { success: true, data: purchaseService.cancelPurchase(payload.id, { reason: String(payload.reason || '') }) };
+      return { success: true, data: purchase(event.sender.id, true).cancelPurchase(payload.id, { reason: String(payload.reason || '') }) };
     } catch (err: any) {
       logError('IPC purchase:cancel failed', err);
       return { success: false, error: err.message || 'Failed to cancel purchase.' };
@@ -203,7 +202,7 @@ export function registerSupplierPurchaseIpc() {
   handleBusinessIpc(IPC_CHANNELS.PURCHASE_DASHBOARD, async (event): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: purchaseService.getPurchaseDashboardSummary() };
+      return { success: true, data: purchase(event.sender.id).getPurchaseDashboardSummary() };
     } catch (err: any) {
       logError('IPC purchase:dashboard failed', err);
       return { success: false, error: err.message || 'Failed to load purchase dashboard.' };

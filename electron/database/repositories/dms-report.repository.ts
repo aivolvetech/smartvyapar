@@ -89,7 +89,7 @@ export class DmsReportRepository {
     const purchases = scalar(
       `SELECT COALESCE(SUM(grandTotal), 0) AS value
        FROM PurchaseInvoice
-       WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
+       WHERE shopId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = PurchaseInvoice.shopId) AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
       shopId,
       from,
       to,
@@ -98,7 +98,7 @@ export class DmsReportRepository {
     const purchaseCount = scalar(
       `SELECT COUNT(*) AS value
        FROM PurchaseInvoice
-       WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
+       WHERE shopId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = PurchaseInvoice.shopId) AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
       shopId,
       from,
       to,
@@ -145,7 +145,7 @@ export class DmsReportRepository {
       .prepare(
         `SELECT invoiceDate AS date, COALESCE(SUM(grandTotal), 0) AS value
          FROM PurchaseInvoice
-         WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?
+         WHERE shopId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = PurchaseInvoice.shopId) AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?
          GROUP BY invoiceDate ORDER BY invoiceDate ASC`,
       )
       .all(shopId, chartFrom, to) as { date: string; value: number }[];
@@ -252,7 +252,7 @@ export class DmsReportRepository {
       ),
       payables: scalar(
         `SELECT COALESCE(SUM(balance), 0) AS value FROM (
-           SELECT SUM(creditAmount - debitAmount) balance FROM SupplierLedgerEntry WHERE shopId = ?
+           SELECT SUM(creditAmount - debitAmount) balance FROM SupplierLedgerEntry WHERE shopId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = SupplierLedgerEntry.shopId)
            GROUP BY supplierId HAVING balance > 0
          )`,
         shopId,
@@ -264,12 +264,12 @@ export class DmsReportRepository {
       pendingOrders: scalar("SELECT COUNT(*) AS value FROM SalesOrder WHERE shopId = ? AND status IN ('DRAFT', 'CONFIRMED')", shopId),
       cashBalance: scalar(
         `SELECT COALESCE(SUM(m.amountPaise), 0) / 100.0 AS value FROM BankMovement m
-         JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND a.kind = 'CASH'`,
+         JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND m.branchId = (SELECT legacyBranchId FROM Shop WHERE id=a.shopId) AND a.kind = 'CASH'`,
         shopId,
       ),
       bankBalance: scalar(
         `SELECT COALESCE(SUM(m.amountPaise), 0) / 100.0 AS value FROM BankMovement m
-         JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND a.kind = 'BANK'`,
+         JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND m.branchId = (SELECT legacyBranchId FROM Shop WHERE id=a.shopId) AND a.kind = 'BANK'`,
         shopId,
       ),
       lowStock: inventory.lowStockProducts,
@@ -284,7 +284,7 @@ export class DmsReportRepository {
       ),
       monthlyPurchases: series(
         `SELECT substr(invoiceDate,1,7) label, SUM(grandTotal) value FROM PurchaseInvoice
-         WHERE shopId = ? AND status = 'POSTED' GROUP BY label ORDER BY label DESC LIMIT 12`,
+         WHERE shopId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = PurchaseInvoice.shopId) AND status = 'POSTED' GROUP BY label ORDER BY label DESC LIMIT 12`,
         shopId,
       ),
       topProducts: series(

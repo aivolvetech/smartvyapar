@@ -15,7 +15,7 @@ function invoiceOutstanding(useDate: boolean): string {
     SELECT i.id, 'purchase', 'Supplier', s.name, i.purchaseNumber, i.invoiceDate, i.dueDate,
       i.grandTotal, i.paidAmount, NULL, i.outstandingAmount
     FROM PurchaseInvoice i JOIN Supplier s ON s.id=i.supplierId
-    WHERE i.shopId=@shop AND i.status='POSTED' AND i.outstandingAmount > 0
+    WHERE i.shopId=@shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.status='POSTED' AND i.outstandingAmount > 0
    ) WHERE ${matches('party','party')} AND ${search('party','document','partyType')} ${useDate ? `AND ${dateRange('date')}` : ''}`;
 }
 
@@ -53,10 +53,10 @@ export function outstandingReport(view: string): ReportQuery {
   const ledgerAmount = customer ? 'l.debitAmount - l.creditAmount' : 'l.creditAmount - l.debitAmount';
   const sql = `WITH ledger AS (
     SELECT l.${fk} partyId, ${sum(ledgerAmount)} outstanding FROM ${entity}LedgerEntry l
-    WHERE l.shopId=@shop GROUP BY l.${fk}
+    WHERE l.shopId=@shop ${customer ? '' : 'AND l.branchId IN (SELECT value FROM json_each(@purchaseBranches))'} GROUP BY l.${fk}
   ), invoices AS (
     SELECT i.${fk} partyId, ${sum('i.outstandingAmount')} invoiceDue FROM ${customer ? 'SalesInvoice' : 'PurchaseInvoice'} i
-    WHERE i.shopId=@shop AND i.status='POSTED' GROUP BY i.${fk}
+    WHERE i.shopId=@shop ${customer ? '' : 'AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches))'} AND i.status='POSTED' GROUP BY i.${fk}
   )
   SELECT p.name party, p.${entity.toLowerCase()}Code code, COALESCE(i.invoiceDue,0) invoiceDue,
     ROUND(COALESCE(l.outstanding,0)-COALESCE(i.invoiceDue,0),2) otherBalance, COALESCE(l.outstanding,0) outstanding

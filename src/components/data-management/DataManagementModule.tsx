@@ -24,14 +24,14 @@ interface ImportJobSummary {
   rows: ImportPreviewRow[];
 }
 
-type ExportScope = 'FULL' | 'PRODUCTS' | 'CUSTOMERS' | 'SUPPLIERS' | 'INVENTORY';
+type ExportScope = 'PURCHASES' | 'FULL' | 'PRODUCTS' | 'CUSTOMERS' | 'SUPPLIERS' | 'INVENTORY';
 type ImportMode = 'CREATE_AND_UPDATE' | 'CREATE_ONLY' | 'UPDATE_ONLY';
 
-export default function DataManagementModule() {
+export default function DataManagementModule({purchaseOnly = false}: {purchaseOnly?: boolean} = {}) {
   const [activeSection, setActiveSection] = useState<'export' | 'import'>('export');
 
   // Export state
-  const [exportScope, setExportScope] = useState<ExportScope>('FULL');
+  const [exportScope, setExportScope] = useState<ExportScope>(purchaseOnly ? 'PURCHASES' : 'FULL');
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -47,6 +47,7 @@ export default function DataManagementModule() {
   const [downloadingErrors, setDownloadingErrors] = useState(false);
 
   const scopeOptions: { value: ExportScope; label: string; description: string }[] = [
+    { value: 'PURCHASES', label: 'Purchases & Supplier Ledger', description: 'Purchase documents, lines and supplier ledger for the selected branch scope.' },
     { value: 'FULL', label: '📦 Full Business Data', description: 'All master data, stock, transactions, and ledgers.' },
     { value: 'PRODUCTS', label: '🗂️ Products Only', description: 'Products, UOMs, prices, barcodes.' },
     { value: 'CUSTOMERS', label: '👥 Customers Only', description: 'Customer master and ledger entries.' },
@@ -170,6 +171,7 @@ export default function DataManagementModule() {
         <button
           type="button"
           className={`app-btn ${activeSection === 'import' ? 'btn-primary' : ''}`}
+          disabled={purchaseOnly}
           onClick={() => setActiveSection('import')}
           id="dm-import-tab"
         >
@@ -188,7 +190,7 @@ export default function DataManagementModule() {
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.25rem' }}>
-              {scopeOptions.map(opt => (
+              {scopeOptions.filter(opt => !purchaseOnly || opt.value === 'PURCHASES').map(opt => (
                 <label
                   key={opt.value}
                   style={{

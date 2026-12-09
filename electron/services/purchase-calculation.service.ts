@@ -1,3 +1,5 @@
+import { inventoryWriteBranchId, legacyInventoryBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import { BranchRepository } from '../database/repositories/branch.repository';
 import { getDatabaseConnection } from '../database/database-connection';
 import { ConversionEngineService } from './conversion-engine.service';
 import { ProductRepository } from '../database/repositories/product.repository';
@@ -31,6 +33,7 @@ function discountAmount(base: number, type: PurchaseDiscountType, value: number)
 }
 
 export class PurchaseCalculationService {
+  constructor(private readonly scope?: InventoryBranchScope) {}
   private productRepo = new ProductRepository();
   private taxRepo = new TaxRateRepository();
   private unitRepo = new UnitOfMeasureRepository();
@@ -59,7 +62,21 @@ export class PurchaseCalculationService {
       };
     }
 
-    const rawLines = lines.map(line => this.calculateLine(line, this.isInterState(shop.gstNumber, supplier.state, shop.address, supplier.gstNumber)));
+    const branchId = inventoryWriteBranchId(shop.id, this.scope);
+    const branch = new BranchRepository().findById(shop.id, branchId);
+    const secondary = branchId !== legacyInventoryBranchId(shop.id);
+    // Do not infer a different branch's GST registration from the company address.
+    const gst = secondary ? branch?.profile?.gstNumber : shop.gstNumber;
+    if (secondary && (!gst || !/^[0-9]{2}[A-Z0-9]{13}$/.test(gst))) throw new Error('Configure the branch GSTIN before creating purchase lines.');
+    if (secondary && !supplier.gstNumber && lines.some(line => {
+      const product = this.productRepo.findById(line.productId);
+      const taxId = line.taxRateId || product?.taxRateId;
+      return taxId && this.taxRepo.findById(taxId)?.taxType === 'GST';
+    })) throw new Error('GST-taxable secondary branch purchases require a supplier GSTIN for this checkpoint.');
+    const interState = secondary && gst && supplier.gstNumber
+      ? gst.slice(0,2) !== supplier.gstNumber.slice(0,2)
+      : this.isInterState(gst, supplier.state, branch?.billingAddress || shop.address, supplier.gstNumber);
+    const rawLines = lines.map(line => this.calculateLine(line, interState));
     const subtotal = money(rawLines.reduce((sum, line) => sum + money(line.transactionQuantity * line.unitPrice), 0));
     const lineDiscountTotal = money(rawLines.reduce((sum, line) => sum + line.discountAmount, 0));
     const preInvoiceTaxable = money(rawLines.reduce((sum, line) => sum + line.taxableAmount, 0));

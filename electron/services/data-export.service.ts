@@ -1,3 +1,4 @@
+import { inventoryReadBranchIds, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import * as XLSX from 'xlsx';
 import fs from 'fs';
 import { getDatabaseConnection } from '../database/database-connection';
@@ -62,6 +63,7 @@ const IMPORT_GUIDE_ROWS = [
 ];
 
 export class DataExportService {
+  constructor(private readonly branchScope?: InventoryBranchScope) {}
   private shopRepo = new ShopRepository();
 
   public async exportBusinessData(destinationPath: string, scope: string): Promise<boolean> {
@@ -70,6 +72,8 @@ export class DataExportService {
 
     const shop = this.shopRepo.getShop();
     const nowStr = new Date().toISOString();
+    if (!shop) throw new Error('Company profile is required.');
+    const purchaseBranches = JSON.stringify(inventoryReadBranchIds(shop.id, this.branchScope));
 
     // ── Scope resolution ─────────────────────────────────────────────────
     // UI sends: 'FULL', 'PRODUCTS', 'CUSTOMERS', 'SUPPLIERS', 'INVENTORY'
@@ -93,10 +97,10 @@ export class DataExportService {
       XLSX.utils.book_append_sheet(wb, sheet, sheetName);
     };
 
-    const query = (sql: string): ExportRows => {
+    const query = (sql: string, ...params: string[]): ExportRows => {
       const statement = db.prepare(sql);
       return {
-        rows: statement.all() as Record<string, unknown>[],
+        rows: statement.all(...params) as Record<string, unknown>[],
         headers: statement.columns().map((column) => column.name),
       };
     };
@@ -108,6 +112,7 @@ export class DataExportService {
       { Key: 'App Version',      Value: '0.1.1' },
       { Key: 'Exported At',      Value: nowStr },
       { Key: 'Scope',            Value: normalizedScope },
+      { Key: 'Purchase Branch IDs', Value: purchaseBranches },
       { Key: 'Shop Name',        Value: shop?.name ?? '' },
       { Key: 'Shop GST',         Value: shop?.gstNumber ?? '' },
     ]);
@@ -399,6 +404,7 @@ export class DataExportService {
       addSheet('PURCHASES', query(`
         SELECT
           pi.purchaseNumber   AS "Purchase No",
+          (SELECT code FROM Branch WHERE id=pi.branchId) AS "Branch Code",
           s.supplierCode      AS "Supplier Code",
           s.name              AS "Supplier Name",
           pi.invoiceDate      AS "Date",
@@ -408,8 +414,9 @@ export class DataExportService {
           pi.outstandingAmount AS "Outstanding"
         FROM PurchaseInvoice pi
         LEFT JOIN Supplier s ON pi.supplierId = s.id
+        WHERE pi.branchId IN (SELECT value FROM json_each(?))
         ORDER BY pi.invoiceDate DESC, pi.purchaseNumber
-      `));
+      `, purchaseBranches));
     }
 
     // ── 17. PURCHASE_LINES (Read-Only) ────────────────────────────────────
@@ -417,6 +424,7 @@ export class DataExportService {
       addSheet('PURCHASE_LINES', query(`
         SELECT
           pi.purchaseNumber   AS "Purchase No",
+          (SELECT code FROM Branch WHERE id=pi.branchId) AS "Branch Code",
           p.productCode       AS "Product Code",
           COALESCE(pil.transactionQuantity, pil.quantity) AS "Transaction Qty",
           u.shortName         AS "UOM",
@@ -430,8 +438,9 @@ export class DataExportService {
         JOIN PurchaseInvoice pi  ON pil.purchaseInvoiceId = pi.id
         JOIN Product p           ON pil.productId         = p.id
         LEFT JOIN UnitOfMeasure u ON pil.unitId           = u.id
+        WHERE pi.branchId IN (SELECT value FROM json_each(?))
         ORDER BY pi.invoiceDate DESC, pi.purchaseNumber, pil.id
-      `));
+      `, purchaseBranches));
     }
 
     // ── 18. SALES (Read-Only) ─────────────────────────────────────────────
@@ -537,8 +546,9 @@ export class DataExportService {
           sle.notes           AS "Description"
         FROM SupplierLedgerEntry sle
         JOIN Supplier s ON sle.supplierId = s.id
+        WHERE sle.branchId IN (SELECT value FROM json_each(?))
         ORDER BY sle.occurredAt DESC, s.supplierCode
-      `));
+      `, purchaseBranches));
     }
 
     // ── 23. INVENTORY_TRANSACTIONS (Read-Only) ────────────────────────────

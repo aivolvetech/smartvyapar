@@ -1539,8 +1539,12 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       scopeLabel: inventoryReadOnly ? 'All Branches' : branchContext?.activeBranch?.name,
       onNavigateToImport: canOpenRoute('settings-import') ? () => navigateDms('settings-import') : undefined,
     };
+    const purchaseRoute = ['purchases-all','purchases-draft','purchases-posted','purchases-cancelled'].includes(dmsRoute);
+    const scopedPurchaseReadRoute = ['reports-purchase','reports-gst','accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup'].includes(dmsRoute);
+    const scopedBankingRoute = dmsRoute.startsWith('banking-') && (dmsRoute !== 'banking-receive' || branchContext?.supportsLegacyOperations === true);
+    const bankingBranchProps = { readOnly: branchContext?.isAllBranches === true, supplierOnly: branchContext?.supportsLegacyOperations === false, scopeLabel: branchContext?.isAllBranches ? 'All Branches' : branchContext?.activeBranch?.name };
     const routeAvailable = canOpenRoute(dmsRoute) && !disabledFeatures.includes(feature) &&
-      (inventoryRoute ? inventoryRouteAvailable : (branchContext?.supportsLegacyOperations !== false || companyFeature));
+      (inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature));
     const routeMeta = DMS_ROUTE_META[dmsRoute];
     const selfHeaderRoutes: DmsRouteId[] = [
       'dashboard',
@@ -1656,6 +1660,8 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {/* Purchase Routes */}
           {(dmsRoute === 'purchases-all' || dmsRoute === 'purchases-draft' || dmsRoute === 'purchases-posted' || dmsRoute === 'purchases-cancelled') && (
             <PurchaseModule
+              readOnly={branchContext?.isAllBranches === true}
+              scopeLabel={branchContext?.isAllBranches ? 'All Branches' : branchContext?.activeBranch?.name}
               capabilities={capabilities}
               initialStatus={
                 dmsRoute === 'purchases-draft'
@@ -1745,19 +1751,19 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           )}
 
           {/* Banking Routes */}
-          {dmsRoute === 'banking-accounts' && <BankingModule capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="accounts" />}
-          {dmsRoute === 'banking-cash' && <BankingModule capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="accounts" />}
-          {dmsRoute === 'banking-receive' && <BankingModule capabilities={capabilities} initialTab="collections" initialParty="retailer" />}
-          {dmsRoute === 'banking-make' && <BankingModule capabilities={capabilities} initialTab="collections" initialParty="supplier" />}
-          {dmsRoute === 'banking-transactions' && <BankingModule capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="ledger" />}
-          {dmsRoute === 'banking-reconciliation' && <BankingModule capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="ledger" />}
+          {dmsRoute === 'banking-accounts' && <BankingModule {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="accounts" />}
+          {dmsRoute === 'banking-cash' && <BankingModule {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="accounts" />}
+          {dmsRoute === 'banking-receive' && <BankingModule {...bankingBranchProps} capabilities={capabilities} initialTab="collections" initialParty="retailer" />}
+          {dmsRoute === 'banking-make' && <BankingModule {...bankingBranchProps} capabilities={capabilities} initialTab="collections" initialParty="supplier" />}
+          {dmsRoute === 'banking-transactions' && <BankingModule {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="ledger" />}
+          {dmsRoute === 'banking-reconciliation' && <BankingModule {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="ledger" />}
 
           {/* Accounts Routes */}
           {(dmsRoute === 'accounts-customer-ledger' || dmsRoute === 'accounts-customer-outstanding') && (
             <AccountsModule initialParty="customer" />
           )}
           {(dmsRoute === 'accounts-supplier-ledger' || dmsRoute === 'accounts-supplier-outstanding') && (
-            <AccountsModule initialParty="supplier" />
+            <AccountsModule initialParty="supplier" parties={['supplier']} />
           )}
           {dmsRoute === 'accounts-credit-notes' && <CommercialNotesModule key="credit" kind="CREDIT" />}
           {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" />}
@@ -1792,7 +1798,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'masters-states' && <EmptyState title="States master is pending" description="State records cannot be managed from this workspace yet." />}
 
           {/* Reports Routes */}
-          {REPORT_IDS.map((report) => dmsRoute === `reports-${report}` && <ReportLayout key={report} report={report} />)}
+          {REPORT_IDS.map((report) => dmsRoute === `reports-${report}` && <ReportLayout key={report} report={report} initialView={report === 'gst' && branchContext?.supportsLegacyOperations === false ? 'purchase' : undefined} fixedView={report === 'gst' && branchContext?.supportsLegacyOperations === false} />)}
 
           {/* Settings Routes */}
           {dmsRoute === 'settings-company-workspaces' && <LocalShopManager />}
@@ -1878,7 +1884,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'settings-import' && (
             <BulkImportModule preselectedType={preselectedImportType} onClearPreselect={() => setPreselectedImportType(null)} />
           )}
-          {dmsRoute === 'settings-backup' && <DataManagementModule />}
+          {dmsRoute === 'settings-backup' && <DataManagementModule purchaseOnly={branchContext?.supportsLegacyOperations === false} />}
           </>}</div>
         </AppShell>
 

@@ -51,7 +51,7 @@ export class PurchaseService {
   private productRepo = new ProductRepository();
   private ledgerRepo: SupplierLedgerRepository;
   private reportRepo: PurchaseReportRepository;
-  private calculator = new PurchaseCalculationService();
+  private calculator: PurchaseCalculationService;
   private numberService = new PurchaseNumberService();
   private inventory: InventoryService;
   private ledger: SupplierLedgerService;
@@ -59,6 +59,7 @@ export class PurchaseService {
 
   constructor(private readonly scope?: InventoryBranchScope) {
     this.invoiceRepo = new PurchaseInvoiceRepository(scope);
+    this.calculator = new PurchaseCalculationService(scope);
     this.inventory = new InventoryService(scope);
     this.ledger = new SupplierLedgerService(scope);
     this.reportRepo = new PurchaseReportRepository(scope);
@@ -66,13 +67,6 @@ export class PurchaseService {
     this.supplierRepo = new SupplierRepository(scope);
   }
 
-  // Financial posting remains legacy-only until supplier settlement, reports and exports are migrated.
-  private assertLegacyFinancialWrite(): void {
-    const shop = this.requireShop();
-    if (inventoryWriteBranchId(shop.id, this.scope) !== legacyInventoryBranchId(shop.id)) {
-      throw new Error('Purchase submission is not enabled for this branch yet.');
-    }
-  }
 
   public listPurchases(filter: PurchaseFilter): PurchaseListResult {
     return this.invoiceRepo.list(filter);
@@ -141,7 +135,7 @@ export class PurchaseService {
   }
 
   public postPurchase(id: string): PurchaseDetail {
-    this.assertLegacyFinancialWrite();
+    inventoryWriteBranchId(this.requireShop().id, this.scope);
     const db = getDatabaseConnection();
     return db.transaction(() => {
       const detail = this.getPurchaseById(id);
@@ -204,7 +198,8 @@ export class PurchaseService {
           });
           this.lineRepo.setInventoryTransaction(line.id, tx.id);
         }
-        this.updateLastPurchasePrice(product, line.unitPrice, line.mrp, conversionFactor);
+        // The default price book is shared; secondary receipts must not overwrite it.
+        if (inventoryWriteBranchId(detail.invoice.shopId,this.scope) === legacyInventoryBranchId(detail.invoice.shopId)) this.updateLastPurchasePrice(product, line.unitPrice, line.mrp, conversionFactor);
       }
 
       const posted = this.invoiceRepo.markPosted(id);
@@ -221,13 +216,17 @@ export class PurchaseService {
   }
 
   public cancelPurchase(id: string, input: CancelPurchaseInput): PurchaseDetail {
-    this.assertLegacyFinancialWrite();
+    inventoryWriteBranchId(this.requireShop().id, this.scope);
     if (!input.reason?.trim()) throw new Error('Cancellation reason is required.');
     const db = getDatabaseConnection();
     return db.transaction(() => {
       const detail = this.getPurchaseById(id);
       if (!detail) throw new Error('Purchase not found.');
       if (detail.invoice.status !== 'POSTED') throw new Error('Only submitted purchases can be cancelled.');
+      if (this.ledgerRepo.outstanding(detail.invoice.supplierId).outstanding < detail.invoice.grandTotal && this.ledgerRepo.outstanding(detail.invoice.supplierId).outstanding >= 0) {
+        const hasPayment = db.prepare(`SELECT 1 FROM SupplierLedgerEntry WHERE supplierId=? AND branchId=? AND entryType='PAYMENT' LIMIT 1`).get(detail.invoice.supplierId, inventoryWriteBranchId(detail.invoice.shopId, this.scope));
+        if (hasPayment) throw new Error('Reverse or settle supplier payments before cancelling this purchase.');
+      }
       for (const line of detail.lines) {
         if (line.inventoryTransactionId) {
           this.inventory.reverseTransaction({

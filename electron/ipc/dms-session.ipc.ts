@@ -1,3 +1,4 @@
+import { branchContextService } from '../services/branch-context.service';
 import { implementedFeatures } from './business-capabilities';
 import { manageFeaturePolicy, manageCustomRoles, featureAccessAllowed, resolveBankingScope } from '../services/feature-control.service';
 import { DELEGATABLE_CAPABILITIES, templateCapabilities, type FeatureControlRequest, type CustomRoleRequest } from '../../shared/models/feature-control';
@@ -15,7 +16,7 @@ import type { AccountsRequest } from '../../shared/models/accounts';
 import type { CommercialNoteRequest } from '../../shared/models/commercial-note';
 import { CommercialNoteService } from '../services/commercial-note.service';
 
-const banking = new DmsBankingService();
+
 
 function sessionResponse(session: DmsSession): DmsSession {
   const user = session.user;
@@ -60,7 +61,7 @@ export function registerDmsSessionIpc() {
     try {
       const shop = new ShopRepository().getShop();
       if (!shop) return { success: false, error: 'Set up your company profile first.' };
-      return { success: true, data: new AccountsRepository().read(shop.id, request) };
+      return { success: true, data: new AccountsRepository(request.party === 'supplier' ? branchContextService.requireInventoryScope(_event.sender.id) : undefined).read(shop.id, request) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Could not load accounts.' };
     }
@@ -86,7 +87,7 @@ export function registerDmsSessionIpc() {
     try {
       const user = getDmsSession(event.sender.id).user;
       if (!user) throw new Error('Sign in to continue.');
-      return { success: true, data: banking.run(request, user.username, resolveBankingScope(user)) };
+      return { success: true, data: new DmsBankingService(branchContextService.requireInventoryScope(event.sender.id, request.action !== 'list')).run(request, user.username, resolveBankingScope(user)) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Banking action failed.' };
     }

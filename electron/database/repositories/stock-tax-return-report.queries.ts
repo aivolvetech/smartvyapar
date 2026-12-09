@@ -100,7 +100,7 @@ function taxSource(kind: 'sale' | 'purchase' | 'return', lines: boolean): string
     ${field('igstTotal','igstAmount')} igst, ${field('cessTotal','cessAmount')} cess
     FROM ${header} i JOIN ${party} p ON p.id = i.${party.toLowerCase()}Id
     ${lines ? `JOIN ${header}Line l ON l.${lineFk} = i.id` : ''}
-    WHERE i.shopId = @shop AND i.status = 'POSTED' AND ${dateRange('i.' + date)}`;
+    WHERE i.shopId = @shop ${purchase ? 'AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches))' : ''} AND i.status = 'POSTED' AND ${dateRange('i.' + date)}`;
 }
 
 export function gstReport(view: string): ReportQuery {

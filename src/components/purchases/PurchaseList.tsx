@@ -69,7 +69,7 @@ export default function PurchaseList({
     setBusy(true);
     setError('');
     try {
-      const rows: (string | number)[][] = [['Purchase', 'Supplier', 'Supplier Invoice', 'Date', 'Status', 'Taxable', 'Tax', 'Total']];
+      const rows: (string | number)[][] = [['Purchase', 'Branch', 'Supplier', 'Supplier Invoice', 'Date', 'Status', 'Taxable', 'Tax', 'Total']];
       let page = 1;
       let pages = 1;
       do {
@@ -79,10 +79,11 @@ export default function PurchaseList({
         rows.push(
           ...data.items.map((item) => [
             item.purchaseNumber,
+            item.branchName || '',
             item.supplierName,
             item.supplierInvoiceNumber ?? '',
             item.invoiceDate,
-            item.status,
+            item.status === 'POSTED' ? 'Submitted' : item.status,
             item.taxableAmount,
             item.taxTotal,
             item.grandTotal,
@@ -223,6 +224,7 @@ export default function PurchaseList({
               <thead>
                 <tr>
                   <th>Purchase No.</th>
+                  <th>Branch</th>
                   <th>Supplier</th>
                   <th>Supplier Inv.</th>
                   <th>Date</th>
@@ -243,6 +245,7 @@ export default function PurchaseList({
                         {p.purchaseNumber}
                       </button>
                     </td>
+                    <td>{p.branchName || '—'}</td>
                     <td><strong>{p.supplierName}</strong></td>
                     <td>{p.supplierInvoiceNumber || '—'}</td>
                     <td>{p.invoiceDate}</td>

@@ -1,3 +1,4 @@
+import { inventoryReadBranchIds, inventoryWriteBranchId, legacyInventoryBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { randomUUID } from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
 import { ShopRepository } from '../database/repositories/shop.repository';
@@ -17,13 +18,21 @@ export interface BankingScope {
 export class DmsBankingService {
   private readonly shops = new ShopRepository();
   private readonly sales = new SalesService();
-  private readonly suppliers = new SupplierRepository();
-  private readonly ledger = new SupplierLedgerRepository();
+  private readonly suppliers: SupplierRepository;
+  private readonly ledger: SupplierLedgerRepository;
+  constructor(private readonly branchScope?: InventoryBranchScope) {
+    this.suppliers = new SupplierRepository(branchScope);
+    this.ledger = new SupplierLedgerRepository(branchScope);
+  }
 
   run(request: BankingRequest, actor: string, scope: BankingScope = {}): BankingWorkspace {
     const shop = this.shops.getShop();
     if (!shop) throw new Error('Set up the distributor profile before recording payments.');
     const db = getDatabaseConnection();
+    const branchIds = JSON.stringify(inventoryReadBranchIds(shop.id, this.branchScope));
+    const writeBranch = request.action === 'list' ? null : inventoryWriteBranchId(shop.id, this.branchScope);
+    const legacy = legacyInventoryBranchId(shop.id);
+    if (writeBranch && writeBranch !== legacy && (request.action === 'account' || (request.action === 'payment' && !request.supplierId))) throw new Error('Only supplier payments are enabled in this branch.');
     const assigned = scope.accountIds === undefined ? null : JSON.stringify(scope.accountIds);
     const kinds = scope.accountKinds === undefined ? null : JSON.stringify(scope.accountKinds);
     const scopeParameters = [assigned, assigned, kinds, kinds];
@@ -83,23 +92,26 @@ export class DmsBankingService {
               notes: `Manual ${request.mode} payment` });
           }
           db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reference,
-            paymentId, supplierId, recordedBy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+            paymentId, supplierId, recordedBy, branchId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
             id, request.accountId, request.mode, request.invoiceId ? paise : -paise, request.date, reference,
-            paymentId, request.supplierId ?? null, actor,
+            paymentId, request.supplierId ?? null, actor, writeBranch,
           );
+          if (request.supplierId) this.assertSupplierMovement(id, shop.id, request.supplierId, writeBranch!, paise / 100, false);
           break;
         }
         case 'reconcile':
         case 'reverse': {
           const movement = db.prepare(`
             SELECT m.* FROM BankMovement m JOIN BankAccount a ON a.id = m.accountId
-            WHERE a.shopId = ? AND m.id = ? AND ${accountScope} AND m.reversalOf IS NULL
+            WHERE a.shopId = ? AND m.id = ? AND m.branchId = ? AND ${accountScope} AND m.reversalOf IS NULL
                   AND NOT EXISTS (SELECT 1 FROM BankMovement r WHERE r.reversalOf = m.id)
-          `).get(shop.id, request.id, ...scopeParameters) as {
+          `).get(shop.id, request.id, writeBranch, ...scopeParameters) as {
             id: string; accountId: string; mode: string; amountPaise: number; paymentId: string | null;
             supplierId: string | null; salesReturnId: string | null; customerReceiptId: string | null; reconciledAt: string | null; transactionDate: string;
           } | undefined;
           if (!movement) throw new Error('Payment is unavailable or already reversed.');
+          if (writeBranch !== legacy && !movement.supplierId) throw new Error('Only supplier payment movements are enabled in this branch.');
+          if (movement.supplierId && scope.supplierBalances === false) throw new Error('Supplier balance access is required.');
           const now = new Date().toISOString();
           if (request.action === 'reconcile') {
             if (movement.reconciledAt) throw new Error('Payment is already reconciled.');
@@ -122,30 +134,36 @@ export class DmsBankingService {
           if (movement.supplierId) this.ledger.create({ supplierId: movement.supplierId, shopId: shop.id,
             entryType: 'ADJUSTMENT', referenceType: 'BANK_MOVEMENT', referenceId: reversalId,
             creditAmount: -movement.amountPaise / 100, occurredAt: now, notes: `Payment reversal: ${reason}` });
-          db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reversalOf, recordedBy, reason)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(reversalId, movement.accountId, movement.mode,
-            -movement.amountPaise, now.slice(0, 10), movement.id, actor, reason);
+          db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reversalOf, recordedBy, reason, branchId)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(reversalId, movement.accountId, movement.mode,
+            -movement.amountPaise, now.slice(0, 10), movement.id, actor, reason, writeBranch);
+          if (movement.supplierId) this.assertSupplierMovement(reversalId, shop.id, movement.supplierId, writeBranch!, -movement.amountPaise / 100, true);
           break;
         }
         default:
           throw new Error('Unknown banking action.');
       }
-      return this.workspace(shop.id, scope, accountScope, scopeParameters);
+      return this.workspace(shop.id, scope, accountScope, scopeParameters, branchIds, JSON.parse(branchIds).includes(legacy));
     }).immediate();
   }
 
-  private workspace(shopId: string, scope: BankingScope, accountScope: string, scopeParameters: (string | null)[]): BankingWorkspace {
+  private assertSupplierMovement(id: string, shopId: string, supplierId: string, branchId: string, amount: number, reverse: boolean): void {
+    const row = getDatabaseConnection().prepare(`SELECT COUNT(*) AS n FROM SupplierLedgerEntry l JOIN BankMovement m ON m.id=l.referenceId JOIN BankAccount a ON a.id=m.accountId WHERE m.id=? AND m.branchId=? AND l.branchId=m.branchId AND a.shopId=? AND l.shopId=a.shopId AND l.supplierId=? AND l.referenceType='BANK_MOVEMENT' AND l.entryType=? AND ROUND(l.creditAmount-l.debitAmount,2)=?`).get(id,branchId,shopId,supplierId,reverse?'ADJUSTMENT':'PAYMENT',reverse?amount:-amount) as {n:number};
+    if(row.n!==1) throw new Error('Supplier payment ledger does not reconcile with the bank movement.');
+  }
+
+  private workspace(shopId: string, scope: BankingScope, accountScope: string, scopeParameters: (string | null)[], branchIds: string, includesLegacy: boolean): BankingWorkspace {
     const db = getDatabaseConnection();
     const accounts = db.prepare(`SELECT a.id, a.name, a.kind, COALESCE(SUM(m.amountPaise), 0) AS balancePaise
-      FROM BankAccount a LEFT JOIN BankMovement m ON m.accountId = a.id WHERE a.shopId = ? AND ${accountScope}
-      GROUP BY a.id ORDER BY a.name`).all(shopId, ...scopeParameters) as BankingWorkspace['accounts'];
-    const invoices = scope.accountIds !== undefined || scope.customerBalances === false ? [] : db.prepare(`SELECT i.id, i.invoiceNumber, c.name AS retailer, i.outstandingAmount
+      FROM BankAccount a LEFT JOIN BankMovement m ON m.accountId = a.id AND m.branchId IN (SELECT value FROM json_each(?)) WHERE a.shopId = ? AND ${accountScope}
+      GROUP BY a.id ORDER BY a.name`).all(branchIds, shopId, ...scopeParameters) as BankingWorkspace['accounts'];
+    const invoices = !includesLegacy || scope.accountIds !== undefined || scope.customerBalances === false ? [] : db.prepare(`SELECT i.id, i.invoiceNumber, c.name AS retailer, i.outstandingAmount
       FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId
       WHERE i.shopId = ? AND i.status = 'POSTED' AND i.outstandingAmount > 0 AND c.isWalkIn = 0
       ORDER BY i.invoiceDate DESC, i.id`).all(shopId) as BankingWorkspace['invoices'];
     const suppliers = scope.accountIds !== undefined || scope.supplierBalances === false ? [] : db.prepare(`SELECT s.id, s.name, SUM(l.creditAmount - l.debitAmount) AS outstanding
-      FROM Supplier s JOIN SupplierLedgerEntry l ON l.supplierId = s.id WHERE l.shopId = ?
-      GROUP BY s.id HAVING outstanding > 0 ORDER BY s.name`).all(shopId) as BankingWorkspace['suppliers'];
+      FROM Supplier s JOIN SupplierLedgerEntry l ON l.supplierId = s.id WHERE l.shopId = ? AND l.branchId IN (SELECT value FROM json_each(?))
+      GROUP BY s.id HAVING outstanding > 0 ORDER BY s.name`).all(shopId, branchIds) as BankingWorkspace['suppliers'];
     const movements = db.prepare(`SELECT m.id, m.transactionDate, m.mode, m.amountPaise, m.reference, m.salesReturnId,
       m.reversalOf, m.reconciledAt, m.recordedBy, COALESCE(m.reference, sr.refundReference) AS displayReference,
       a.name AS account, COALESCE(i.invoiceNumber, s.name, sr.returnNumber, c.name, 'Reversal') AS source,
@@ -155,8 +173,8 @@ export class DmsBankingService {
       LEFT JOIN Supplier s ON s.id = m.supplierId LEFT JOIN SalesReturn sr ON sr.id = m.salesReturnId
       LEFT JOIN CustomerLedgerEntry receipt ON receipt.id = m.customerReceiptId
       LEFT JOIN Customer c ON c.id = receipt.customerId
-      WHERE a.shopId = ? AND ${accountScope}
-      ORDER BY m.transactionDate DESC, m.rowid DESC LIMIT 200`).all(shopId, ...scopeParameters) as BankingWorkspace['movements'];
+      WHERE a.shopId = ? AND m.branchId IN (SELECT value FROM json_each(?)) AND ${accountScope}
+      ORDER BY m.transactionDate DESC, m.rowid DESC LIMIT 200`).all(shopId, branchIds, ...scopeParameters) as BankingWorkspace['movements'];
     return { accounts, invoices, suppliers, movements };
   }
 }

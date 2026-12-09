@@ -1,3 +1,4 @@
+import { branchContextService } from '../services/branch-context.service';
 import { dialog } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
 import { handleBusinessIpc, isTrustedSender } from './security';
@@ -5,7 +6,6 @@ import { DataExportService } from '../services/data-export.service';
 import { DataImportService } from '../services/data-import.service';
 
 export function registerDataManagementIpc(): void {
-  const exportService = new DataExportService();
   const importService = new DataImportService();
 
   // 1. Export Data
@@ -15,6 +15,7 @@ export function registerDataManagementIpc(): void {
     }
 
     try {
+      const branchScope = branchContextService.requireInventoryScope(event.sender.id);
       const { filePath } = await dialog.showSaveDialog({
         title: 'Export Business Data',
         defaultPath: `Smart_Vyapar_Data_${new Date().toISOString().slice(0, 10)}.xlsx`,
@@ -25,7 +26,9 @@ export function registerDataManagementIpc(): void {
         return { success: false, error: 'Export cancelled' };
       }
 
-      await exportService.exportBusinessData(filePath, payload.scope);
+      const current = branchContextService.requireInventoryScope(event.sender.id);
+      if (JSON.stringify(current) !== JSON.stringify(branchScope)) throw new Error('Branch changed during export. Retry.');
+      await new DataExportService(branchScope).exportBusinessData(filePath, payload.scope);
       return { success: true, data: true };
     } catch (err: any) {
       return { success: false, error: err.message };

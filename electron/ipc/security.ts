@@ -53,6 +53,15 @@ const companyContextChannels = new Set<string>([
   IPC_CHANNELS.NUMBER_SERIES_GET, IPC_CHANNELS.NUMBER_SERIES_SAVE,
 ]);
 
+const branchPurchaseReads = new Set<string>([
+ IPC_CHANNELS.PURCHASE_LIST, IPC_CHANNELS.PURCHASE_GET_BY_ID, IPC_CHANNELS.PURCHASE_DASHBOARD,
+ IPC_CHANNELS.SUPPLIER_LIST, IPC_CHANNELS.SUPPLIER_GET_BY_ID, IPC_CHANNELS.SUPPLIER_OUTSTANDING,
+]);
+const branchPurchaseWrites = new Set<string>([
+ IPC_CHANNELS.PURCHASE_CREATE_DRAFT, IPC_CHANNELS.PURCHASE_UPDATE_DRAFT, IPC_CHANNELS.PURCHASE_DELETE_DRAFT,
+ IPC_CHANNELS.PURCHASE_CALCULATE, IPC_CHANNELS.PURCHASE_POST, IPC_CHANNELS.PURCHASE_CANCEL, IPC_CHANNELS.PURCHASE_CSV,
+]);
+const purchaseMasterReads = new Set<string>([IPC_CHANNELS.PRODUCT_LIST, IPC_CHANNELS.TAX_RATE_LIST, IPC_CHANNELS.UNIT_LIST]);
 // Only operations whose service and queries have been migrated may bypass the Main-only gate.
 const branchInventoryReads = new Set<string>([
   IPC_CHANNELS.INVENTORY_SUMMARY, IPC_CHANNELS.INVENTORY_PRODUCT_STOCK,
@@ -79,6 +88,7 @@ export function handleBusinessIpc(
       if (!capability || !session.user || !featureAccessAllowed(session.user, capability)) {
         return { success: false, error: 'Your role does not have access to this action.' };
       }
+      if (channel === IPC_CHANNELS.PURCHASE_CSV && ((args[0]?.importDrafts && !featureAccessAllowed(session.user,'purchase.create')) || (args[0]?.postPurchases && !featureAccessAllowed(session.user,'purchase.post')))) return {success:false,error:'Purchase submission access required.'};
       if (channel === IPC_CHANNELS.SALES_ORDER_CSV && args[0]?.importDrafts === true &&
           !featureAccessAllowed(session.user, 'salesOrders.create')) {
         return { success: false, error: 'You do not have permission to create sales drafts.' };
@@ -103,6 +113,25 @@ export function handleBusinessIpc(
       } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : 'Inventory branch authorization is unavailable.' };
       }
+    } else if (channel === IPC_CHANNELS.BANKING_WORKSPACE) {
+      try { branchContextService.requireInventoryScope(event.sender.id, args[0]?.action !== 'list'); }
+      catch (error) { return { success:false,error:error instanceof Error ? error.message : 'Banking branch authorization is unavailable.' }; }
+    } else if (branchPurchaseReads.has(channel) || branchPurchaseWrites.has(channel) ||
+        (purchaseMasterReads.has(channel) && session.user && featureAccessAllowed(session.user,'purchase.view')) ||
+        (channel === IPC_CHANNELS.DATA_EXPORT && args[0]?.scope === 'PURCHASES') ||
+        (channel === IPC_CHANNELS.DMS_ACCOUNTS && args[0]?.party === 'supplier') ||
+        ((channel === IPC_CHANNELS.REPORT_WORKSPACE_READ || channel === IPC_CHANNELS.REPORT_WORKSPACE_EXPORT) &&
+          (args[0]?.report === 'purchase' || (args[0]?.report === 'gst' && args[0]?.view === 'purchase'))) ||
+        (channel === IPC_CHANNELS.REPORT_WORKSPACE_DOCUMENT && args[0]?.kind === 'purchase')) {
+      try {
+        const scope = branchContextService.requireInventoryScope(event.sender.id, branchPurchaseWrites.has(channel));
+        if (branchPurchaseWrites.has(channel) && args[0]?.branchId !== undefined && args[0].branchId !== scope.writeBranchId)
+          throw new Error('Requested branch does not match the active branch.');
+        if (channel === IPC_CHANNELS.DATA_EXPORT && role !== 'ADMIN' && (!featureAccessAllowed(session.user!, 'purchase.view') || !featureAccessAllowed(session.user!, 'products.viewPurchasePrice') || !featureAccessAllowed(session.user!, 'outstanding.supplierBalance'))) throw new Error('Purchase financial export access is required.');
+        if (capability?.startsWith('purchase.') && role !== 'ADMIN' &&
+          (!featureAccessAllowed(session.user!, 'products.viewPurchasePrice') || !featureAccessAllowed(session.user!, 'outstanding.supplierBalance')))
+          throw new Error('Purchase price and supplier balance access are required.');
+      } catch (error) { return { success:false,error:error instanceof Error ? error.message : 'Purchase branch authorization is unavailable.' }; }
     } else if (!companyContextChannels.has(channel)) {
       try {
         branchContextService.assertLegacyOperations(event.sender.id);
@@ -160,6 +189,7 @@ export function handleBusinessIpc(
           channel === IPC_CHANNELS.PRODUCT_GET_BY_ID || channel === IPC_CHANNELS.SHOP_GET) {
         return Promise.resolve(listener(event, ...args)).then(result => limitOrderLookup(channel, result));
       }
+      if (channel === IPC_CHANNELS.PURCHASE_CSV && ((args[0]?.importDrafts && !featureAccessAllowed(session.user,'purchase.create')) || (args[0]?.postPurchases && !featureAccessAllowed(session.user,'purchase.post')))) return {success:false,error:'Purchase submission access required.'};
       if (channel === IPC_CHANNELS.SALES_ORDER_CSV) return listener(event, ...args);
       if (channel === IPC_CHANNELS.SALES_ORDER &&
           (['list', 'get', 'preview', 'save'].includes(args[0]?.action) ||
@@ -199,7 +229,7 @@ function bankingSensitiveAccess(channel: string, payload: unknown): Capability[]
   if (channel === IPC_CHANNELS.SALES_HISTORY || channel === IPC_CHANNELS.CUSTOMER_LEDGER || channel === IPC_CHANNELS.CUSTOMER_OUTSTANDING) {
     return ['outstanding.customerBalance'];
   }
-  if (channel === IPC_CHANNELS.SUPPLIER_OUTSTANDING || channel === IPC_CHANNELS.SUPPLIER_LIST) return ['outstanding.supplierBalance'];
+  if (channel === IPC_CHANNELS.SUPPLIER_OUTSTANDING || channel === IPC_CHANNELS.SUPPLIER_LIST || channel === IPC_CHANNELS.SUPPLIER_GET_BY_ID) return ['outstanding.supplierBalance'];
   return [];
 }
 

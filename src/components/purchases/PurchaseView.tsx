@@ -158,6 +158,7 @@ export default function PurchaseView({
             title="Purchase & Supplier Details"
             items={[
               { label: 'Purchase Number', value: p.purchaseNumber || 'Draft' },
+              { label: 'Branch', value: p.branchName || '—' },
               {
                 label: 'Supplier',
                 value: onOpenSupplier ? (

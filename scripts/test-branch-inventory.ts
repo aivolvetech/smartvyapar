@@ -22,6 +22,10 @@ async function main() {
   try {
     fs.cpSync(source, target, { recursive: true });
     fs.rmSync(path.join(target, migration), { recursive: true });
+    const purchaseActivation = '20261209002200_purchase_branch_activation';
+    const purchaseOwnership = '20261209002100_purchase_branch_ownership';
+    const paymentOwnership = '20261209002300_supplier_payment_branch_ownership';
+    for (const name of [purchaseOwnership,purchaseActivation,paymentOwnership]) fs.rmSync(path.join(target,name),{recursive:true});
     process.chdir(workspace);
     process.env.SMART_VYAPAR_TEST = 'true';
     assert(await initializeDatabase());
@@ -35,6 +39,7 @@ async function main() {
     db.prepare(`INSERT INTO InventoryTransaction(id,shopId,productId,transactionType,quantity,unitCost,referenceType,referenceId,occurredAt,postedAt,createdAt,updatedAt) VALUES ('historic',?,?, 'OPENING',100,50,'OPENING','historic',datetime('now'),datetime('now'),datetime('now'),datetime('now'))`).run(shop.id, product.id);
     await closeDatabaseConnection();
     fs.cpSync(path.join(source, migration), path.join(target, migration), {recursive:true});
+    for (const name of [purchaseOwnership,purchaseActivation,paymentOwnership]) fs.cpSync(path.join(source,name),path.join(target,name),{recursive:true});
     assert(await initializeDatabase());
     const upgraded = getDatabaseConnection();
     assert.equal((upgraded.prepare('SELECT branchId FROM InventoryTransaction WHERE id=?').get('historic') as {branchId:string}).branchId,legacy.id);
@@ -86,7 +91,7 @@ async function main() {
       assert.equal(forged.success, false);
       assert.equal((await invoke(1, IPC_CHANNELS.INVENTORY_POST_OPENING, {productId: product.id, quantity: 1})).success, false);
       branchContextService.selectBranch(1, remote.id);
-      assert.equal((await invoke(1, IPC_CHANNELS.PURCHASE_LIST)).success, false);
+      assert.equal((await invoke(1, IPC_CHANNELS.PURCHASE_LIST)).success, true);
       branchContextService.selectBranch(1, legacy.id);
       assert.equal((await invoke(1, IPC_CHANNELS.PURCHASE_LIST)).success, true);
       assert.equal((await invoke(999, IPC_CHANNELS.INVENTORY_PRODUCT_STOCK, product.id)).success, false);
