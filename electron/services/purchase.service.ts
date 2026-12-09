@@ -46,20 +46,24 @@ function sanitizeDraft(input: PurchaseDraftInput): PurchaseDraftInput {
 export class PurchaseService {
   private invoiceRepo: PurchaseInvoiceRepository;
   private lineRepo = new PurchaseLineRepository();
-  private supplierRepo = new SupplierRepository();
+  private supplierRepo: SupplierRepository;
   private shopRepo = new ShopRepository();
   private productRepo = new ProductRepository();
-  private ledgerRepo = new SupplierLedgerRepository();
-  private reportRepo = new PurchaseReportRepository();
+  private ledgerRepo: SupplierLedgerRepository;
+  private reportRepo: PurchaseReportRepository;
   private calculator = new PurchaseCalculationService();
   private numberService = new PurchaseNumberService();
   private inventory: InventoryService;
-  private ledger = new SupplierLedgerService();
+  private ledger: SupplierLedgerService;
   private pricing = new PricingService();
 
   constructor(private readonly scope?: InventoryBranchScope) {
     this.invoiceRepo = new PurchaseInvoiceRepository(scope);
     this.inventory = new InventoryService(scope);
+    this.ledger = new SupplierLedgerService(scope);
+    this.reportRepo = new PurchaseReportRepository(scope);
+    this.ledgerRepo = new SupplierLedgerRepository(scope);
+    this.supplierRepo = new SupplierRepository(scope);
   }
 
   // Financial posting remains legacy-only until supplier settlement, reports and exports are migrated.
@@ -248,7 +252,6 @@ export class PurchaseService {
   }
 
   public getPurchaseDashboardSummary(): PurchaseDashboardSummary {
-    this.assertLegacyFinancialWrite();
     const shop = this.requireShop();
     return this.reportRepo.dashboardSummary(shop.id);
   }

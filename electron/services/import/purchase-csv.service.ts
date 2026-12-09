@@ -8,6 +8,8 @@ import {
   PURCHASE_CSV_COLUMNS, PURCHASE_CSV_REQUIRED, TransactionCsvGroup, TransactionCsvRequest, TransactionCsvResult,
 } from '../../../shared/types/transaction-csv';
 import { PurchaseService } from '../purchase.service';
+import { inventoryWriteBranchId, legacyInventoryBranchId, type InventoryBranchScope } from '../../database/repositories/inventory-branch-scope';
+import { ShopRepository } from '../../database/repositories/shop.repository';
 
 type CsvLine = Record<typeof PURCHASE_CSV_COLUMNS[number], string>;
 
@@ -20,9 +22,14 @@ function decimal(value: string, label: string, min: number, max: number): number
 }
 
 export class PurchaseCsvService {
-  private readonly purchases = new PurchaseService();
-  private readonly invoices = new PurchaseInvoiceRepository();
-  private readonly suppliers = new SupplierRepository();
+  private readonly purchases: PurchaseService;
+  private readonly invoices: PurchaseInvoiceRepository;
+  private readonly suppliers: SupplierRepository;
+  constructor(private readonly scope?: InventoryBranchScope) {
+    this.purchases = new PurchaseService(scope);
+    this.invoices = new PurchaseInvoiceRepository(scope);
+    this.suppliers = new SupplierRepository(scope);
+  }
   private readonly products = new ProductRepository();
 
   run(request: TransactionCsvRequest): TransactionCsvResult {
@@ -77,6 +84,12 @@ export class PurchaseCsvService {
       }
     });
 
+    const shop = new ShopRepository().getShop();
+    if (!shop) throw new Error('Company profile is required.');
+    const branchId = inventoryWriteBranchId(shop.id, this.scope);
+    const branch = getDatabaseConnection().prepare('SELECT code FROM Branch WHERE id=? AND shopId=?').get(branchId, shop.id) as {code:string} | undefined;
+    if (!branch) throw new Error('Active branch is unavailable.');
+    if (branchId !== legacyInventoryBranchId(shop.id)) throw new Error('Purchase import is not enabled for this branch yet.');
     const ready = new Map<TransactionCsvGroup, PurchaseDraftInput>();
     for (const { result, header, lines } of groups.values()) {
       try {
@@ -89,8 +102,8 @@ export class PurchaseCsvService {
         const date = new Date(header.InvoiceDate);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(header.InvoiceDate) || !Number.isFinite(date.getTime()) ||
             date.toISOString().slice(0, 10) !== header.InvoiceDate) throw new Error('Use a valid invoice date in YYYY-MM-DD format.');
-        if (header.WarehouseCode && header.WarehouseCode.toUpperCase() !== 'MAIN') {
-          throw new Error('This installation uses one stock pool. Use MAIN or leave WarehouseCode empty.');
+        if (header.WarehouseCode && header.WarehouseCode.toUpperCase() !== branch.code.toUpperCase()) {
+          throw new Error('WarehouseCode must match the active branch code or be empty.');
         }
         if (result.rows.some(row => row.error)) throw new Error('Correct the invalid rows before importing this invoice.');
         const draft = { supplierId: supplier.id, supplierInvoiceNumber: header.SupplierInvoiceNumber,

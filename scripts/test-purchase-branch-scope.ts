@@ -10,6 +10,8 @@ import { BranchRepository } from '../electron/database/repositories/branch.repos
 import { SupplierRepository } from '../electron/database/repositories/supplier.repository';
 import { PurchaseInvoiceRepository } from '../electron/database/repositories/purchase-invoice.repository';
 import { PurchaseService } from '../electron/services/purchase.service';
+import { SupplierLedgerRepository } from '../electron/database/repositories/supplier-ledger.repository';
+import { PurchaseReportRepository } from '../electron/database/repositories/purchase-report.repository';
 
 async function main() {
   const original=process.cwd();
@@ -39,7 +41,20 @@ async function main() {
     assert.throws(()=>remoteRepo.createDraft({...draft,purchaseNumber:'SCOPE-002'}),/historical branch/);
     assert.throws(()=>new PurchaseService({branchIds:[remote.id],writeBranchId:remote.id}).postPurchase(p.id),/not enabled/);
     assert.equal(legacy.findById(p.id)?.status,'DRAFT');
-    console.log('PASS: purchase repository branch scoping, consolidated reads, write restrictions and legacy ownership.');
+    const remoteScope={branchIds:[remote.id],writeBranchId:remote.id};
+    const allScope={branchIds:[main.id,remote.id],writeBranchId:null};
+    const ledger=new SupplierLedgerRepository();
+    const entry=ledger.create({supplierId:supplier.id,shopId:shop.id,entryType:'OPENING_BALANCE',referenceType:'SUPPLIER_OPENING',referenceId:supplier.id,creditAmount:500});
+    assert.equal(entry.branchId,main.id);
+    assert.equal(new SupplierLedgerRepository(remoteScope).findById(entry.id),null);
+    assert.equal(new SupplierLedgerRepository(remoteScope).outstanding(supplier.id).outstanding,0);
+    assert.equal(new SupplierLedgerRepository(allScope).outstanding(supplier.id).outstanding,500);
+    assert.equal(new SupplierRepository(remoteScope).findById(supplier.id)?.outstanding,0);
+    assert.equal(new SupplierRepository(allScope).findById(supplier.id)?.outstanding,500);
+    assert.equal(new PurchaseReportRepository(remoteScope).dashboardSummary(shop.id).draftPurchases,0);
+    assert.equal(new PurchaseReportRepository(allScope).dashboardSummary(shop.id).supplierOutstanding,500);
+    assert.throws(()=>new SupplierLedgerRepository(allScope).create({supplierId:supplier.id,shopId:shop.id,entryType:'ADJUSTMENT',referenceType:'TEST',referenceId:'test',creditAmount:1}));
+    console.log('PASS: purchase repository and ledger branch scoping, supplier balances, dashboard totals, consolidated reads and write restrictions.');
   } finally {
     try { await closeDatabaseConnection(); } finally { process.chdir(original); }
     fs.rmSync(workspace,{recursive:true,force:true,maxRetries:8,retryDelay:250});

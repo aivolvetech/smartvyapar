@@ -1,8 +1,11 @@
 import { SupplierLedgerRepository } from '../database/repositories/supplier-ledger.repository';
 import { SupplierLedgerEntry, SupplierOutstandingSummary } from '../../shared/models/supplier-purchase';
 
+import type { InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+
 export class SupplierLedgerService {
-  private repo = new SupplierLedgerRepository();
+  private repo: SupplierLedgerRepository;
+  constructor(scope?: InventoryBranchScope) { this.repo = new SupplierLedgerRepository(scope); }
 
   public recordOpening(input: {
     supplierId: string;

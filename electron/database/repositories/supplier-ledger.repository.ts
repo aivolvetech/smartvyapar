@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from './inventory-branch-scope';
+import { ShopRepository } from './shop.repository';
 import { getDatabaseConnection } from '../database-connection';
 import { RepositoryError } from './repository-errors';
 import {
@@ -12,6 +14,7 @@ function mapEntry(row: any): SupplierLedgerEntry {
     id: row.id,
     supplierId: row.supplierId,
     shopId: row.shopId,
+    branchId: row.branchId,
     entryType: row.entryType,
     referenceType: row.referenceType,
     referenceId: row.referenceId,
@@ -25,6 +28,13 @@ function mapEntry(row: any): SupplierLedgerEntry {
 }
 
 export class SupplierLedgerRepository {
+  constructor(private readonly scope?: InventoryBranchScope) {}
+
+  private readIds(): string {
+    const shop = new ShopRepository().getShop();
+    if (!shop) throw new RepositoryError('Company profile is required.');
+    return JSON.stringify(inventoryReadBranchIds(shop.id, this.scope));
+  }
   public create(input: {
     supplierId: string;
     shopId: string;
@@ -43,13 +53,14 @@ export class SupplierLedgerRepository {
       const now = new Date().toISOString();
       db.prepare(`
         INSERT INTO SupplierLedgerEntry (
-          id, supplierId, shopId, entryType, referenceType, referenceId, referenceNumber,
+          id, supplierId, shopId, branchId, entryType, referenceType, referenceId, referenceNumber,
           debitAmount, creditAmount, occurredAt, notes, createdAt
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         input.supplierId,
         input.shopId,
+        inventoryWriteBranchId(input.shopId, this.scope),
         input.entryType,
         input.referenceType,
         input.referenceId,
@@ -68,7 +79,7 @@ export class SupplierLedgerRepository {
 
   public findById(id: string): SupplierLedgerEntry | null {
     const db = getDatabaseConnection();
-    const row = db.prepare('SELECT * FROM SupplierLedgerEntry WHERE id=?').get(id);
+    const row = db.prepare('SELECT * FROM SupplierLedgerEntry WHERE id=? AND branchId IN (SELECT value FROM json_each(?))').get(id, this.readIds());
     return row ? mapEntry(row) : null;
   }
 
@@ -76,9 +87,9 @@ export class SupplierLedgerRepository {
     const db = getDatabaseConnection();
     const rows = db.prepare(`
       SELECT * FROM SupplierLedgerEntry
-      WHERE referenceType=? AND referenceId=?
+      WHERE referenceType=? AND referenceId=? AND branchId IN (SELECT value FROM json_each(?))
       ORDER BY occurredAt ASC, createdAt ASC
-    `).all(referenceType, referenceId) as any[];
+    `).all(referenceType, referenceId, this.readIds()) as any[];
     return rows.map(mapEntry);
   }
 
@@ -89,8 +100,8 @@ export class SupplierLedgerRepository {
         COALESCE(SUM(debitAmount), 0) AS totalDebits,
         COALESCE(SUM(creditAmount), 0) AS totalCredits
       FROM SupplierLedgerEntry
-      WHERE supplierId=?
-    `).get(supplierId) as { totalDebits: number; totalCredits: number };
+      WHERE supplierId=? AND branchId IN (SELECT value FROM json_each(?))
+    `).get(supplierId, this.readIds()) as { totalDebits: number; totalCredits: number };
     return {
       supplierId,
       totalDebits: row.totalDebits ?? 0,

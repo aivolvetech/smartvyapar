@@ -101,6 +101,7 @@ export interface SupplierOutstandingSummary {
 
 export interface SupplierLedgerEntry {
   id: string;
+  branchId?: string;
   supplierId: string;
   shopId: string;
   entryType: SupplierLedgerEntryType;

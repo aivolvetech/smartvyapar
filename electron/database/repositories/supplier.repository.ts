@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import { inventoryReadBranchIds, type InventoryBranchScope } from './inventory-branch-scope';
+import { ShopRepository } from './shop.repository';
 import { getDatabaseConnection } from '../database-connection';
 import { RepositoryError } from './repository-errors';
 import {
@@ -54,6 +56,13 @@ function mapSupplier(row: any): Supplier {
 }
 
 export class SupplierRepository {
+  constructor(private readonly scope?: InventoryBranchScope) {}
+
+  private readIds(): string {
+    const shop = new ShopRepository().getShop();
+    // Master lookup may run before shop setup; no branch means no ledger balance.
+    return JSON.stringify(shop ? inventoryReadBranchIds(shop.id, this.scope) : []);
+  }
   public create(input: CreateSupplierInput): Supplier {
     try {
       const db = getDatabaseConnection();
@@ -168,11 +177,11 @@ export class SupplierRepository {
         FROM Supplier s
         LEFT JOIN (
           SELECT supplierId, COALESCE(SUM(creditAmount - debitAmount), 0) AS outstanding
-          FROM SupplierLedgerEntry
+          FROM SupplierLedgerEntry WHERE branchId IN (SELECT value FROM json_each(?))
           GROUP BY supplierId
         ) l ON l.supplierId = s.id
         WHERE s.id = ?
-      `).get(id);
+      `).get(this.readIds(), id);
       return row ? mapSupplier(row) : null;
     } catch (err: any) {
       throw new RepositoryError(`Failed to find supplier: ${err.message}`);
@@ -199,7 +208,7 @@ export class SupplierRepository {
     try {
       const db = getDatabaseConnection();
       const conditions: string[] = [];
-      const params: any[] = [];
+      const params: any[] = [this.readIds()];
       if (filter.isActive !== undefined) {
         conditions.push('s.isActive=?');
         params.push(filter.isActive ? 1 : 0);
@@ -219,7 +228,7 @@ export class SupplierRepository {
         FROM Supplier s
         LEFT JOIN (
           SELECT supplierId, COALESCE(SUM(creditAmount - debitAmount), 0) AS outstanding
-          FROM SupplierLedgerEntry GROUP BY supplierId
+          FROM SupplierLedgerEntry WHERE branchId IN (SELECT value FROM json_each(?)) GROUP BY supplierId
         ) l ON l.supplierId=s.id
         ${where}
       `;
