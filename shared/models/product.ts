@@ -1,3 +1,5 @@
+import type { WeightUnit } from './weight';
+
 export type ProductType = 'GOODS' | 'SERVICE';
 
 export interface Product {
@@ -14,6 +16,8 @@ export interface Product {
   primaryUnitId: string;
   hsnSacCode: string | null;
   taxRateId: string | null;
+  weight: number | null;
+  weightUnit: WeightUnit | null;
   productType: ProductType;
   trackInventory: boolean;
   allowNegativeStock: boolean;
@@ -47,6 +51,8 @@ export interface CreateProductInput {
   primaryUnitId: string;
   hsnSacCode?: string;
   taxRateId?: string;
+  weight?: number | null;
+  weightUnit?: WeightUnit | null;
   productType?: ProductType;
   trackInventory?: boolean;
   allowNegativeStock?: boolean;
@@ -70,6 +76,8 @@ export interface UpdateProductInput {
   primaryUnitId?: string;
   hsnSacCode?: string | null;
   taxRateId?: string | null;
+  weight?: number | null;
+  weightUnit?: WeightUnit | null;
   productType?: ProductType;
   trackInventory?: boolean;
   allowNegativeStock?: boolean;

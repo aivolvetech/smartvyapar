@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { SalesOrderInput } from '../../../shared/models/sales-order';
+import { resolvePlaceOfSupply } from '../../../shared/models/indian-states';
 import { SALES_CSV_COLUMNS, SALES_CSV_REQUIRED, TransactionCsvGroup, TransactionCsvRequest, TransactionCsvResult } from '../../../shared/types/transaction-csv';
 import { SalesOrderService } from '../sales-order.service';
 
@@ -42,21 +43,38 @@ export class SalesCsvService {
         group = {
           result: { reference, party, rows: [], duplicate: false }, header: row,
           input: { retailerCode: party, reference, orderDate: row.OrderDate, deliveryDate: row.PreferredDeliveryDate,
-            salesperson: row.SalespersonCode, paymentTerms: row.PaymentTerms, notes: row.Remarks, lines: [] },
+            salesperson: row.SalespersonCode, paymentTerms: row.PaymentTerms,
+            placeOfSupply: row.PlaceOfSupply || undefined, notes: row.Remarks, lines: [] },
         };
         groups.set(key, group);
       }
       const preview = { rowNumber: position + 2, reference, party, product, quantity, error: undefined as string | undefined };
       group.result.rows.push(preview);
-      const consistent: (keyof CsvOrder)[] = ['OrderDate', 'PreferredDeliveryDate', 'SalespersonCode', 'PaymentTerms', 'Remarks', 'WarehouseCode'];
+      const consistent: (keyof CsvOrder)[] = ['OrderDate', 'PreferredDeliveryDate', 'SalespersonCode', 'PaymentTerms', 'PlaceOfSupply', 'Remarks', 'WarehouseCode'];
+      const validNum = (v: string) => /^\d+(\.\d+)?$/.test(v);
+      const validMoney = (v: string) => /^\d+(\.\d{1,2})?$/.test(v);
+      const discPct = row.DiscountPercent ? Number(row.DiscountPercent) : undefined;
+      const extraPct = row.ExtraDiscountPercent ? Number(row.ExtraDiscountPercent) : undefined;
+      const extraAmt = row.ExtraDiscountAmount ? Number(row.ExtraDiscountAmount) : undefined;
+
       if (!party || !reference) preview.error = 'Retailer and external order reference are required.';
       else if (consistent.some(column => row[column] !== group.header[column])) preview.error = 'Order header fields disagree across rows.';
       else if (row.WarehouseCode && row.WarehouseCode.toUpperCase() !== 'MAIN') preview.error = 'Use MAIN for the existing stock pool.';
-      else if (row.DiscountPercent && !/^0+(\.0+)?$/.test(row.DiscountPercent)) preview.error = 'Discount overrides are unavailable for order imports.';
-      else if (!/^\d+(\.\d+)?$/.test(quantity)) preview.error = 'Enter a positive decimal quantity.';
-      else if (row.SellingRate && !/^\d+(\.\d{1,2})?$/.test(row.SellingRate)) preview.error = 'Selling rate must have at most two decimal places.';
-      group.input.lines.push({ productCode: product, uom: row.UOM, quantity: Number(quantity),
-        uploadedRate: row.SellingRate ? Number(row.SellingRate) : undefined });
+      else if (row.PlaceOfSupply && !resolvePlaceOfSupply(row.PlaceOfSupply)) preview.error = `Invalid Place of Supply "${row.PlaceOfSupply}".`;
+      else if (row.DiscountPercent && (!validNum(row.DiscountPercent) || discPct! > 100)) preview.error = 'DiscountPercent must be between 0 and 100.';
+      else if (row.ExtraDiscountPercent && (!validNum(row.ExtraDiscountPercent) || extraPct! > 100)) preview.error = 'ExtraDiscountPercent must be between 0 and 100.';
+      else if (row.ExtraDiscountAmount && !validMoney(row.ExtraDiscountAmount)) preview.error = 'ExtraDiscountAmount must be a non-negative amount with up to 2 decimal places.';
+      else if (!validNum(quantity)) preview.error = 'Enter a positive decimal quantity.';
+      else if (row.SellingRate && !validMoney(row.SellingRate)) preview.error = 'Selling rate must have at most two decimal places.';
+      group.input.lines.push({
+        productCode: product,
+        uom: row.UOM,
+        quantity: Number(quantity),
+        uploadedRate: row.SellingRate ? Number(row.SellingRate) : undefined,
+        discountPercent: discPct,
+        extraDiscountPercent: extraPct,
+        extraDiscountAmount: extraAmt,
+      });
     });
 
     const ready = new Map<TransactionCsvGroup, SalesOrderInput>();

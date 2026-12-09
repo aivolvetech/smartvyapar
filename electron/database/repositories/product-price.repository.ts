@@ -42,11 +42,12 @@ export class ProductPriceRepository {
       const db = getDatabaseConnection();
       let sql = `
         SELECT count(*) as c FROM ProductPrice
-        WHERE productId = ? AND priceBookId = ? AND COALESCE(uomId, '') = COALESCE(?, '') AND isActive = 1
+        WHERE productId = ? AND priceBookId = ? AND COALESCE(uomId, (SELECT primaryUnitId FROM Product WHERE id = productId)) =
+          COALESCE(?, (SELECT primaryUnitId FROM Product WHERE id = productId)) AND isActive = 1
           AND effectiveFrom <= COALESCE(?, '9999-12-31')
           AND COALESCE(effectiveTo, '9999-12-31') >= ?
       `;
-      const params: any[] = [productId, priceBookId, uomId || '', effectiveTo, effectiveFrom];
+      const params: any[] = [productId, priceBookId, uomId ?? null, effectiveTo, effectiveFrom];
       if (excludeId) {
         sql += ' AND id != ?';
         params.push(excludeId);
@@ -121,8 +122,9 @@ export class ProductPriceRepository {
       if (uomId !== undefined) {
         db.prepare(`
           UPDATE ProductPrice SET isActive=0, updatedAt=?
-          WHERE productId=? AND priceBookId=? AND COALESCE(uomId, '')=COALESCE(?, '') AND isActive=1
-        `).run(now, productId, priceBookId, uomId || '');
+          WHERE productId=? AND priceBookId=? AND COALESCE(uomId, (SELECT primaryUnitId FROM Product WHERE id = productId)) =
+            COALESCE(?, (SELECT primaryUnitId FROM Product WHERE id = productId)) AND isActive=1
+        `).run(now, productId, priceBookId, uomId);
       } else {
         db.prepare(`
           UPDATE ProductPrice SET isActive=0, updatedAt=?

@@ -1,3 +1,4 @@
+import { formatWeight } from '../../../shared/models/weight';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CreditCard, Download, Eye, FileDown, FileMinus, FilePlus, Plus, Printer, RotateCcw, Search, XCircle,
@@ -6,9 +7,10 @@ import { SalesHistoryItem, SalesHistoryResult, SalesInvoiceStatus } from '../../
 import ReceivePaymentModal from './ReceivePaymentModal';
 import { saveCsv } from '../import/saveCsv';
 import {
-  Button, DatePicker, DropdownMenu, EmptyState, ErrorState, FilterBar, FormField, Input, LoadingState,
-  Modal, PageHeader, Pagination, Select, StatusBadge, SummaryCard, Tabs,
+  ActivityTimeline, Button, DatePicker, DropdownMenu, EmptyState, ErrorState, FilterBar, FormField, HsnGstSummaryCard, Input, LoadingState,
+  Modal, PageHeader, Pagination, Select, StatusBadge, SummaryCard, Tabs, formatDateDisplay, formatDateTimeDisplay,
 } from '../ui';
+import { buildHsnGstSummary } from '../../../shared/models/freight';
 
 interface Props {
   shopId: string;
@@ -421,7 +423,7 @@ export default function SalesHistoryModule({
                         <strong>{item.invoiceNumber || item.draftReference}</strong>
                       )}
                     </td>
-                    <td>{new Date(item.postedAt || item.heldAt || `${item.invoiceDate}T00:00:00`).toLocaleString()}</td>
+                    <td>{item.postedAt || item.heldAt ? formatDateTimeDisplay(item.postedAt || item.heldAt) : formatDateDisplay(item.invoiceDate)}</td>
                     <td>
                       {item.customerName}
                       {item.isWalkIn ? ' / Walk-In' : ''}
@@ -570,7 +572,7 @@ export default function SalesHistoryModule({
                     {selectedInvoice.status}
                   </span>
                 </div>
-                <div><strong style={{ color: 'var(--text-secondary)' }}>Date:</strong> <span style={{ color: 'var(--text-primary)' }}>{selectedInvoice.invoiceDate ? selectedInvoice.invoiceDate.split('-').reverse().join('/') : ''}</span></div>
+                <div><strong style={{ color: 'var(--text-secondary)' }}>Date:</strong> <span style={{ color: 'var(--text-primary)' }}>{formatDateDisplay(selectedInvoice.invoiceDate)}</span></div>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <div><strong style={{ color: 'var(--text-secondary)' }}>Customer:</strong> <span style={{ color: 'var(--text-primary)' }}>{customers.find(c => c.id === selectedInvoice.customerId)?.name || 'Walk-In Customer'}</span></div>
@@ -588,7 +590,8 @@ export default function SalesHistoryModule({
                 <thead>
                   <tr>
                     <th>Item Name</th>
-                    <th>Qty</th>
+                    <th className="sv-num">Qty</th>
+                    <th className="sv-num">Wt</th>
                     <th>Rate</th>
                     <th>Discount</th>
                     <th>Taxable</th>
@@ -604,13 +607,14 @@ export default function SalesHistoryModule({
                         <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{line.productNameSnapshot || line.productName || 'Unknown Product'}</div>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Code: {line.productCodeSnapshot || 'N/A'}</div>
                       </td>
-                      <td>{line.quantity}</td>
+                      <td className="sv-num">{line.transactionQuantity ?? line.quantity}</td>
+                      <td className="sv-num">{formatWeight(line)}</td>
                       <td>Rs {line.unitPrice?.toFixed(2)}</td>
                       <td>
                         {line.discountAmount > 0 ? (
                           <>
-                            <div>Rs {((line.discountAmount || 0) * line.quantity).toFixed(2)}</div>
-                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>({line.discountType === 'PERCENT' ? `${line.discountValue}%` : 'Amt'})</div>
+                            <div>Rs {((line.discountAmount || 0) * (line.transactionQuantity ?? line.quantity)).toFixed(2)}</div>
+                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>({line.extraDiscountAmount ? `Includes ₹${line.extraDiscountAmount.toFixed(2)} extra` : line.discountType === 'PERCENT' ? `${line.discountValue}%` : 'Amt'})</div>
                           </>
                         ) : '—'}
                       </td>
@@ -644,7 +648,7 @@ export default function SalesHistoryModule({
                         <tbody>
                           {selectedInvoice.payments.map((p: any) => (
                             <tr key={p.id}>
-                              <td>{new Date(p.createdAt || p.paymentDate).toLocaleDateString()}</td>
+                              <td>{p.createdAt ? formatDateTimeDisplay(p.createdAt) : formatDateDisplay(p.paymentDate)}</td>
                               <td style={{ fontWeight: 600 }}>Rs {p.amount.toFixed(2)}</td>
                               <td>{p.paymentMode}</td>
                               <td style={{ fontSize: '0.75rem' }}>{p.paymentSource || 'SALE_CHECKOUT'}</td>
@@ -672,8 +676,18 @@ export default function SalesHistoryModule({
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>GST Total:</span>
-                  <span style={{ color: 'var(--text-primary)' }}>Rs {((selectedInvoice.cart?.cgstTotal || 0) + (selectedInvoice.cart?.sgstTotal || 0))?.toFixed(2) || '0.00'}</span>
+                  <span style={{ color: 'var(--text-primary)' }}>Rs {((selectedInvoice.cart?.cgstTotal || 0) + (selectedInvoice.cart?.sgstTotal || 0) + (selectedInvoice.cart?.igstTotal || 0))?.toFixed(2) || '0.00'}</span>
                 </div>
+                {(selectedInvoice.cart?.freightAmount ?? 0) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>
+                      Freight{selectedInvoice.cart?.freightTaxTreatment === 'SEPARATE_SERVICE' && selectedInvoice.cart?.freightSacCode
+                        ? ` (${selectedInvoice.cart.freightSacCode} · ${selectedInvoice.cart.freightUom || 'SER'})`
+                        : ''}:
+                    </span>
+                    <span style={{ color: 'var(--text-primary)' }}>Rs {(selectedInvoice.cart?.freightAmount || 0).toFixed(2)}</span>
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Discount Total:</span>
                   <span style={{ color: 'var(--text-primary)' }}>Rs {selectedInvoice.cart?.lineDiscountTotal?.toFixed(2) || '0.00'}</span>
@@ -695,6 +709,81 @@ export default function SalesHistoryModule({
                   <span>Rs {selectedInvoice.outstandingAmount?.toFixed(2) || '0.00'}</span>
                 </div>
               </div>
+            </div>
+
+            <div style={{ marginTop: 14 }}>
+              <HsnGstSummaryCard
+                rows={buildHsnGstSummary({
+                  lines: (selectedInvoice.cart?.lines || []).map((l: any) => ({
+                    hsnSac: l.hsnSacCodeSnapshot || '—',
+                    gstRate: l.taxRateSnapshot || 0,
+                    taxableAmount: l.taxableAmount || 0,
+                    cgstAmount: l.cgstAmount || 0,
+                    sgstAmount: l.sgstAmount || 0,
+                    igstAmount: l.igstAmount || 0,
+                    cessAmount: l.cessAmount || 0,
+                  })),
+                  freight: (selectedInvoice.cart?.freightAmount ?? 0) > 0
+                    ? {
+                        freightAmount: selectedInvoice.cart.freightAmount,
+                        freightTaxTreatment: selectedInvoice.cart.freightTaxTreatment,
+                        freightSacCode: selectedInvoice.cart.freightSacCode,
+                        freightGstRate: selectedInvoice.cart.freightGstRate,
+                        freightCgstAmount: selectedInvoice.cart.freightCgstAmount,
+                        freightSgstAmount: selectedInvoice.cart.freightSgstAmount,
+                        freightIgstAmount: selectedInvoice.cart.freightIgstAmount,
+                        isInterstate: Boolean((selectedInvoice.cart?.igstTotal || 0) > 0),
+                      }
+                    : undefined,
+                })}
+              />
+            </div>
+
+            <div style={{ marginTop: 14 }}>
+              <h4 style={{ margin: '0 0 8px 0' }}>Invoice Activity Timeline</h4>
+              <ActivityTimeline
+                items={[
+                  ...(selectedInvoice.createdAt
+                    ? [{
+                        id: 'created',
+                        action: 'Invoice Created',
+                        status: 'DRAFT',
+                        timestamp: selectedInvoice.createdAt,
+                        reference: selectedInvoice.draftReference || selectedInvoice.invoiceNumber,
+                        tone: 'info' as const,
+                      }]
+                    : []),
+                  ...(selectedInvoice.postedAt
+                    ? [{
+                        id: 'posted',
+                        action: 'Invoice Posted',
+                        status: 'POSTED',
+                        timestamp: selectedInvoice.postedAt,
+                        reference: selectedInvoice.invoiceNumber,
+                        tone: 'success' as const,
+                      }]
+                    : []),
+                  ...((selectedInvoice.payments || []).map((p: any) => ({
+                    id: `pay-${p.id}`,
+                    action: p.status === 'REVERSED' ? 'Payment Reversed' : `Payment Captured (${p.paymentMode})`,
+                    status: p.status,
+                    timestamp: p.createdAt || p.paymentDate,
+                    reference: p.referenceNumber || undefined,
+                    description: `${rupees.format(p.amount)} · ${p.paymentSource || 'SALE_CHECKOUT'}`,
+                    tone: (p.status === 'REVERSED' ? 'danger' : 'success') as 'danger' | 'success',
+                  }))),
+                  ...(selectedInvoice.cancelledAt
+                    ? [{
+                        id: 'cancelled',
+                        action: 'Invoice Cancelled',
+                        status: 'CANCELLED',
+                        timestamp: selectedInvoice.cancelledAt,
+                        description: selectedInvoice.cancellationReason || undefined,
+                        tone: 'danger' as const,
+                      }]
+                    : []),
+                ]}
+              />
             </div>
 
             {/* Quick Actions inside detail modal */}

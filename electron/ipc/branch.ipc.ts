@@ -1,0 +1,134 @@
+import type {
+  BranchCreateInput,
+  BranchFilter,
+  BranchUpdateInput,
+} from '../../shared/models/branch';
+import { IPC_CHANNELS } from '../../shared/types/ipc';
+import { BranchRepository } from '../database/repositories/branch.repository';
+import { ShopRepository } from '../database/repositories/shop.repository';
+import { branchContextService } from '../services/branch-context.service';
+import { logError } from '../utils/logger';
+import { handleBusinessIpc } from './security';
+
+const branchRepo = new BranchRepository();
+const shopRepo = new ShopRepository();
+
+function validateBranchInput(input: BranchCreateInput | BranchUpdateInput, requireAll: boolean) {
+  if (!input || typeof input !== 'object') {
+    throw new Error('Enter valid branch details.');
+  }
+  if (requireAll || input.code !== undefined) {
+    if (typeof input.code !== 'string' || !/^[a-z0-9][a-z0-9_-]{1,19}$/i.test(input.code.trim())) {
+      throw new Error('Branch code must be 2–20 letters, numbers, hyphens, or underscores.');
+    }
+  }
+  if (requireAll || input.name !== undefined) {
+    if (typeof input.name !== 'string' || !input.name.trim() || input.name.trim().length > 100) {
+      throw new Error('Branch name is required and must be up to 100 characters.');
+    }
+  }
+  const validTypes = ['MAIN', 'BRANCH', 'WAREHOUSE', 'DEPOT', 'RETAIL'];
+  if (input.branchType !== undefined && !validTypes.includes(input.branchType)) {
+    throw new Error('Choose a valid branch type.');
+  }
+  if (input.phone !== undefined && input.phone !== null && input.phone.trim().length > 40) {
+    throw new Error('Phone must be up to 40 characters.');
+  }
+  if (input.email !== undefined && input.email !== null && input.email.trim()) {
+    if (input.email.trim().length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) {
+      throw new Error('Enter a valid email address.');
+    }
+  }
+  if (input.billingAddress !== undefined && input.billingAddress !== null && input.billingAddress.trim().length > 1000) {
+    throw new Error('Billing address must be up to 1000 characters.');
+  }
+  if (input.shippingAddress !== undefined && input.shippingAddress !== null && input.shippingAddress.trim().length > 1000) {
+    throw new Error('Shipping address must be up to 1000 characters.');
+  }
+}
+
+export function registerBranchIpc() {
+  handleBusinessIpc(IPC_CHANNELS.BRANCH_LIST, (_event, filter?: BranchFilter) => {
+    try {
+      const shop = shopRepo.getShop();
+      if (!shop) return { success: true, data: [] };
+      branchRepo.ensureMainBranchForShop(shop.id);
+      return { success: true, data: branchRepo.listByShop(shop.id, filter) };
+    } catch (err) {
+      logError('IPC branch:list failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not load branches.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.BRANCH_CREATE, (_event, input: BranchCreateInput) => {
+    try {
+      const shop = shopRepo.getShop();
+      if (!shop) throw new Error('Set up the company profile before creating a branch.');
+      validateBranchInput(input, true);
+      const created = branchRepo.create(shop.id, input);
+      return { success: true, data: created };
+    } catch (err) {
+      logError('IPC branch:create failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not create branch.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.BRANCH_UPDATE, (_event, payload: { id: string; input: BranchUpdateInput }) => {
+    try {
+      const shop = shopRepo.getShop();
+      if (!shop) throw new Error('Company profile was not found.');
+      if (!payload?.id) throw new Error('Branch ID is required.');
+      validateBranchInput(payload.input, false);
+      const updated = branchRepo.update(shop.id, payload.id, payload.input);
+      return { success: true, data: updated };
+    } catch (err) {
+      logError('IPC branch:update failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not update branch.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.BRANCH_TOGGLE_ACTIVE, (_event, payload: { id: string; isActive: boolean }) => {
+    try {
+      const shop = shopRepo.getShop();
+      if (!shop) throw new Error('Company profile was not found.');
+      if (!payload?.id || typeof payload.isActive !== 'boolean') {
+        throw new Error('Branch ID and status are required.');
+      }
+      const updated = branchRepo.setActiveStatus(shop.id, payload.id, payload.isActive);
+      return { success: true, data: updated };
+    } catch (err) {
+      logError('IPC branch:toggleActive failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not update branch status.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.BRANCH_CONTEXT_GET, (event) => {
+    try {
+      return { success: true, data: branchContextService.getContext(event.sender.id) };
+    } catch (err) {
+      logError('IPC branch:contextGet failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not load branch context.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.BRANCH_CONTEXT_SELECT, (event, branchId: string) => {
+    try {
+      return { success: true, data: branchContextService.selectBranch(event.sender.id, branchId) };
+    } catch (err) {
+      logError('IPC branch:contextSelect failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not switch branch.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_LIST, (_event, branchId?: string) => {
+    try {
+      const shop = shopRepo.getShop();
+      if (!shop) return { success: true, data: [] };
+      branchRepo.ensureMainBranchForShop(shop.id);
+      return { success: true, data: branchRepo.listLocationsByBranch(shop.id, branchId) };
+    } catch (err) {
+      logError('IPC stockLocation:list failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not load stock locations.' };
+    }
+  });
+}

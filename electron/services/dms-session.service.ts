@@ -128,4 +128,6 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
 
 export function logoutDemo(senderId: number): void {
   sessions.delete(senderId);
+  const { branchContextService } = require('./branch-context.service');
+  branchContextService.clear(senderId);
 }

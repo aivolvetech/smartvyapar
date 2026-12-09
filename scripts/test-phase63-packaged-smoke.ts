@@ -16,13 +16,15 @@
 
 import path from 'path';
 import fs from 'fs';
-import { execFileSync, execSync } from 'child_process';
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
-const PACKAGED_APP = path.join(PROJECT_ROOT, 'dist-package', 'win-unpacked', 'Smart Vyapar.exe');
-const PACKAGED_ELECTRON = path.join(PROJECT_ROOT, 'dist-package', 'win-unpacked', 'Smart Vyapar.exe');
-const ISOLATED_DATA = path.join(PROJECT_ROOT, 'test-data', 'packaged-phase63-smoke');
-const INTEGRATION_JS = path.join(PROJECT_ROOT, 'dist-test', 'test-sales-draft-integration.js');
+const manifest = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8')) as { version: string };
+const dms = process.argv.includes('--dms');
+const packageDir = path.join(PROJECT_ROOT, 'dist-package', dms ? 'distributor-demo' : '');
+const unpackedDir = path.join(packageDir, 'win-unpacked');
+const appName = dms ? 'Smart Vyapar Distributor Demo' : 'Smart Vyapar';
+const installerName = dms ? `SmartVyapar-DMS-Demo-${manifest.version}.exe` : `Smart Vyapar Setup ${manifest.version}.exe`;
+const PACKAGED_APP = path.join(unpackedDir, `${appName}.exe`);
 
 function assert(condition: boolean, label: string): void {
   if (condition) {
@@ -42,7 +44,7 @@ async function runTests() {
   assert(fs.existsSync(PACKAGED_APP), 'Packaged application binary exists');
 
   // 2. Verify zero query engine files
-  const resourcesDir = path.join(PROJECT_ROOT, 'dist-package', 'win-unpacked', 'resources');
+  const resourcesDir = path.join(unpackedDir, 'resources');
   function countQueryEngines(dir: string): number {
     let count = 0;
     if (!fs.existsSync(dir)) return 0;
@@ -56,25 +58,21 @@ async function runTests() {
     }
     return count;
   }
-  const qeCount = countQueryEngines(path.join(PROJECT_ROOT, 'dist-package', 'win-unpacked'));
+  const qeCount = countQueryEngines(unpackedDir);
   assert(qeCount === 0, `No Prisma query engine files packaged (count=${qeCount})`);
 
-  // 3. Verify all 9 migrations present in packaged resources
+  // 3. Compare the packaged migration files to the source.
   const migrationsDir = path.join(resourcesDir, 'prisma', 'migrations');
-  const expectedMigrations = [
-    '20260727094027_init',
-    '20260802120000_product_master',
-    '20260802150000_inventory_foundation',
-    '20260802170000_inventory_performance_indexes',
-    '20260802190000_supplier_purchase_foundation',
-    '20260803120000_bulk_import_foundation',
-    '20260804150000_customer_foundation',
-    '20260805120000_customer_constraints_correction',
-    '20260805150000_sales_foundation',
-  ];
-  for (const mig of expectedMigrations) {
-    const migSql = path.join(migrationsDir, mig, 'migration.sql');
-    assert(fs.existsSync(migSql), `Migration packaged: ${mig}`);
+  const sourceMigrations = path.join(PROJECT_ROOT, 'prisma', 'migrations');
+  const expectedMigrations = fs.readdirSync(sourceMigrations, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(sourceMigrations, entry.name, 'migration.sql')))
+    .map((entry) => entry.name);
+  assert(expectedMigrations.length >= 9, 'The original Phase 6.3 migrations are included in the source');
+  for (const migration of expectedMigrations) {
+    const sql = path.join(migration, 'migration.sql');
+    const packaged = path.join(migrationsDir, sql);
+    assert(fs.existsSync(packaged) && fs.readFileSync(packaged).equals(fs.readFileSync(path.join(sourceMigrations, sql))),
+      `Migration packaged intact: ${migration}`);
   }
 
   // 4. Verify Phase 6.3 sales migration SQL content
@@ -85,7 +83,7 @@ async function runTests() {
   assert(salesMigContent.includes('SalesPayment'), 'Sales migration contains SalesPayment table DDL');
   assert(salesMigContent.includes('draftReference'), 'Sales migration contains draftReference column');
   assert(salesMigContent.includes('invoiceNumber'), 'Sales migration contains invoiceNumber column (nullable)');
-  assert(salesMigContent.includes('invoiceNumber'), 'invoiceNumber is nullable (no NOT NULL constraint in DDL)');
+  assert(/^\s*"?invoiceNumber"?\s+TEXT\s*[,\r\n]/im.test(salesMigContent), 'invoiceNumber is nullable in the sales migration');
 
   // 5. Verify packaged main.js and preload.js are non-empty (inside asar or unpacked resources)
   const asarPath = path.join(resourcesDir, 'app.asar');
@@ -102,7 +100,7 @@ async function runTests() {
   assert(fs.existsSync(distElectronPreload) && fs.statSync(distElectronPreload).size > 1000, 'Compiled preload.js is substantial');
 
   // 6. Verify native modules are packaged
-  const nativeModulesDir = path.join(PROJECT_ROOT, 'dist-package', 'win-unpacked', 'resources', 'app.asar.unpacked', 'node_modules');
+  const nativeModulesDir = path.join(resourcesDir, 'app.asar.unpacked', 'node_modules');
   const sqlcipherNode = path.join(nativeModulesDir, 'better-sqlite3-multiple-ciphers', 'build', 'Release', 'better_sqlite3.node');
   assert(fs.existsSync(sqlcipherNode), 'SQLCipher native module is packaged');
 
@@ -110,7 +108,7 @@ async function runTests() {
   assert(dpapiNode, 'DPAPI native module is packaged');
 
   // 7. Verify installer file
-  const installerPath = path.join(PROJECT_ROOT, 'dist-package', 'Smart Vyapar Setup 0.1.1.exe');
+  const installerPath = path.join(packageDir, installerName);
   assert(fs.existsSync(installerPath), 'Windows installer exists');
   const installerSize = fs.statSync(installerPath).size;
   assert(installerSize > 50_000_000, `Windows installer is substantial (${(installerSize/1024/1024).toFixed(1)} MB)`);
@@ -119,10 +117,10 @@ async function runTests() {
   console.log('ALL PACKAGED SMOKE CHECKS PASSED!');
   console.log('==================================================');
   console.log('\nPackage Build Summary:');
-  console.log(`  Application Version : 0.1.1`);
-  console.log(`  Installer           : Smart Vyapar Setup 0.1.1.exe`);
+  console.log(`  Application Version : ${manifest.version}`);
+  console.log(`  Installer           : ${installerName}`);
   console.log(`  Installer Size      : ${(installerSize/1024/1024).toFixed(1)} MB`);
-  console.log(`  Migrations Included : 9`);
+  console.log(`  Migrations Included : ${expectedMigrations.length}`);
   console.log(`  Query Engine Count  : ${qeCount}`);
   console.log(`  Native SQLCipher    : VERIFIED`);
   console.log(`  DPAPI Module        : VERIFIED`);

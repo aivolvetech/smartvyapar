@@ -11,7 +11,8 @@ export const SALES_CSV_REQUIRED = [
 ] as const;
 
 export const SALES_CSV_COLUMNS = [
-  ...SALES_CSV_REQUIRED, 'WarehouseCode', 'SalespersonCode', 'SellingRate', 'DiscountPercent',
+  ...SALES_CSV_REQUIRED, 'WarehouseCode', 'SalespersonCode', 'SellingRate',
+  'DiscountPercent', 'ExtraDiscountPercent', 'ExtraDiscountAmount', 'PlaceOfSupply',
   'PreferredDeliveryDate', 'PaymentTerms', 'Remarks',
 ] as const;
 

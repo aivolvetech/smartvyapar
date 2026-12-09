@@ -6,7 +6,8 @@ import CustomerLedgerList from './CustomerLedgerList';
 import CustomerOpeningBalanceDialog from './CustomerOpeningBalanceDialog';
 import CustomerPaymentModal from './CustomerPaymentModal';
 import type { PaymentTabMode } from './CustomerPaymentModal';
-import { Button, Toast } from '../ui';
+import { BackToListButton, Button, Toast } from '../ui';
+import { useEscapeLayer } from '../../utils/escapeNavigation';
 
 interface ViewProps {
   customerId: string;
@@ -23,6 +24,8 @@ export default function CustomerView({ customerId, onBack, onEdit }: ViewProps) 
 
   const [paymentMode, setPaymentMode] = useState<PaymentTabMode>();
   const [paymentMessage, setPaymentMessage] = useState('');
+
+  useEscapeLayer('detail', !showObDialog && !paymentMode, onBack);
 
   const loadCustomer = async () => {
     setError('');
@@ -105,7 +108,7 @@ export default function CustomerView({ customerId, onBack, onEdit }: ViewProps) 
           )}
 
           <div className="sv-master-list-actions">
-            <Button onClick={onBack}>Back to Customers</Button>
+            <BackToListButton label="Back to Customers" onClick={onBack} />
             <Button variant="primary" onClick={onEdit}>Edit Profile</Button>
             {showPostObButton && <Button onClick={() => setShowObDialog(true)}>Post Opening Balance</Button>}
             {!customer.isWalkIn && customer.isActive && <Button onClick={() => setPaymentMode('ADVANCE')}>Advance</Button>}

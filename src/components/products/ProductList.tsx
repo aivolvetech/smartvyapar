@@ -1,7 +1,9 @@
+import { formatWeight } from '../../../shared/models/weight';
+import { saveCsv } from '../import/saveCsv';
 import { useState, useEffect } from 'react';
 import { ProductListItem, ProductListFilter, ProductListResult, ProductSortField } from '../../../shared/types/ipc';
 
-import { ArrowDown, ArrowUp, ArrowUpDown, Plus, Search, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, Plus, Search, Upload } from 'lucide-react';
 import { Button, DropdownMenu, EmptyState, ErrorState, Input, LoadingState, Pagination, StatusBadge } from '../ui';
 
 interface Props {
@@ -24,6 +26,7 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
   const [searchInput, setSearchInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [showAll, setShowAll] = useState(false);
 
   const load = async (f: ProductListFilter) => {
@@ -74,6 +77,38 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
     } catch (problem) { setError(problem instanceof Error ? problem.message : 'Failed to update product status.'); }
   };
 
+  async function exportProducts() {
+    setExporting(true);
+    try {
+      const rows: (string | number)[][] = [[
+        'Product Code', 'Product Name', 'Product Type', 'SKU', 'Description', 'Unit Code', 'HSN/SAC Code',
+        'Tax Code', 'Brand', 'Category', 'Track Inventory', 'Allow Negative Stock', 'Minimum Stock', 'Maximum Stock',
+        'Reorder Level', 'Purchase Price', 'Selling Price', 'MRP', 'Active', 'Weight', 'Weight Unit',
+      ]];
+      let totalPages = 1;
+      for (let page = 1; page <= totalPages; page += 1) {
+        const result = await window.smartVyapar.listProducts({ ...filter, page, pageSize: 200 });
+        if (!result.success || !result.data) throw new Error(result.error || 'Could not export products.');
+        totalPages = result.data.pagination.totalPages;
+        for (const product of result.data.items) {
+          rows.push([
+            product.productCode, product.name, product.productType, product.sku ?? '', product.description ?? '',
+            product.unitShortName ?? '', product.hsnSacCode ?? '', product.taxCode ?? '', product.brandName ?? '',
+            product.categoryName ?? '', product.trackInventory ? 'TRUE' : 'FALSE', product.allowNegativeStock ? 'TRUE' : 'FALSE',
+            product.minimumStockLevel ?? '', product.maximumStockLevel ?? '', product.reorderLevel ?? '',
+            product.purchasePrice ?? '', product.sellingPrice ?? '', product.mrp ?? '',
+            product.isActive ? 'TRUE' : 'FALSE', product.weight ?? '', product.weightUnit ?? '',
+          ]);
+        }
+      }
+      saveCsv('products.csv', rows);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not export products.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   function sortHeader(label: string, column: ProductSortField) {
     const direction = filter.sortBy !== column ? 'none' : filter.sortDirection === 'ASC' ? 'ascending' : 'descending';
     const Icon = direction === 'none' ? ArrowUpDown : direction === 'ascending' ? ArrowUp : ArrowDown;
@@ -110,6 +145,7 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
             <input type="checkbox" checked={showAll} onChange={toggleShowAll} />
             Show inactive
           </label>
+          <Button disabled={exporting || loading} onClick={() => void exportProducts()}><Download size={16} /> Export CSV</Button>
           {onImport && <Button onClick={onImport}><Upload size={16} /> Import</Button>}
           <Button id="product-create-btn" variant="primary" onClick={onCreate}><Plus size={16} /> New Product</Button>
         </div>
@@ -133,6 +169,7 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
                 <th>Brand</th>
                 <th>Unit</th>
                 <th>HSN/SAC</th>
+                <th className="sv-num">Wt</th>
                 {sortHeader('Selling Price', 'sellingPrice')}
                 {sortHeader('MRP', 'mrp')}
                 <th>Type</th>
@@ -155,6 +192,7 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
                   <td className="text-muted">{item.brandName || '—'}</td>
                   <td className="text-muted">{item.unitShortName || '—'}</td>
                   <td className="text-muted">{item.hsnSacCode || '—'}</td>
+                  <td className="sv-num">{formatWeight(item)}</td>
                   <td>
                     {fmt(item.sellingPrice)
                       ? <span className="price-cell">{fmt(item.sellingPrice)}</span>

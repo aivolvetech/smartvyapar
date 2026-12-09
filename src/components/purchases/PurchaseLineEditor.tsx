@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { ProductListItem, TaxRateData } from '../../../shared/types/ipc';
+import { Button, PageSection } from '../ui';
 
 export default function PurchaseLineEditor({ lines, setLines }: { lines: any[]; setLines: (lines: any[]) => void }) {
   const [products, setProducts] = useState<ProductListItem[]>([]);
@@ -36,13 +38,16 @@ export default function PurchaseLineEditor({ lines, setLines }: { lines: any[]; 
   const remove = (idx: number) => setLines(lines.filter((_, i) => i !== idx));
 
   return (
-    <div className="card-surface">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 style={{ margin: 0 }}>Purchase Lines</h3>
-        <button className="app-btn" onClick={add}>Add Line</button>
-      </div>
-      <div className="table-scroll" style={{ maxHeight: 300 }}>
-        <table className="data-table">
+    <PageSection
+      title="Purchase Lines"
+      actions={
+        <Button variant="secondary" size="sm" onClick={add}>
+          <Plus size={14} /> Add Line
+        </Button>
+      }
+    >
+      <div className="sv-table-wrap" style={{ maxHeight: 340 }}>
+        <table className="sv-table">
           <thead><tr><th>Product</th><th>Qty</th><th>Unit Price</th><th>MRP</th><th>Discount</th><th>Tax</th><th></th></tr></thead>
           <tbody>
             {lines.map((line, idx) => (
@@ -140,6 +145,6 @@ export default function PurchaseLineEditor({ lines, setLines }: { lines: any[]; 
           </tbody>
         </table>
       </div>
-    </div>
+    </PageSection>
   );
 }

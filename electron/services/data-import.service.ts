@@ -1,3 +1,5 @@
+import { DEFAULT_PRICE_BOOK_ID } from '../database/repositories/price-book.repository';
+import { parseImportedWeight } from '../../shared/models/weight';
 import * as XLSX from 'xlsx';
 import fs from 'fs';
 import path from 'path';
@@ -103,12 +105,12 @@ export class DataImportService {
     const existingBrands = new Map<string, string>();
     for (const b of brands) existingBrands.set(b.name.toLowerCase(), b.id);
 
-    const taxRates = db.prepare('SELECT id, taxCode FROM TaxRate').all() as any[];
+    const taxRates = db.prepare('SELECT id, name FROM TaxRate').all() as any[];
     const existingTaxRates = new Map<string, string>();
-    for (const t of taxRates) existingTaxRates.set(t.taxCode.toLowerCase(), t.id);
+    for (const t of taxRates) existingTaxRates.set(t.name.toLowerCase(), t.id);
 
     const dbProducts = db.prepare(`
-      SELECT p.id, p.productCode, p.name, p.sku, p.description, p.hsnSacCode, p.primaryUnitId, u.shortName as unitCode, p.trackInventory, p.allowNegativeStock, p.negativeStockPolicy, p.minimumStockLevel, p.maximumStockLevel, p.reorderLevel, p.isActive
+      SELECT p.id, p.productCode, p.name, p.weight, p.weightUnit, p.sku, p.description, p.hsnSacCode, p.primaryUnitId, u.shortName as unitCode, p.trackInventory, p.allowNegativeStock, p.negativeStockPolicy, p.minimumStockLevel, p.maximumStockLevel, p.reorderLevel, p.isActive
       FROM Product p
       JOIN UnitOfMeasure u ON p.primaryUnitId = u.id
     `).all() as any[];
@@ -143,7 +145,7 @@ export class DataImportService {
     }
 
     const puoms = db.prepare(`
-      SELECT pu.id, p.productCode, u.shortName as unitCode, pu.isBaseUOM, pu.conversionFactor, pu.salesAllowed, pu.purchaseAllowed, pu.isActive
+      SELECT pu.id, pu.productId, pu.uomId, p.productCode, u.shortName as unitCode, pu.isBaseUOM, pu.conversionFactor, pu.salesAllowed, pu.purchaseAllowed, pu.isActive
       FROM ProductUOM pu
       JOIN Product p ON pu.productId = p.id
       JOIN UnitOfMeasure u ON pu.uomId = u.id
@@ -361,7 +363,17 @@ export class DataImportService {
       const baseUom = String(row['Base UOM Code'] || '').trim();
       const existing = existingProducts.get(code.toLowerCase());
       
+      let importedWeight: Partial<ReturnType<typeof parseImportedWeight>> = {};
+      let weightError: string | undefined;
+      try {
+        importedWeight = parseImportedWeight(row['Weight'], row['Weight Unit']);
+      } catch (error) {
+        weightError = error instanceof Error ? error.message : 'Invalid product weight.';
+      }
       const isIdentical = existing ? (
+        !weightError &&
+        (importedWeight.weight === undefined || importedWeight.weight === existing.weight) &&
+        (importedWeight.weightUnit === undefined || importedWeight.weightUnit === existing.weightUnit) &&
         existing.name === name &&
         existing.unitCode.toLowerCase() === baseUom.toLowerCase()
       ) : false;
@@ -370,6 +382,7 @@ export class DataImportService {
         if (!code) return 'Product Code is required.';
         if (!name) return 'Product Name is required.';
         if (!baseUom) return 'Base UOM Code is required.';
+        if (weightError) return weightError;
         
         // Base UOM locked validation
         if (existing) {
@@ -439,7 +452,7 @@ export class DataImportService {
       // Look up price
       let existingPrice: any = null;
       if (existingUom) {
-        existingPrice = db.prepare('SELECT sellingPrice FROM ProductPrice WHERE productId = ? AND productUomId = ?').get(existingUom.productId, existingUom.id);
+        existingPrice = db.prepare('SELECT sellingPrice FROM ProductPrice WHERE productId = ? AND COALESCE(uomId, ?) = ? AND priceBookId = ? ORDER BY isActive DESC, effectiveFrom DESC').get(existingUom.productId, existingUom.isBaseUOM ? existingUom.uomId : '', existingUom.uomId, DEFAULT_PRICE_BOOK_ID);
       }
       const isIdentical = existingPrice ? (existingPrice.sellingPrice === sellPrice) : false;
 
@@ -520,7 +533,7 @@ export class DataImportService {
       const qty = Number(row['Transaction Quantity'] || 0.0);
 
       // Check if reference exists in DB
-      const existingCount = db.prepare('SELECT count(*) as c FROM InventoryOpeningBalance WHERE referenceNumber = ?').get(ref) as { c: number };
+      const existingCount = db.prepare('SELECT count(*) as c FROM InventoryOpeningBalance WHERE COALESCE(reference, id) = ?').get(ref) as { c: number };
       const exists = existingCount.c > 0;
 
       const preview = evaluateAction('OPENING_STOCK', idx + 2, `${ref}/${code}`, exists, false, () => {
@@ -546,7 +559,7 @@ export class DataImportService {
       const type = String(row['Adjustment Type'] || '').trim().toUpperCase();
 
       // Check if adjustment reference exists
-      const existingCount = db.prepare('SELECT count(*) as c FROM InventoryAdjustment WHERE referenceNumber = ?').get(ref) as { c: number };
+      const existingCount = db.prepare('SELECT count(*) as c FROM InventoryAdjustment WHERE adjustmentNumber = ?').get(ref) as { c: number };
       const exists = existingCount.c > 0;
 
       const preview = evaluateAction('STOCK_ADJUSTMENTS', idx + 2, `${ref}/${code}`, exists, false, () => {
@@ -792,16 +805,16 @@ export class DataImportService {
         if (r.action === 'CREATE') {
           const id = crypto.randomUUID();
           db.prepare(`
-            INSERT INTO TaxRate (id, taxCode, name, taxCategory, rate, cgstRate, sgstRate, igstRate, cessRate, isActive, createdAt, updatedAt)
+            INSERT INTO TaxRate (id, name, taxType, rate, cgstRate, sgstRate, igstRate, cessRate, effectiveFrom, isActive, createdAt, updatedAt)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(id, code, name, category, rate, cgst, sgst, igst, cess, active, nowStr, nowStr);
+          `).run(id, code, category === 'TAXABLE' ? 'GST' : category, rate, cgst, sgst, igst, cess, nowStr.slice(0, 10), active, nowStr, nowStr);
           createdCount++;
         } else if (r.action === 'UPDATE') {
           db.prepare(`
             UPDATE TaxRate
-            SET name = ?, taxCategory = ?, rate = ?, cgstRate = ?, sgstRate = ?, igstRate = ?, cessRate = ?, isActive = ?, updatedAt = ?
-            WHERE taxCode = ?
-          `).run(name, category, rate, cgst, sgst, igst, cess, active, nowStr, code);
+            SET name = ?, taxType = ?, rate = ?, cgstRate = ?, sgstRate = ?, igstRate = ?, cessRate = ?, isActive = ?, updatedAt = ?
+            WHERE name = ? COLLATE NOCASE
+          `).run(name, category === 'TAXABLE' ? 'GST' : category, rate, cgst, sgst, igst, cess, active, nowStr, code);
           updatedCount++;
         }
       } catch (err: any) {
@@ -841,7 +854,7 @@ export class DataImportService {
 
         // Resolve IDs
         const uomRow = db.prepare('SELECT id FROM UnitOfMeasure WHERE shortName = ?').get(baseUomCode) as any;
-        const taxRow = taxCode ? db.prepare('SELECT id FROM TaxRate WHERE taxCode = ?').get(taxCode) as any : null;
+        const taxRow = taxCode ? db.prepare('SELECT id FROM TaxRate WHERE name = ? COLLATE NOCASE').get(taxCode) as any : null;
         const brandRow = brandName ? db.prepare('SELECT id FROM Brand WHERE name = ?').get(brandName) as any : null;
         const catRow = catName ? db.prepare('SELECT id FROM ProductCategory WHERE name = ?').get(catName) as any : null;
 
@@ -859,6 +872,7 @@ export class DataImportService {
         };
 
         const prodInput = {
+          ...parseImportedWeight(rowData['Weight'], rowData['Weight Unit']),
           productCode: code,
           name,
           productType: type,
@@ -959,7 +973,7 @@ export class DataImportService {
 
           // For alternate, query ProductUOM row
           const puomRow = db.prepare(`
-            SELECT pu.id, pu.productId FROM ProductUOM pu
+            SELECT pu.uomId, pu.productId FROM ProductUOM pu
             JOIN Product p ON pu.productId = p.id
             JOIN UnitOfMeasure u ON pu.uomId = u.id
             WHERE p.productCode = ? AND u.shortName = ?
@@ -970,23 +984,22 @@ export class DataImportService {
             const altCost = Number(pr['Purchase Price'] || 0.0);
             const altMrp = Number(pr['MRP'] || 0.0);
             const altWholesale = pr['Wholesale Price'] !== '' ? Number(pr['Wholesale Price']) : null;
-            const altMin = pr['Minimum Selling Price'] !== '' ? Number(pr['Minimum Selling Price']) : null;
             const activePrice = String(pr['Active']).trim().toUpperCase() !== 'FALSE' ? 1 : 0;
 
             // Check if ProductPrice exists
-            const existingPrice = db.prepare('SELECT id FROM ProductPrice WHERE productId = ? AND productUomId = ?').get(puomRow.productId, puomRow.id) as any;
+            const existingPrice = db.prepare('SELECT id FROM ProductPrice WHERE productId = ? AND uomId = ? AND priceBookId = ? ORDER BY isActive DESC, effectiveFrom DESC').get(puomRow.productId, puomRow.uomId, DEFAULT_PRICE_BOOK_ID) as any;
             if (existingPrice) {
               db.prepare(`
                 UPDATE ProductPrice
-                SET sellingPrice = ?, purchasePrice = ?, mrp = ?, wholesalePrice = ?, minimumSellingPrice = ?, isActive = ?, updatedAt = ?
+                SET sellingPrice = ?, purchasePrice = ?, mrp = ?, wholesalePrice = ?, isActive = ?, updatedAt = ?
                 WHERE id = ?
-              `).run(altSell, altCost, altMrp, altWholesale, altMin, activePrice, nowStr, existingPrice.id);
+              `).run(altSell, altCost, altMrp, altWholesale, activePrice, nowStr, existingPrice.id);
             } else {
               const newPriceId = crypto.randomUUID();
               db.prepare(`
-                INSERT INTO ProductPrice (id, productId, productUomId, sellingPrice, purchasePrice, mrp, wholesalePrice, minimumSellingPrice, isActive, createdAt, updatedAt)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-              `).run(newPriceId, puomRow.productId, puomRow.id, altSell, altCost, altMrp, altWholesale, altMin, activePrice, nowStr, nowStr);
+                INSERT INTO ProductPrice (id, productId, uomId, sellingPrice, purchasePrice, mrp, wholesalePrice, isActive, createdAt, updatedAt, priceBookId, effectiveFrom)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              `).run(newPriceId, puomRow.productId, puomRow.uomId, altSell, altCost, altMrp, altWholesale, activePrice, nowStr, nowStr, DEFAULT_PRICE_BOOK_ID, nowStr.slice(0, 10));
             }
           }
         }

@@ -430,12 +430,12 @@ export function registerSalesIpc() {
   handleBusinessIpc(IPC_CHANNELS.POS_CALCULATE_CART, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      const { shopId, customerId, lines, invoiceDiscountType, invoiceDiscountValue } = payload || {};
+      const { shopId, customerId, lines, invoiceDiscountType, invoiceDiscountValue, freightAmount } = payload || {};
       if (!shopId) return { success: false, error: 'Shop ID is required.' };
       if (!customerId) return { success: false, error: 'Customer ID is required.' };
       if (!Array.isArray(lines)) return { success: false, error: 'Lines must be an array.' };
 
-      const cart = salesService.calculatePOSCartInMem(shopId, customerId, lines, invoiceDiscountType || 'NONE', invoiceDiscountValue || 0);
+      const cart = salesService.calculatePOSCartInMem(shopId, customerId, lines, invoiceDiscountType || 'NONE', invoiceDiscountValue || 0, freightAmount || 0);
       return { success: true, data: cart };
     } catch (err: any) {
       logError('IPC pos:calculateCart failed', err);

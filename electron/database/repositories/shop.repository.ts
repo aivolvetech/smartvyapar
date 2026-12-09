@@ -79,10 +79,16 @@ export class ShopRepository {
       const gstNumber = input.gstNumber !== undefined ? input.gstNumber : existing.gstNumber;
       const merchantUpiId = input.merchantUpiId !== undefined ? input.merchantUpiId : existing.merchantUpiId;
       const allowNegativeStockGlobally = input.allowNegativeStockGlobally !== undefined ? input.allowNegativeStockGlobally : existing.allowNegativeStockGlobally;
+      const freightEnabled = input.freightEnabled !== undefined ? input.freightEnabled : (existing.freightEnabled ?? true);
+      const freightTaxTreatment = input.freightTaxTreatment !== undefined ? input.freightTaxTreatment : (existing.freightTaxTreatment ?? 'INCLUDED_IN_GOODS');
+      const freightSacCode = input.freightSacCode !== undefined ? input.freightSacCode : (existing.freightSacCode ?? '996511');
+      const freightUom = input.freightUom !== undefined ? input.freightUom : (existing.freightUom ?? 'SER');
+      const freightGstRate = input.freightGstRate !== undefined ? input.freightGstRate : (existing.freightGstRate ?? 0);
 
       db.prepare(`
         UPDATE Shop
-        SET name = ?, phone = ?, address = ?, billingAddress = ?, shippingAddress = ?, gstNumber = ?, merchantUpiId = ?, allowNegativeStockGlobally = ?, updatedAt = ?
+        SET name = ?, phone = ?, address = ?, billingAddress = ?, shippingAddress = ?, gstNumber = ?, merchantUpiId = ?, allowNegativeStockGlobally = ?,
+            freightEnabled = ?, freightTaxTreatment = ?, freightSacCode = ?, freightUom = ?, freightGstRate = ?, updatedAt = ?
         WHERE id = ?
       `).run(
         name,
@@ -93,6 +99,11 @@ export class ShopRepository {
         gstNumber || null,
         merchantUpiId || null,
         allowNegativeStockGlobally ? 1 : 0,
+        freightEnabled ? 1 : 0,
+        freightTaxTreatment,
+        freightSacCode,
+        freightUom,
+        freightGstRate,
         nowStr,
         existing.id
       );

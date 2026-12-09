@@ -1,4 +1,5 @@
 import { ShopRepository } from '../database/repositories/shop.repository';
+import { BranchRepository } from '../database/repositories/branch.repository';
 import { ShopData, ShopCreateInput } from '../../shared/types/ipc';
 
 export function readShopProfile(payload: ShopCreateInput): ShopCreateInput {
@@ -22,6 +23,11 @@ export function readShopProfile(payload: ShopCreateInput): ShopCreateInput {
     gstNumber: text(payload.gstNumber, 'GSTIN', 30)?.toUpperCase(),
     merchantUpiId: text(payload.merchantUpiId, 'Merchant UPI ID', 150) ?? undefined,
     allowNegativeStockGlobally: payload.allowNegativeStockGlobally === undefined ? undefined : Boolean(payload.allowNegativeStockGlobally),
+    freightEnabled: payload.freightEnabled === undefined ? undefined : Boolean(payload.freightEnabled),
+    freightTaxTreatment: payload.freightTaxTreatment,
+    freightSacCode: text(payload.freightSacCode, 'Freight SAC', 20) ?? undefined,
+    freightUom: text(payload.freightUom, 'Freight UOM', 20)?.toUpperCase(),
+    freightGstRate: payload.freightGstRate === undefined ? undefined : Number(payload.freightGstRate),
   };
 }
 
@@ -42,6 +48,11 @@ export class ShopService {
       gstNumber: shop.gstNumber || null,
       merchantUpiId: shop.merchantUpiId || null,
       allowNegativeStockGlobally: Boolean(shop.allowNegativeStockGlobally),
+      freightEnabled: shop.freightEnabled ?? true,
+      freightTaxTreatment: shop.freightTaxTreatment ?? 'INCLUDED_IN_GOODS',
+      freightSacCode: shop.freightSacCode ?? '996511',
+      freightUom: shop.freightUom ?? 'SER',
+      freightGstRate: shop.freightGstRate ?? 0,
       createdAt: shop.createdAt,
       updatedAt: shop.updatedAt,
     };
@@ -64,6 +75,11 @@ export class ShopService {
         gstNumber: input.gstNumber || null,
         merchantUpiId: input.merchantUpiId || null,
         allowNegativeStockGlobally: input.allowNegativeStockGlobally,
+        freightEnabled: input.freightEnabled,
+        freightTaxTreatment: input.freightTaxTreatment,
+        freightSacCode: input.freightSacCode,
+        freightUom: input.freightUom,
+        freightGstRate: input.freightGstRate,
       });
     } else {
       shop = this.repository.createShop({
@@ -78,10 +94,11 @@ export class ShopService {
       });
     }
 
-    // Programmatically ensure the system Walk-In Customer exists for this shop
+    // Programmatically ensure the system Walk-In Customer and default Main Branch exist for this company
     const { CustomerService } = require('./customer.service');
     const customerService = new CustomerService();
     customerService.ensureWalkInCustomer(shop.id);
+    new BranchRepository().ensureMainBranchForShop(shop.id);
 
     return {
       id: shop.id,
@@ -93,6 +110,11 @@ export class ShopService {
       gstNumber: shop.gstNumber || null,
       merchantUpiId: shop.merchantUpiId || null,
       allowNegativeStockGlobally: Boolean(shop.allowNegativeStockGlobally),
+      freightEnabled: shop.freightEnabled ?? true,
+      freightTaxTreatment: shop.freightTaxTreatment ?? 'INCLUDED_IN_GOODS',
+      freightSacCode: shop.freightSacCode ?? '996511',
+      freightUom: shop.freightUom ?? 'SER',
+      freightGstRate: shop.freightGstRate ?? 0,
       createdAt: shop.createdAt,
       updatedAt: shop.updatedAt,
     };

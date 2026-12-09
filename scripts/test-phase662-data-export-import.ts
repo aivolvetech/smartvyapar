@@ -6,10 +6,20 @@
  * Run: npx ts-node -P tsconfig.electron.json scripts/test-phase662-data-export-import.ts
  */
 
+import './mock-electron';
+import { initializeDatabase } from '../electron/database/database-initializer';
+import { closeDatabaseConnection, getDatabaseConnection } from '../electron/database/database-connection';
+import { ShopRepository } from '../electron/database/repositories/shop.repository';
+import { ProductService } from '../electron/services/product.service';
+import { InventoryService } from '../electron/services/inventory.service';
+import { CustomerService } from '../electron/services/customer.service';
+import { SupplierService } from '../electron/services/supplier.service';
+import { UnitOfMeasureRepository } from '../electron/database/repositories/unit-of-measure.repository';
+import { DataImportService } from '../electron/services/data-import.service';
 import fs from 'fs';
 import path from 'path';
 import * as XLSX from 'xlsx';
-import { FULL_EXPORT_SHEETS } from '../electron/services/data-export.service';
+import { DataExportService, FULL_EXPORT_SHEETS as MANIFEST } from '../electron/services/data-export.service';
 
 // ── Test helpers ───────────────────────────────────────────────────────────
 let passed = 0;
@@ -38,10 +48,8 @@ async function main() {
   console.log('  Phase 6.6.2 — Data Export Coverage Test (v2)');
   console.log('====================================================\n');
 
-  // Import services after env setup
-  const { getDatabaseConnection } = require('../electron/database/database-connection');
-  const { DataExportService, FULL_EXPORT_SHEETS: MANIFEST } = require('../electron/services/data-export.service');
-  const { DataImportService } = require('../electron/services/data-import.service');
+  if (process.env.SMART_VYAPAR_TEST !== 'true') throw new Error('Run this suite with SMART_VYAPAR_TEST=true in an isolated test directory.');
+  if (!await initializeDatabase()) throw new Error('Could not initialize the encrypted workbook test database.');
 
   const db = getDatabaseConnection();
   const exportService = new DataExportService();
@@ -65,97 +73,25 @@ async function main() {
   // ── STEP 2: Seed known master data ────────────────────────────────────────
   section('Step 2: Seed test master data');
 
-  // Shop
-  const shop = db.prepare('SELECT id FROM Shop LIMIT 1').get() as any;
-  let shopId: string;
-  if (!shop) {
-    shopId = 'shop-test-662v2';
-    db.prepare(`INSERT INTO Shop (id, name, normalizedName, currency, financialYearStart, createdAt, updatedAt)
-      VALUES (?, 'Test Shop', 'test shop', 'INR', '04-01', datetime('now'), datetime('now'))`).run(shopId);
-  } else { shopId = shop.id; }
-  console.log('  Shop:', shopId);
-
-  // UOM
-  const existingUom = db.prepare("SELECT id FROM UnitOfMeasure WHERE shortName = 'PCS'").get() as any;
-  let uomId: string;
-  if (!existingUom) {
-    uomId = 'uom-pcs-v2';
-    db.prepare(`INSERT INTO UnitOfMeasure (id, name, shortName, decimalAllowed, decimalPlaces, isActive, createdAt, updatedAt)
-      VALUES (?, 'Piece', 'PCS', 0, 0, 1, datetime('now'), datetime('now'))`).run(uomId);
-    console.log('  Created UOM: PCS');
-  } else { uomId = existingUom.id; console.log('  Using UOM:', uomId); }
-
-  // Product
+  new ShopRepository().getShop() ?? new ShopRepository().createShop({
+    name: 'Workbook Test Shop', phone: '9888877777', address: 'Pune',
+  });
+  const pcs = new UnitOfMeasureRepository().findByNormalizedShortName('pcs');
+  if (!pcs) throw new Error('The seeded PCS unit is missing.');
   const pCode = 'PROD-662-V2';
-  const existProd = db.prepare('SELECT id FROM Product WHERE productCode = ?').get(pCode) as any;
-  let prodId: string;
-  if (!existProd) {
-    prodId = 'prod-662-v2';
-    db.prepare(`INSERT INTO Product
-      (id, shopId, productCode, normalizedProductCode, name, normalizedName,
-       primaryUnitId, productType, trackInventory, allowNegativeStock, negativeStockPolicy, isActive, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, 'Export V2 Product', 'export v2 product', ?, 'GOODS', 1, 0, 'INHERIT', 1, datetime('now'), datetime('now'))
-    `).run(prodId, shopId, pCode, pCode.toLowerCase(), uomId);
-    console.log('  Created Product:', pCode);
-  } else { prodId = existProd.id; console.log('  Using Product:', pCode); }
-
-  // ProductUOM (base)
-  const existPuom = db.prepare('SELECT id FROM ProductUOM WHERE productId = ? AND uomId = ?').get(prodId, uomId) as any;
-  let puomId: string;
-  if (!existPuom) {
-    puomId = 'puom-662-v2';
-    db.prepare(`INSERT INTO ProductUOM
-      (id, productId, uomId, conversionFactor, isBaseUOM, salesAllowed, purchaseAllowed, isActive, createdAt, updatedAt)
-      VALUES (?, ?, ?, 1.0, 1, 1, 1, 1, datetime('now'), datetime('now'))`).run(puomId, prodId, uomId);
-    console.log('  Created ProductUOM');
-  } else { puomId = existPuom.id; }
-
-  // ProductPrice
-  const existPrice = db.prepare('SELECT id FROM ProductPrice WHERE productId = ? AND productUomId = ?').get(prodId, puomId) as any;
-  if (!existPrice) {
-    db.prepare(`INSERT INTO ProductPrice
-      (id, productId, productUomId, sellingPrice, purchasePrice, mrp, isActive, createdAt, updatedAt)
-      VALUES (?, ?, ?, 100.0, 80.0, 120.0, 1, datetime('now'), datetime('now'))`).run('price-662-v2', prodId, puomId);
-    console.log('  Created ProductPrice');
-  }
-
-  // Customer
-  const cCode = 'CUST-662-V2';
-  const existCust = db.prepare('SELECT id FROM Customer WHERE customerCode = ?').get(cCode) as any;
-  if (!existCust) {
-    db.prepare(`INSERT INTO Customer
-      (id, shopId, customerCode, normalizedCustomerCode, name, normalizedName,
-       customerType, isWalkIn, isActive, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, 'V2 Customer', 'v2 customer', 'RETAIL', 0, 1, datetime('now'), datetime('now'))
-    `).run('cust-662-v2', shopId, cCode, cCode.toLowerCase());
-    console.log('  Created Customer:', cCode);
-  }
-
-  // Supplier
-  const sCode = 'SUPP-662-V2';
-  const existSupp = db.prepare('SELECT id FROM Supplier WHERE supplierCode = ?').get(sCode) as any;
-  if (!existSupp) {
-    db.prepare(`INSERT INTO Supplier
-      (id, supplierCode, normalizedSupplierCode, name, normalizedName,
-       isActive, country, paymentTermsDays, creditLimit, openingBalance, openingBalanceType, createdAt, updatedAt, version)
-      VALUES (?, ?, ?, 'V2 Supplier', 'v2 supplier', 1, 'India', 0, 0, 0, 'DEBIT', datetime('now'), datetime('now'), 1)
-    `).run('supp-662-v2', sCode, sCode.toLowerCase());
-    console.log('  Created Supplier:', sCode);
-  }
-
-  // Inventory transaction
-  const existTx = db.prepare("SELECT id FROM InventoryTransaction WHERE id = 'tx-662-v2'").get() as any;
-  if (!existTx) {
-    db.prepare(`INSERT INTO InventoryTransaction
-      (id, shopId, productId, transactionType, quantity, unitCost, referenceType, referenceNumber,
-       reasonCode, occurredAt, postedAt, createdAt, updatedAt, version)
-      VALUES (?, ?, ?, 'OPENING', 50.0, 10.0, 'MANUAL_OPENING', 'REF-V2', 'OPENING',
-              datetime('now'), datetime('now'), datetime('now'), datetime('now'), 1)
-    `).run('tx-662-v2', shopId, prodId);
-    console.log('  Created InventoryTransaction');
-  }
-
-  console.log('✅ Seed complete');
+  const product = await new ProductService().createProduct({
+    product: { productCode: pCode, name: 'Export V2 Product', primaryUnitId: pcs.id, weight: 500, weightUnit: 'G' },
+    defaultPrice: { sellingPrice: 100, purchasePrice: 80, mrp: 120 },
+    barcodes: [],
+  });
+  const prodId = product.id;
+  new CustomerService().createCustomer({
+    customerCode: 'CUST-662-V2', name: 'V2 Customer', customerType: 'RETAIL', phone: '9812345678',
+  });
+  new SupplierService().createSupplier({ supplierCode: 'SUPP-662-V2', name: 'V2 Supplier', country: 'India' });
+  new InventoryService().postOpeningStock({
+    productId: prodId, quantity: 50, unitCost: 10, reason: 'Workbook test opening stock',
+  });
 
   // ── STEP 3: Export FULL workbook ──────────────────────────────────────────
   section('Step 3: Export FULL workbook');
@@ -320,10 +256,10 @@ async function main() {
   }
   console.log('====================================================\n');
 
-  process.exit(failed > 0 ? 1 : 0);
+  process.exitCode = failed > 0 ? 1 : 0;
 }
 
 main().catch((err) => {
   console.error('\n❌ Phase 6.6.2 Test crashed:', err.message || err);
-  process.exit(1);
-});
+  process.exitCode = 1;
+}).finally(closeDatabaseConnection);

@@ -4,7 +4,7 @@ import { ImportJob, ImportType } from '../../../shared/types/import';
 import { formatImportTypeLabel, IMPORT_CATALOG } from './importCatalog';
 import {
   Button, DatePicker, DropdownMenu, EmptyState, FilterBar, FormField, Input, Modal, PageHeader,
-  Pagination, Select, StatusBadge, SummaryCard,
+  Pagination, Select, StatusBadge, SummaryCard, formatDateTimeDisplay,
 } from '../ui';
 
 const PAGE_SIZE = 15;
@@ -192,7 +192,7 @@ export default function ImportHistoryView({
               <tbody>
                 {paged.map((job) => (
                   <tr key={job.id}>
-                    <td>{new Date(job.createdAt).toLocaleString()}</td>
+                    <td>{formatDateTimeDisplay(job.createdAt)}</td>
                     <td><strong>{formatImportTypeLabel(job.importType as ImportType)}</strong></td>
                     <td>{job.fileName}</td>
                     <td className="sv-num">{job.insertedRows}</td>

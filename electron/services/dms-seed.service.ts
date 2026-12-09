@@ -78,7 +78,6 @@ export async function seedDmsDemo(): Promise<void> {
           if (index <= 2) banking.run({ action: 'payment', invoiceId: invoiced.invoiceId!, accountId: cash.id,
             mode: 'CASH', amount: 25, date: today, reference: `DEMO-CASH-${index}` }, 'demo-seed');
         }
-        if (index <= 2) orders.advance(order.id, 'DISPATCHED');
       }
     }).immediate();
   } catch (error) {

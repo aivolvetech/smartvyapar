@@ -13,6 +13,8 @@ export function mapRowToProduct(row: any): Product {
     categoryId: row.categoryId || null,
     brandId: row.brandId || null,
     defaultSupplierId: row.defaultSupplierId || null,
+    weight: row.weight ?? null,
+    weightUnit: row.weightUnit ?? null,
     primaryUnitId: row.primaryUnitId,
     hsnSacCode: row.hsnSacCode || null,
     taxRateId: row.taxRateId || null,

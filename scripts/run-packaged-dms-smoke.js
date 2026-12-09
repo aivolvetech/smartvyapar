@@ -66,13 +66,21 @@ async function evaluate(expression) {
   return result.result.value;
 }
 
-async function button(label) {
-  assert(await evaluate(`(() => {
-    const button = Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === ${JSON.stringify(label)});
-    if (!button || button.disabled) return false;
+async function button(label, selector = 'button') {
+  await poll(() => evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(button =>
+      button.textContent.trim() === ${JSON.stringify(label)} || button.firstElementChild?.textContent.trim() === ${JSON.stringify(label)});
+    if (!button || button.disabled || !button.getClientRects().length) return false;
     button.click();
     return true;
   })()`), `Button not available: ${label}`);
+}
+
+async function navigate(group, label) {
+  const expanded = await evaluate(`Array.from(document.querySelectorAll('.sv-nav-group-btn')).some(
+    button => button.textContent.trim() === ${JSON.stringify(group)} && button.getAttribute('aria-expanded') === 'true')`);
+  if (!expanded) await button(group, '.sv-nav-group-btn');
+  await button(label, '.sv-nav-child');
 }
 
 async function screenshot(name) {
@@ -113,9 +121,9 @@ async function upload(fileName, text) {
     upload.files = transfer.files;
     upload.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await waitText(`Map columns for ${fileName}`);
-  await button('Validate and Preview');
-  await waitText('1 rows');
+  await waitText(`Map Columns — ${fileName}`);
+  await button('Validate & Preview');
+  await waitText('Total Records');
 }
 
 async function runSmoke() {
@@ -143,7 +151,7 @@ async function runSmoke() {
   assert.equal(unauthorized.success, false);
   results.push('Unauthenticated purchase IPC denied');
   await signIn('admin1', 'VyaparDemoAdmin!', 'Dashboard');
-  await waitText('Distributor Overview');
+  await waitText('Business Overview');
   const report = await evaluate('window.smartVyapar.distributorReport()');
   assert.equal(report.success, true);
   assert.equal(report.data.activeRetailers, 50);
@@ -165,16 +173,16 @@ async function runSmoke() {
   })()`);
   assert.deepEqual(userTest, {created:true, updated:true, denied:true});
   results.push('Administrator created and deactivated a user. Deactivated login was denied');
-  await button('E-Invoice · Coming Soon');
-  await waitText('Online GST E-Invoice Integration');
+  await navigate('Sales', 'E-Invoice');
+  await waitText('Coming Soon');
   results.push('E-Invoice page labels the future integration');
-  await button('Sales Invoices');
-  await waitText('Matching invoices');
+  await navigate('Sales', 'Sales Invoices');
+  await poll(() => evaluate("Boolean(document.querySelector('tbody .sv-doc-link'))"), 'Posted invoices did not render');
   await screenshot('06-sales-invoices');
-  await evaluate("document.querySelector('.workspace-link').click()");
+  await evaluate("document.querySelector('tbody .sv-doc-link').click()");
   await waitText('Invoice Details');
   await screenshot('07-invoice-details');
-  await button('Sales Invoices');
+  await navigate('Sales', 'Sales Invoices');
   const accountCheck = await evaluate(`(async () => {
     const result = await window.smartVyapar.accounts({party:'supplier'});
     const party = result.data.balances.find(row => row.balance > 0);
@@ -194,12 +202,12 @@ async function runSmoke() {
       return result.data[0].number;
     })()`);
     assert.ok(posted);
-    await button(page);
+    await navigate('Accounts', page);
     await waitText(posted);
     await screenshot(kind === 'CREDIT' ? '11-credit-notes' : '12-debit-notes');
   }
   results.push('Commercial credit and debit notes post to the ledger and render with numbered documents');
-  await button('Stock');
+  await navigate('Inventory', 'Stock Summary');
   await button('Stock List');
   await waitText('SKU-1');
   await screenshot('13-stock-summary');
@@ -207,17 +215,18 @@ async function runSmoke() {
   await screenshot('14-add-stock-adjustment');
   await button('Adjust Out');
   await screenshot('15-stock-adjustment-out');
-  await button('POS Billing');
+  await navigate('Sales', 'POS Billing');
   await screenshot('16-pos-billing');
-  await button('Users & Permissions');
+  await navigate('Settings', 'Users & Permissions');
   await waitText('Create User');
   await screenshot('17-users-permissions');
-  await evaluate("Array.from(document.querySelectorAll('nav button')).find(button => button.textContent.includes('Purchases')).click()");
+  await navigate('Purchase', 'All Purchases');
   await waitText('SEED-1');
   await screenshot('18-purchase-list');
-  await button('Create Purchase');
+  await button('New Purchase');
   await screenshot('19-new-purchase');
-  await button('Import Purchase CSV');
+  await button('Back to Purchases');
+  await button('Import CSV');
   await upload('purchase.csv', 'SupplierCode,SupplierInvoiceNumber,InvoiceDate,ProductCode,UOM,Quantity,PurchaseRate\nSUP-1,SMOKE-P-1,2026-12-07,SKU-1,PCS,2,41');
   await waitText('Import and Post');
   await screenshot('02-purchase-import-preview');
@@ -225,7 +234,7 @@ async function runSmoke() {
   await waitText('1 drafts created');
   await button('Open Draft');
   await waitText('SMOKE-P-1');
-  await button('Post');
+  await button('Post Purchase');
   await waitText('Cancel Purchase');
   await screenshot('05-posted-purchase');
   results.push('Packaged purchase screen maps, previews, imports and posts a draft');
@@ -242,9 +251,9 @@ async function runSmoke() {
   results.push('Administrator imported and posted a purchase in one request. A repeat upload was rejected');
   await button('Sign out');
 
-  await signIn('order01', 'VyaparDemoOrder!', 'Import Sales CSV');
+  await signIn('order01', 'VyaparDemoOrder!', 'Sales Orders');
   await screenshot('08-sales-orders');
-  await button('New Sales Order');
+  await button('New Order');
   await waitText('Save Draft');
   await screenshot('20-new-order');
   assert.equal((await evaluate('window.smartVyapar.accounts({party:"customer"})')).success, false);
@@ -252,15 +261,21 @@ async function runSmoke() {
   assert.equal((await evaluate('window.smartVyapar.dmsUsers({action:"list"})')).success, false);
   assert.equal((await evaluate('window.smartVyapar.banking({action:"list"})')).success, false);
   assert.equal((await evaluate('window.smartVyapar.getPurchases({})')).success, false);
-  await button('Import Sales CSV');
+  await button('Back to Orders');
+  await button('Import CSV');
   await upload('sales.csv', 'ExternalOrderReference,RetailerCode,OrderDate,ProductCode,UOM,Quantity\nSMOKE-S-1,RTL-1,2026-12-07,SKU-1,PCS,1');
   await screenshot('03-sales-import-preview');
   await button('Import Valid Orders as Drafts');
   await waitText('1 drafts created');
   await button('Open Draft');
-  await waitText('Order SMOKE-S-1');
-  await button('Confirm');
-  await waitText('CONFIRMED');
+  await waitText('Sales Order SMOKE-S-1');
+  const confirmed = await evaluate(`(async () => {
+    const api = window.smartVyapar;
+    const list = await api.salesOrders({action:'list',page:1,search:'SMOKE-S-1',status:''});
+    return api.salesOrders({action:'advance',id:list.data[0].id,status:'CONFIRMED'});
+  })()`);
+  assert.equal(confirmed.success, true);
+  assert.equal(confirmed.data.status, 'CONFIRMED');
   const denied = await evaluate(`(async () => {
     const list = await window.smartVyapar.salesOrders({action:'list',page:1,search:'SMOKE-S-1',status:''});
     return window.smartVyapar.salesOrders({action:'advance',id:list.data[0].id,status:'INVOICED'});

@@ -9,12 +9,14 @@ type Route = { page: 'LIST' } | { page: 'CREATE' } | { page: 'IMPORT' } | { page
 
 export default function PurchaseModule({
   initialStatus = '',
+  onCreateRoute,
 }: {
   initialStatus?: '' | 'DRAFT' | 'POSTED' | 'CANCELLED';
+  onCreateRoute?: () => void;
 }) {
   const [route, setRoute] = useState<Route>({ page: 'LIST' });
   useEffect(() => {
-    setRoute({ page: 'LIST' });
+    setRoute((prev) => (prev.page === 'CREATE' && initialStatus === '' ? prev : { page: 'LIST' }));
   }, [initialStatus]);
 
   return (
@@ -33,7 +35,10 @@ export default function PurchaseModule({
       {route.page === 'LIST' && (
         <PurchaseList
           initialStatus={initialStatus}
-          onCreate={() => setRoute({ page: 'CREATE' })}
+          onCreate={() => {
+            onCreateRoute?.();
+            setRoute({ page: 'CREATE' });
+          }}
           onImport={() => setRoute({ page: 'IMPORT' })}
           onView={(id) => setRoute({ page: 'VIEW', id })}
           onEdit={(id) => setRoute({ page: 'EDIT', id })}

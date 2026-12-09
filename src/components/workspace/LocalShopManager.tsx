@@ -1,4 +1,4 @@
-﻿import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ArrowRightLeft, Plus, Store } from 'lucide-react';
 import type { LocalShopWorkspace } from '../../../shared/models/shop-workspace';
 import { Button, FormField, Input, Modal, Select, StatusBadge, Textarea } from '../ui';
@@ -12,7 +12,7 @@ export function ShopAddressFields({ billing, shipping, onBilling, onShipping, di
 }) {
   const id = useId();
   return <>
-    <FormField label="Billing Address" htmlFor={id + '-billing'}>
+        <FormField label="Billing Address" htmlFor={id + '-billing'}>
       <Textarea id={id + '-billing'} value={billing} onChange={(event) => onBilling(event.target.value)}
         maxLength={1000} rows={3} disabled={disabled} />
     </FormField>
@@ -20,8 +20,13 @@ export function ShopAddressFields({ billing, shipping, onBilling, onShipping, di
       hint={billing && !shipping ? 'Use the billing address or enter a different delivery address.' : undefined}>
       <Textarea id={id + '-shipping'} value={shipping} onChange={(event) => onShipping(event.target.value)}
         maxLength={1000} rows={3} disabled={disabled} />
-      {billing && shipping !== billing && <Button size="sm" variant="ghost" disabled={disabled}
-        onClick={() => onShipping(billing)}>Copy Billing Address</Button>}
+      {billing && shipping !== billing && (
+        <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: 4 }}>
+          <Button size="sm" variant="outline" disabled={disabled} onClick={() => onShipping(billing)}>
+            Copy Billing Address
+          </Button>
+        </div>
+      )}
     </FormField>
   </>;
 }
@@ -63,14 +68,14 @@ export default function LocalShopManager({ switchOnly = false, disabled = false 
         billingAddress: billing, shippingAddress: shipping,
         administrator: data?.requiresSignIn ? { username: value('username'), password: value('password') } : undefined,
       });
-      if (!response.success || !response.data) throw new Error(response.error || 'Could not create the shop.');
+      if (!response.success || !response.data) throw new Error(response.error || 'Could not create the company.');
       const added = response.data.shops.find((shop) => !data?.shops.some((item) => item.id === shop.id));
       setData(response.data);
       setTarget(added?.id ?? response.data.activeId);
       setDialog(false);
-      setNotice('Shop created. Select Switch Shop to open it.');
+      setNotice('Company workspace created. Select Switch Company to open it.');
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Could not create the shop.');
+      setError(problem instanceof Error ? problem.message : 'Could not create the company.');
     } finally {
       setBusy(false);
     }
@@ -78,15 +83,15 @@ export default function LocalShopManager({ switchOnly = false, disabled = false 
 
   async function switchShop() {
     if (!data || !target || target === data.activeId || busy) return;
-    if (!switchOnly && !window.confirm('Switch shops? Save any open work first. Smart Vyapar will restart.')) return;
+    if (!switchOnly && !window.confirm('Switch company workspace? Save any open work first. Smart Vyapar will restart.')) return;
     setBusy(true);
     setError('');
     try {
       const response = await window.smartVyapar.switchLocalShop(target);
-      if (!response.success) throw new Error(response.error || 'Could not switch shops.');
+      if (!response.success) throw new Error(response.error || 'Could not switch companies.');
       setRestarting(Boolean(response.data?.restarting));
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Could not switch shops.');
+      setError(problem instanceof Error ? problem.message : 'Could not switch companies.');
     } finally {
       setBusy(false);
     }
@@ -96,31 +101,37 @@ export default function LocalShopManager({ switchOnly = false, disabled = false 
   const current = data?.shops.find((shop) => shop.id === data.activeId);
   return <section className={switchOnly ? 'sv-local-shop-picker' : 'sv-card sv-local-shop-picker'}>
     {!switchOnly && <header className="sv-local-shop-header">
-      <div><h2 className="sv-section-title"><Store size={17} /> Local Shops</h2>
-        <p>Each shop has its own encrypted database, stock, and documents.</p></div>
+      <div><h2 className="sv-section-title"><Store size={17} /> Company Workspaces</h2>
+        <p>Each company uses an isolated encrypted SQLite database, stock ledger, and documents.</p></div>
       <Button variant="primary" disabled={!current || busy || restarting} onClick={() => {
         setError(''); setBilling(''); setShipping(''); setDialog(true);
-      }}><Plus size={16} /> Create Shop</Button>
+      }}><Plus size={16} /> Create Company</Button>
     </header>}
     {!dialog && error && <p className="sv-field-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {data && data.shops.length > 0 && <div className="sv-local-shop-controls">
-      <FormField label={switchOnly ? 'Sign in to shop' : 'Shop workspace'} htmlFor={id + '-shop'}>
+      <FormField label={switchOnly ? 'Sign in to company' : 'Company workspace'} htmlFor={id + '-shop'}>
         <Select id={id + '-shop'} value={target} onChange={(event) => setTarget(event.target.value)}
           disabled={busy || restarting || disabled}>
           {data.shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}{shop.id === data.activeId ? ' (Current)' : ''}</option>)}
         </Select>
       </FormField>
       <Button onClick={() => void switchShop()} disabled={busy || restarting || disabled || target === data.activeId}>
-        <ArrowRightLeft size={16} /> {restarting ? 'Restarting…' : 'Switch Shop'}
+        <ArrowRightLeft size={16} /> {restarting ? 'Restarting…' : 'Switch Company'}
       </Button>
-      {!switchOnly && current && <StatusBadge status="Current shop" tone="info" />}
+      {!switchOnly && current && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <StatusBadge status="Active Company" tone="info" />
+          <StatusBadge status="Encrypted DB" tone="success" />
+          {data.requiresSignIn && <StatusBadge status="Sign-in Required" tone="neutral" />}
+        </div>
+      )}
     </div>}
-    {dialog && <Modal open title="Create Local Shop" maxWidth={720} onClose={() => { if (!busy) setDialog(false); }}>
+    {dialog && <Modal open title="Create Company Workspace" maxWidth={720} onClose={() => { if (!busy) setDialog(false); }}>
       <form className="sv-master-form" onSubmit={create}>
         {error && <p className="sv-field-error" role="alert">{error}</p>}
         <fieldset disabled={busy} className="sv-local-shop-fields">
-          <FormField label="Shop Name" required htmlFor={id + '-name'}>
+          <FormField label="Company Name" required htmlFor={id + '-name'}>
             <Input name="name" id={id + '-name'} required maxLength={120} autoFocus />
           </FormField>
           <FormField label="Phone" htmlFor={id + '-phone'}>
@@ -142,7 +153,7 @@ export default function LocalShopManager({ switchOnly = false, disabled = false 
         </fieldset>
         <div className="sv-master-footer">
           <Button disabled={busy} onClick={() => setDialog(false)}>Cancel</Button>
-          <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create Shop'}</Button>
+          <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create Company'}</Button>
         </div>
       </form>
     </Modal>}

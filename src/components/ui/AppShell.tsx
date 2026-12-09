@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Building2, ChevronDown, ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import type { BranchContextState } from '../../../shared/models/branch';
 
 export function AppShell({
   collapsed = false,
@@ -162,6 +163,9 @@ export function TopHeader({
   onToggle,
   onLogout,
   dbConnected = true,
+  branchContext,
+  onSelectBranch,
+  branchBusy = false,
 }: {
   distributor?: string;
   username?: string;
@@ -169,6 +173,9 @@ export function TopHeader({
   onToggle?: () => void;
   onLogout?: () => void;
   dbConnected?: boolean;
+  branchContext?: BranchContextState | null;
+  onSelectBranch?: (branchId: string) => void;
+  branchBusy?: boolean;
 }) {
   const now = new Date();
   const start = now.getFullYear() - (now.getMonth() < 3 ? 1 : 0);
@@ -188,7 +195,28 @@ export function TopHeader({
             {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>
         )}
-        <span className="sv-header-shop">{distributor || 'Smart Vyapar'}</span>
+        <span className="sv-header-shop" title={distributor || 'Smart Vyapar'}>{distributor || 'Smart Vyapar'}</span>
+        {branchContext && branchContext.branches.length > 0 && (
+          <div className="sv-header-branch" title="Active Branch Context">
+            <Building2 size={14} aria-hidden="true" />
+            <select
+              aria-label="Active Branch"
+              className="sv-header-branch-select"
+              value={branchContext.activeBranchId}
+              disabled={branchBusy || !onSelectBranch}
+              onChange={(e) => onSelectBranch?.(e.target.value)}
+            >
+              {branchContext.branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name} ({branch.code}){branch.isDefault ? ' • Default' : ''}
+                </option>
+              ))}
+              {branchContext.canSelectAllBranches && branchContext.branches.length > 1 && (
+                <option value="ALL">All Branches (Consolidated Preview)</option>
+              )}
+            </select>
+          </div>
+        )}
       </div>
       <div className="sv-header-right">
         <span className="sv-badge sv-badge-neutral">FY {start}–{String(start + 1).slice(-2)}</span>

@@ -1,3 +1,4 @@
+import type { LineWeight } from './weight';
 // =============================================================================
 // Smart Vyapar - Phase 6.3 Sales Models & Inputs
 // =============================================================================
@@ -31,6 +32,15 @@ export interface SalesInvoice {
   sgstTotal: number;
   igstTotal: number;
   cessTotal: number;
+  freightAmount?: number;
+  freightTaxTreatment?: import('./freight').FreightTaxTreatment | null;
+  freightSacCode?: string | null;
+  freightUom?: string | null;
+  freightGstRate?: number;
+  freightCgstAmount?: number;
+  freightSgstAmount?: number;
+  freightIgstAmount?: number;
+  freightTaxAmount?: number;
   roundOff: number;
   grandTotal: number;
   paidAmount: number;
@@ -46,7 +56,8 @@ export interface SalesInvoice {
   version: number;
 }
 
-export interface SalesInvoiceLine {
+export interface SalesInvoiceLine extends LineWeight {
+  extraDiscountAmount?: number | null;
   id: string;
   salesInvoiceId: string;
   productId: string;
@@ -120,6 +131,7 @@ export interface DraftSalesInvoiceInput {
   dueDate: string | null;
   invoiceDiscountType: SalesInvoiceDiscountType;
   invoiceDiscountValue: number;
+  freightAmount?: number;
   notes: string | null;
   lines: DraftSalesInvoiceLineInput[];
 }

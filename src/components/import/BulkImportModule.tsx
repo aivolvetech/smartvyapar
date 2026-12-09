@@ -1066,7 +1066,9 @@ export default function BulkImportModule({
                     <th className="sv-num">Row #</th>
                     <th>Record Identifier</th>
                     <th>Record Type</th>
-                    {columns.slice(0, 4).map((c) => <th key={c.field}>{c.label}</th>)}
+                    {(selectedType === 'PRODUCT'
+                          ? columns.filter((column, index) => index < 4 || ['weight', 'weightUnit'].includes(column.field))
+                          : columns.slice(0, 4)).map((c) => <th key={c.field}>{c.label}</th>)}
                     <th>Proposed Action</th>
                   </tr>
                 </thead>
@@ -1084,7 +1086,9 @@ export default function BulkImportModule({
                             tone={row.action === 'UPDATE' ? 'info' : row.action === 'INSERT' ? 'success' : 'neutral'}
                           />
                         </td>
-                        {columns.slice(0, 4).map((c) => (
+                        {(selectedType === 'PRODUCT'
+                          ? columns.filter((column, index) => index < 4 || ['weight', 'weightUnit'].includes(column.field))
+                          : columns.slice(0, 4)).map((c) => (
                           <td key={c.field}>{String(norm[c.field] ?? raw[mapping[c.field] ?? ''] ?? '—')}</td>
                         ))}
                         <td><StatusBadge status={row.action} /></td>

@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { AlertTriangle, ClipboardList, CreditCard, PauseCircle, Save, Trash2, UserPlus } from 'lucide-react';
 import UPIQRCode from './UPIQRCode';
+import { HsnGstSummaryCard } from '../ui';
+import { buildHsnGstSummary, DEFAULT_FREIGHT_CONFIG, type FreightConfig } from '../../../shared/models/freight';
 
 interface Props {
   shopId: string;
@@ -110,7 +113,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
     } finally {
       setLoading(false);
       // Auto focus barcode input
-      setTimeout(() => barcodeInputRef.current?.focus(), 150);
+      setTimeout(() => barcodeInputRef.current?.focus({ preventScroll: true }), 150);
     }
   };
 
@@ -297,7 +300,8 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
           customerId: custId,
           lines: linesInput,
           invoiceDiscountType: draft.cart.invoiceDiscountType || 'NONE',
-          invoiceDiscountValue: draft.cart.invoiceDiscountValue || 0
+          invoiceDiscountValue: draft.cart.invoiceDiscountValue || 0,
+          freightAmount: draft.cart.freightAmount ?? 0
         });
         if (calcRes.success) {
           setDraft({
@@ -371,7 +375,13 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
       });
       if (res.success && res.data) {
         if (draft.isUnsaved) {
-          const existingIndex = draft.cart.lines.findIndex((l: any) => l.productId === res.data.productId);
+          const existingIndex = draft.cart.lines.findIndex(
+            (l: any) =>
+              l.productId === res.data.productId &&
+              Math.abs(Number(l.provisionalUnitPrice ?? l.unitPrice ?? 0) - Number(res.data.sellingPrice ?? 0)) < 0.005 &&
+              (l.provisionalDiscountType ?? l.discountType ?? 'NONE') === 'NONE' &&
+              Number(l.provisionalDiscountValue ?? l.discountValue ?? 0) === 0
+          );
           let newLines = [...draft.cart.lines];
           if (existingIndex >= 0) {
             newLines[existingIndex] = {
@@ -451,7 +461,13 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
 
     if (draft.isUnsaved) {
       try {
-        const existingIndex = draft.cart.lines.findIndex((l: any) => l.productId === productId);
+        const existingIndex = draft.cart.lines.findIndex(
+          (l: any) =>
+            l.productId === productId &&
+            Math.abs(Number(l.provisionalUnitPrice ?? l.unitPrice ?? 0) - Number(price ?? 0)) < 0.005 &&
+            (l.provisionalDiscountType ?? l.discountType ?? 'NONE') === 'NONE' &&
+            Number(l.provisionalDiscountValue ?? l.discountValue ?? 0) === 0
+        );
         let newLines = [...draft.cart.lines];
         if (existingIndex >= 0) {
           newLines[existingIndex] = {
@@ -479,7 +495,8 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
           customerId: selectedCustomerId,
           lines: linesInput,
           invoiceDiscountType: draft.cart.invoiceDiscountType || 'NONE',
-          invoiceDiscountValue: draft.cart.invoiceDiscountValue || 0
+          invoiceDiscountValue: draft.cart.invoiceDiscountValue || 0,
+          freightAmount: draft.cart.freightAmount ?? 0
         });
         if (calcRes.success) {
           setDraft({
@@ -675,6 +692,64 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
     }
   };
 
+  // Update Freight Charge
+  const handleFreightChange = async (amount: number) => {
+    if (!draft) return;
+    const safeAmount = Math.max(0, Number.isFinite(amount) ? amount : 0);
+    setError('');
+    resetPayments();
+    if (draft.isUnsaved) {
+      const linesInput = (draft.cart?.lines || []).map((l: any) => ({
+        productId: l.productId,
+        quantity: l.quantity,
+        provisionalUnitPrice: l.provisionalUnitPrice !== undefined ? l.provisionalUnitPrice : l.unitPrice,
+        provisionalDiscountType: l.provisionalDiscountType !== undefined ? l.provisionalDiscountType : l.discountType || 'NONE',
+        provisionalDiscountValue: l.provisionalDiscountValue !== undefined ? l.provisionalDiscountValue : l.discountValue || 0
+      }));
+      const calcRes = await (window as any).smartVyapar.calculatePOSCart({
+        shopId,
+        customerId: selectedCustomerId,
+        lines: linesInput,
+        invoiceDiscountType: draft.cart?.invoiceDiscountType || 'NONE',
+        invoiceDiscountValue: draft.cart?.invoiceDiscountValue || 0,
+        freightAmount: safeAmount
+      });
+      if (calcRes.success) {
+        setDraft({ ...draft, cart: calcRes.data });
+        setCheckoutToken(Date.now().toString());
+      } else {
+        setError(calcRes.error || 'Failed to update freight.');
+      }
+      return;
+    }
+    try {
+      const saveRes = await (window as any).smartVyapar.savePOSDraft(draft.id, {
+        customerId: selectedCustomerId,
+        invoiceDate: draft.invoiceDate,
+        dueDate: draft.dueDate,
+        invoiceDiscountType: draft.cart?.invoiceDiscountType || 'NONE',
+        invoiceDiscountValue: draft.cart?.invoiceDiscountValue || 0,
+        freightAmount: safeAmount,
+        notes: draft.notes,
+        lines: (draft.cart?.lines || []).map((l: any) => ({
+          productId: l.productId,
+          quantity: l.quantity,
+          provisionalUnitPrice: l.unitPrice,
+          provisionalDiscountType: l.discountType,
+          provisionalDiscountValue: l.discountValue
+        }))
+      });
+      if (saveRes.success) {
+        setDraft(saveRes.data);
+        setCheckoutToken(Date.now().toString());
+      } else {
+        setError(getFriendlyError(saveRes.error) || 'Failed to update freight.');
+      }
+    } catch (err: any) {
+      setError(getFriendlyError(err.message) || 'Error updating freight.');
+    }
+  };
+
   // Save draft cart state
   const handleSaveDraft = async () => {
     if (!draft) return;
@@ -699,6 +774,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
         dueDate: draft.dueDate,
         invoiceDiscountType: draft.cart.invoiceDiscountType,
         invoiceDiscountValue: draft.cart.invoiceDiscountValue,
+        freightAmount: draft.cart.freightAmount ?? 0,
         notes: draft.notes,
         lines: draft.cart.lines.map((l: any) => ({
           productId: l.productId,
@@ -744,6 +820,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
         dueDate: draft.dueDate,
         invoiceDiscountType: draft.cart.invoiceDiscountType,
         invoiceDiscountValue: draft.cart.invoiceDiscountValue,
+        freightAmount: draft.cart.freightAmount ?? 0,
         notes: draft.notes,
         lines: draft.cart.lines.map((l: any) => ({
           productId: l.productId,
@@ -804,6 +881,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
           dueDate: draft.dueDate,
           invoiceDiscountType: 'NONE',
           invoiceDiscountValue: 0,
+          freightAmount: 0,
           notes: draft.notes,
           lines: []
         });
@@ -982,6 +1060,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
           dueDate: draft.dueDate,
           invoiceDiscountType: draft.cart.invoiceDiscountType,
           invoiceDiscountValue: draft.cart.invoiceDiscountValue,
+          freightAmount: draft.cart.freightAmount ?? 0,
           notes: draft.notes,
           lines: draft.cart.lines.map((l: any) => ({
             productId: l.productId,
@@ -1002,6 +1081,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
           dueDate: draft.dueDate,
           invoiceDiscountType: draft.cart.invoiceDiscountType,
           invoiceDiscountValue: draft.cart.invoiceDiscountValue,
+          freightAmount: draft.cart.freightAmount ?? 0,
           notes: draft.notes,
           lines: draft.cart.lines.map((l: any) => ({
             productId: l.productId,
@@ -1065,20 +1145,20 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
   }
 
   return (
-    <div className="pos-workspace" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: '1rem', height: 'calc(100vh - 120px)' }}>
+    <div className="pos-workspace sv-tx-layout">
       {/* Catalog & Cart Panel */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', overflowY: 'auto', paddingRight: '0.25rem' }}>
+      <div className="sv-tx-main">
         
         {/* Customer Select, Compact Creation, Barcode scan, and Pending action */}
-        <div className="card-surface pos-toolbar" style={{ display: 'flex', gap: '1rem', alignItems: 'center', justifyContent: 'space-between', padding: '1rem', background: 'var(--bg-surface)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Customer:</span>
-            <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
+        <div className="sv-card pos-toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13, color: 'var(--sv-text-secondary)', fontWeight: 600 }}>Customer:</span>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <select
                 ref={customerSelectRef}
                 id="customer-select"
-                className="form-input"
-                style={{ width: '180px', height: '36px', padding: '0 0.5rem', borderRadius: 'var(--radius-sm)' }}
+                className="sv-select"
+                style={{ width: 210, minHeight: 36 }}
                 value={selectedCustomerId}
                 onChange={e => handleCustomerChange(e.target.value)}
               >
@@ -1090,28 +1170,27 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
               </select>
               <button
                 type="button"
-                className="app-btn"
+                className="sv-btn sv-btn-outline sv-btn-sm"
                 title="Create Quick Customer"
-                style={{ background: 'var(--color-primary-light)', color: 'var(--color-primary)', border: '1px solid var(--color-primary)', height: '36px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600, padding: '0 0.5rem', borderRadius: 'var(--radius-sm)' }}
                 onClick={() => {
                   setCustError('');
                   setQuickCustModalOpen(true);
                 }}
               >
-                ➕ Quick Customer
+                <UserPlus size={14} /> Quick Customer
               </button>
             </div>
           </div>
 
-          <form onSubmit={handleBarcodeSubmit} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Barcode Scan:</span>
+          <form onSubmit={handleBarcodeSubmit} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <span style={{ fontSize: 13, color: 'var(--sv-text-secondary)', fontWeight: 600, whiteSpace: 'nowrap' }}>Barcode Scan:</span>
             <input
               ref={barcodeInputRef}
               id="barcode-input"
               type="text"
-              className="form-input"
+              className="sv-input"
               placeholder="Scan barcode/SKU (F2)"
-              style={{ width: '180px', height: '36px', borderRadius: 'var(--radius-sm)' }}
+              style={{ width: 190, minHeight: 36 }}
               value={barcodeInput}
               onChange={e => setBarcodeInput(e.target.value)}
             />
@@ -1119,11 +1198,10 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
 
           <button
             type="button"
-            className="app-btn"
-            style={{ background: 'var(--color-info-light)', color: 'var(--color-info)', border: '1px solid var(--color-info)', height: '36px', fontWeight: 600, padding: '0 0.75rem', borderRadius: 'var(--radius-sm)' }}
+            className="sv-btn sv-btn-outline sv-btn-sm"
             onClick={handleOpenPendingBills}
           >
-            📋 Pending Bills
+            <ClipboardList size={14} /> Pending Bills
           </button>
         </div>
 
@@ -1342,6 +1420,29 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
             <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--color-warning)' }}><span>Discount:</span><span>-Rs {draft?.cart?.lineDiscountTotal?.toFixed(2) || '0.00'}</span></div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>CGST Total:</span><span>Rs {draft?.cart?.cgstTotal?.toFixed(2) || '0.00'}</span></div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>SGST Total:</span><span>Rs {draft?.cart?.sgstTotal?.toFixed(2) || '0.00'}</span></div>
+            {(draft?.cart?.igstTotal ?? 0) > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>IGST Total:</span><span>Rs {draft?.cart?.igstTotal?.toFixed(2) || '0.00'}</span></div>
+            )}
+            {shop?.freightEnabled !== false && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                <span>Freight (₹):</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  className="sv-input"
+                  style={{ width: 96, textAlign: 'right', padding: '0.2rem 0.4rem', fontSize: '0.85rem' }}
+                  value={draft?.cart?.freightAmount ?? 0}
+                  onChange={(e) => handleFreightChange(Number(e.target.value) || 0)}
+                />
+              </div>
+            )}
+            {(draft?.cart?.freightTaxAmount ?? 0) > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                <span>Freight GST:</span>
+                <span>Rs {draft?.cart?.freightTaxAmount?.toFixed(2)}</span>
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Round Off:</span><span>Rs {draft?.cart?.roundOff?.toFixed(2) || '0.00'}</span></div>
             
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.25rem', fontWeight: 800, borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem', marginTop: '0.25rem', color: 'var(--color-primary)' }}>
@@ -1350,51 +1451,88 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
             </div>
           </div>
 
+          {(() => {
+            const lines = draft?.cart?.lines || [];
+            if (lines.length === 0 && !(draft?.cart?.freightAmount > 0)) return null;
+            const freightCfg: FreightConfig = {
+              freightEnabled: shop?.freightEnabled ?? DEFAULT_FREIGHT_CONFIG.freightEnabled,
+              freightTaxTreatment: shop?.freightTaxTreatment ?? DEFAULT_FREIGHT_CONFIG.freightTaxTreatment,
+              freightSacCode: shop?.freightSacCode ?? DEFAULT_FREIGHT_CONFIG.freightSacCode,
+              freightUom: shop?.freightUom ?? DEFAULT_FREIGHT_CONFIG.freightUom,
+              freightGstRate: Number(shop?.freightGstRate ?? DEFAULT_FREIGHT_CONFIG.freightGstRate),
+            };
+            const rows = buildHsnGstSummary({
+              lines: lines.map((l: any) => ({
+                hsnSac: l.hsnCode || '—',
+                gstRate: Number(l.gstRate || 0),
+                taxableAmount: Number(l.taxableAmount || 0),
+                cgstAmount: Number(l.cgstAmount || 0),
+                sgstAmount: Number(l.sgstAmount || 0),
+                igstAmount: Number(l.igstAmount || 0),
+                cessAmount: Number(l.cessAmount || 0),
+              })),
+              freight: {
+                freightAmount: Number(draft?.cart?.freightAmount || 0),
+                freightTaxTreatment: freightCfg.freightTaxTreatment,
+                freightSacCode: freightCfg.freightSacCode,
+                freightGstRate: freightCfg.freightGstRate,
+                isInterstate: Boolean(draft?.cart?.isInterState),
+              },
+              config: freightCfg,
+            });
+            if (!rows.length) return null;
+            return (
+              <div style={{ marginTop: '0.25rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem' }}>
+                <HsnGstSummaryCard rows={rows} title="HSN / SAC GST Summary" />
+              </div>
+            );
+          })()}
+
           {isCheckoutDisabled && (
             <div style={{ color: 'var(--color-error)', background: 'var(--color-error-bg)', padding: '0.75rem', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem', fontWeight: 600, border: '1px solid var(--color-error)' }}>
-              ⚠️ {getCheckoutBlockReason()}
+              <AlertTriangle size={14} style={{ flexShrink: 0 }} /> {getCheckoutBlockReason()}
             </div>
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.5rem' }}>
             <button
               type="button"
-              className="app-btn btn-primary"
-              style={{ width: '100%', padding: '0.85rem', fontWeight: 700, fontSize: '1.05rem', borderRadius: 'var(--radius-sm)' }}
+              className="sv-btn sv-btn-primary"
+              style={{ width: '100%', minHeight: 42, fontWeight: 700, fontSize: 15 }}
               disabled={isCheckoutDisabled}
               onClick={() => setPaymentModalOpen(true)}
             >
-              💳 Proceed to Checkout (F8)
+              <CreditCard size={16} /> Proceed to Checkout (F8)
             </button>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginTop: '0.25rem' }}>
               <button
                 type="button"
-                className="app-btn"
-                style={{ background: 'var(--bg-app)', border: '1px solid var(--border-color)', padding: '0.5rem', fontSize: '0.8rem', fontWeight: 600 }}
+                className="sv-btn"
+                style={{ fontSize: 13 }}
                 onClick={handleSaveDraft}
               >
-                💾 Save Draft
+                <Save size={14} /> Save Draft
               </button>
               <button
                 type="button"
-                className="app-btn"
-                style={{ background: 'var(--bg-app)', border: '1px solid var(--border-color)', padding: '0.5rem', fontSize: '0.8rem', fontWeight: 600 }}
+                className="sv-btn"
+                style={{ fontSize: 13 }}
                 disabled={draft?.cart?.lines?.length === 0}
                 onClick={handleHoldBill}
               >
-                ⏳ Hold Bill (F6)
+                <PauseCircle size={14} /> Hold Bill (F6)
               </button>
             </div>
             
             <button
               type="button"
-              className="app-btn"
-              style={{ background: 'var(--color-error-bg)', color: 'var(--color-error)', border: '1px solid var(--color-error)', padding: '0.5rem', fontSize: '0.8rem', fontWeight: 600 }}
+              className="sv-btn sv-btn-danger"
+              style={{ fontSize: 13 }}
               disabled={draft?.cart?.lines?.length === 0}
               onClick={handleClearCart}
             >
-              🗑️ Clear Cart
+              <Trash2 size={14} /> Clear Cart
             </button>
           </div>
         </div>

@@ -3,6 +3,18 @@ import { SupplierListItem } from '../../../shared/models/supplier-purchase';
 import PurchaseLineEditor from './PurchaseLineEditor';
 import PurchasePostDialog from './PurchasePostDialog';
 import PurchaseSummary from './PurchaseSummary';
+import {
+  Button,
+  ErrorState,
+  FormActionFooter,
+  FormField,
+  FormGrid,
+  FormSection,
+  Input,
+  Select,
+  Textarea,
+  TransactionLayout,
+} from '../ui';
 
 export default function PurchaseForm({ purchaseId, onSaved, onCancel }: { purchaseId?: string; onSaved: (id: string) => void; onCancel: () => void }) {
   const [suppliers, setSuppliers] = useState<SupplierListItem[]>([]);
@@ -79,30 +91,57 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel }: { purcha
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 280px', gap: '1rem' }}>
-      <div className="form-layout">
-        <div className="card-surface">
-          <h3 style={{ marginTop: 0 }}>{purchaseId ? 'Edit Purchase Draft' : 'Create Purchase'}</h3>
-          {error && <div className="inline-error">{error}</div>}
-          <div className="dashboard-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
-            <label className="form-group">Supplier<select className="form-input" value={supplierId} onChange={e => setSupplierId(e.target.value)}><option value="">Select supplier</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.supplierCode} - {s.name}</option>)}</select></label>
-            <label className="form-group">Supplier Invoice<input className="form-input" value={supplierInvoiceNumber} onChange={e => setSupplierInvoiceNumber(e.target.value)} /></label>
-            <label className="form-group">Invoice Date<input className="form-input" type="date" value={invoiceDate} onChange={e => setInvoiceDate(e.target.value)} /></label>
-            <label className="form-group">Due Date<input className="form-input" type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>
-            <label className="form-group">Invoice Discount<select className="form-input" value={invoiceDiscountType} onChange={e => setInvoiceDiscountType(e.target.value)}><option>NONE</option><option>PERCENT</option><option>AMOUNT</option></select></label>
-            <label className="form-group">Discount Value<input className="form-input" type="number" min="0" step="0.01" value={invoiceDiscountValue} onChange={e => setInvoiceDiscountValue(Number(e.target.value))} /></label>
+    <TransactionLayout
+      main={
+        <>
+          <FormSection title={purchaseId ? 'Edit Purchase Draft' : 'Create Purchase'}>
+            {error && <ErrorState message={error} />}
+            <FormGrid columns={3}>
+              <FormField label="Supplier" required>
+                <Select value={supplierId} onChange={e => setSupplierId(e.target.value)}>
+                  <option value="">Select supplier</option>
+                  {suppliers.map(s => <option key={s.id} value={s.id}>{s.supplierCode} - {s.name}</option>)}
+                </Select>
+              </FormField>
+              <FormField label="Supplier Invoice">
+                <Input value={supplierInvoiceNumber} onChange={e => setSupplierInvoiceNumber(e.target.value)} />
+              </FormField>
+              <FormField label="Invoice Date" required>
+                <Input type="date" value={invoiceDate} onChange={e => setInvoiceDate(e.target.value)} />
+              </FormField>
+              <FormField label="Due Date">
+                <Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} />
+              </FormField>
+              <FormField label="Invoice Discount">
+                <Select value={invoiceDiscountType} onChange={e => setInvoiceDiscountType(e.target.value)}>
+                  <option value="NONE">NONE</option>
+                  <option value="PERCENT">PERCENT</option>
+                  <option value="AMOUNT">AMOUNT</option>
+                </Select>
+              </FormField>
+              <FormField label="Discount Value">
+                <Input type="number" min="0" step="0.01" value={invoiceDiscountValue} onChange={e => setInvoiceDiscountValue(Number(e.target.value))} />
+              </FormField>
+            </FormGrid>
+            <div style={{ marginTop: 14 }}>
+              <FormField label="Notes">
+                <Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} />
+              </FormField>
+            </div>
+          </FormSection>
+          <PurchaseLineEditor lines={lines} setLines={setLines} />
+          <div className="sv-card">
+            <FormActionFooter
+              left={<Button variant="outline" onClick={onCancel}>Cancel</Button>}
+            >
+              <Button variant="secondary" onClick={save}>Save Draft</Button>
+              <Button variant="primary" onClick={() => setPostOpen(true)}>Post Purchase</Button>
+            </FormActionFooter>
           </div>
-          <label className="form-group">Notes<textarea className="form-input" value={notes} onChange={e => setNotes(e.target.value)} /></label>
-        </div>
-        <PurchaseLineEditor lines={lines} setLines={setLines} />
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="app-btn btn-primary" onClick={save}>Save Draft</button>
-          <button className="app-btn btn-primary" onClick={() => setPostOpen(true)}>Post Purchase</button>
-          <button className="app-btn" onClick={onCancel}>Cancel</button>
-        </div>
-        <PurchasePostDialog open={postOpen} onConfirm={post} onCancel={() => setPostOpen(false)} />
-      </div>
-      <PurchaseSummary totals={totals} />
-    </div>
+          <PurchasePostDialog open={postOpen} onConfirm={post} onCancel={() => setPostOpen(false)} />
+        </>
+      }
+      summary={<PurchaseSummary totals={totals} />}
+    />
   );
 }

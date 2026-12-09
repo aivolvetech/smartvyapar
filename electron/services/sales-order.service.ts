@@ -1,3 +1,5 @@
+import { calculateLineWeight } from '../../shared/models/weight';
+import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import { randomUUID } from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
 import { CustomerRepository } from '../database/repositories/customer.repository';
@@ -6,6 +8,7 @@ import { SalesOrderRepository } from '../database/repositories/sales-order.repos
 import { ShopRepository } from '../database/repositories/shop.repository';
 import { UnitOfMeasureRepository } from '../database/repositories/unit-of-measure.repository';
 import { SalesOrderInput, SalesOrderLine, SalesOrderStatus } from '../../shared/models/sales-order';
+import { resolvePlaceOfSupply } from '../../shared/models/indian-states';
 import { POSCartLineInput } from '../../shared/types/pos';
 import { ConversionEngineService } from './conversion-engine.service';
 import { CustomerLedgerService } from './customer-ledger.service';
@@ -59,6 +62,15 @@ export class SalesOrderService {
     if (input.deliveryDate && (!isDate(input.deliveryDate) || input.deliveryDate < input.orderDate)) {
       throw new Error('Delivery date must be on or after the order date.');
     }
+    let placeOfSupply: string | null = null;
+    if (input.placeOfSupply && input.placeOfSupply.trim()) {
+      placeOfSupply = resolvePlaceOfSupply(input.placeOfSupply);
+      if (!placeOfSupply) {
+        throw new Error(`Invalid Place of Supply "${input.placeOfSupply}". Choose a valid Indian state or GST code.`);
+      }
+    } else if (customer.state) {
+      placeOfSupply = resolvePlaceOfSupply(customer.state);
+    }
     if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > 500) {
       throw new Error('An order must contain 1 to 500 lines.');
     }
@@ -91,18 +103,51 @@ export class SalesOrderService {
         const pricePaise = Math.round(resolved.sellingPrice * 100);
         if (line.uploadedRate !== undefined && (!Number.isFinite(line.uploadedRate) || line.uploadedRate < 0 ||
             Math.abs(line.uploadedRate - pricePaise / 100) > 1e-8)) throw new Error('Selling rate differs from the configured price.');
-        const discPct = Math.min(100, Math.max(0, Number(line.discountPercent ?? input.retailerDiscountPercent ?? customer.defaultDiscountPercent ?? 0)));
-        const extraDiscPct = Math.min(100, Math.max(0, Number(line.extraDiscountPercent ?? 0)));
+        const rawDiscPct = line.discountPercent ?? input.retailerDiscountPercent ?? customer.defaultDiscountPercent ?? 0;
+        const rawExtraPct = line.extraDiscountPercent ?? 0;
+        const rawExtraAmount = line.extraDiscountAmount ?? 0;
+        if (!Number.isFinite(rawExtraAmount) || rawExtraAmount < 0 ||
+            !Number.isFinite(rawDiscPct) || !Number.isFinite(rawExtraPct) || rawDiscPct < 0 || rawExtraPct < 0) {
+          throw new Error('Enter valid non-negative discounts.');
+        }
+        const discPct = Math.min(100, rawDiscPct);
+        const extraDiscPct = Math.min(100, rawExtraPct);
         const effectiveDiscPct = Math.min(100, discPct + extraDiscPct);
-        cart.push({ productId: product.id, unitId: unit.id, quantity, provisionalUnitPrice: pricePaise / 100,
-          provisionalDiscountType: effectiveDiscPct > 0 ? 'PERCENT' : 'NONE', provisionalDiscountValue: effectiveDiscPct });
-        return { ...line, productId: product.id, productName: product.name, unitId: unit.id, pricePaise, available, amount: 0,
-          discountPercent: discPct, extraDiscountPercent: extraDiscPct };
+        const extraDiscAmount = Math.round(rawExtraAmount * 100) / 100;
+        const discountType = effectiveDiscPct > 0 || extraDiscAmount > 0 ? 'PERCENT' : 'NONE';
+        const { grossPaise, discountPaise } = calculateSalesLineDiscount(
+          pricePaise, quantity, discountType, effectiveDiscPct, extraDiscAmount,
+        );
+        if (discountPaise > grossPaise) {
+          throw new Error('Total line discount cannot exceed line amount.');
+        }
+        cart.push({
+          productId: product.id,
+          unitId: unit.id,
+          quantity,
+          provisionalUnitPrice: pricePaise / 100,
+          provisionalDiscountType: discountType,
+          provisionalDiscountValue: effectiveDiscPct,
+        });
+        return {
+          ...line,
+          ...calculateLineWeight(product, base),
+          productId: product.id,
+          productName: product.name,
+          unitId: unit.id,
+          pricePaise,
+          available,
+          amount: 0,
+          discountPercent: discPct,
+          extraDiscountPercent: extraDiscPct,
+          extraDiscountAmount: extraDiscAmount,
+        };
       } catch (error) {
         throw new Error(`Line ${index + 1}: ${error instanceof Error ? error.message : String(error)}`);
       }
     });
-    const calculated = this.sales.calculatePOSCartInMem(shopId, customer.id, cart, 'NONE', 0);
+    const freightAmount = Math.round(Math.max(0, Number(input.freightAmount ?? 0)) * 100) / 100;
+    const calculated = this.sales.calculatePOSCartInMem(shopId, customer.id, cart, 'NONE', 0, freightAmount, lines);
     lines.forEach((line, i) => { line.amount = calculated.lines[i].lineTotal; });
     const totalPaise = Math.round(calculated.grandTotal * 100);
     if (!Number.isSafeInteger(totalPaise) || totalPaise < 0) throw new Error('Order total is outside the supported range.');
@@ -110,7 +155,26 @@ export class SalesOrderService {
     if (customer.creditLimit > 0 && Math.round(outstanding * 100) + totalPaise > Math.round(customer.creditLimit * 100)) {
       throw new Error('Order exceeds the configured retailer credit limit.');
     }
-    return { shopId, customer, reference, totalPaise, lines, cart };
+    return {
+      shopId,
+      customer,
+      reference,
+      placeOfSupply,
+      freightAmount: calculated.freightAmount ?? 0,
+      freightTaxTreatment: calculated.freightTaxTreatment ?? null,
+      freightSacCode: calculated.freightSacCode ?? null,
+      freightUom: calculated.freightUom ?? null,
+      freightGstRate: calculated.freightGstRate ?? 0,
+      freightCgstAmount: calculated.freightCgstAmount ?? 0,
+      freightSgstAmount: calculated.freightSgstAmount ?? 0,
+      freightIgstAmount: calculated.freightIgstAmount ?? 0,
+      freightTaxAmount: calculated.freightTaxAmount ?? 0,
+      roundOff: calculated.roundOff ?? 0,
+      calculated,
+      totalPaise,
+      lines,
+      cart,
+    };
   }
 
   save(input: SalesOrderInput, id?: string) {
@@ -118,7 +182,16 @@ export class SalesOrderService {
       if (id && this.get(id).status !== 'DRAFT') throw new Error('Only draft orders can be edited.');
       const preview = this.preview(input, id);
       const orderId = id ?? randomUUID();
-      this.orders.save(orderId, preview.shopId, preview.customer.id, { ...input, reference: preview.reference },
+      this.orders.save(orderId, preview.shopId, preview.customer.id,
+        {
+          ...input,
+          reference: preview.reference,
+          placeOfSupply: preview.placeOfSupply,
+          freightAmount: preview.freightAmount,
+          freightTaxTreatment: preview.freightTaxTreatment,
+          freightTaxAmount: preview.freightTaxAmount,
+          roundOff: preview.roundOff,
+        },
         preview.totalPaise, preview.lines, !!id);
       return this.get(orderId);
     }).immediate();
@@ -143,8 +216,13 @@ export class SalesOrderService {
         const updated = this.sales.saveDraftFromPOS(draft.id, {
           customerId: preview.customer.id, invoiceDate: date, dueDate: due.toISOString().slice(0, 10),
           invoiceDiscountType: 'NONE', invoiceDiscountValue: 0,
+          freightAmount: preview.freightAmount,
           notes: `Order ${order.reference}${order.notes ? '\n' + order.notes : ''}`, lines: preview.cart,
-        });
+        }, preview.lines.map((line, index) => ({
+          extraDiscountAmount: line.extraDiscountAmount,
+          weight: order.lines[index].weight,
+          weightUnit: order.lines[index].weightUnit,
+        })));
         const payments = updated.cart.grandTotal > 0 ? [{ paymentMode: 'CREDIT', amount: updated.cart.grandTotal }] : [];
         invoiceId = this.sales.postSale(draft.id, payments, updated.version).invoice.id;
       }

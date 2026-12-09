@@ -1,8 +1,10 @@
-﻿import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, Pencil } from 'lucide-react';
+import { formatWeight } from '../../../shared/models/weight';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Pencil } from 'lucide-react';
 import type { InventoryStockSummary, ProductData } from '../../../shared/types/ipc';
 import type { ProductBookRate, ReportCell, ReportColumn } from '../../../shared/models/report-workspace';
-import { Button, EmptyState, ErrorState, LoadingState, StatusBadge, SummaryCard, Tabs } from '../ui';
+import { BackToListButton, Button, EmptyState, ErrorState, LoadingState, StatusBadge, SummaryCard, Tabs, formatDateTimeDisplay } from '../ui';
+import { useEscapeLayer } from '../../utils/escapeNavigation';
 import ReportLayout, { ReportTable, reportValue } from '../reports/ReportLayout';
 
 interface Props {
@@ -54,6 +56,7 @@ function ProductRates({ product }: { product: ProductData }) {
 
   return <>
     <Facts title="Standard Pricing" rows={[
+      ['Weight (Wt)', formatWeight(product)], ['Weight Unit', product.weightUnit ?? '—'],
       ['Selling price', price(product.sellingPrice)], ['Purchase price', price(product.purchasePrice)],
       ['MRP', price(product.mrp)], ['Wholesale price', price(product.wholesalePrice)],
     ]} />
@@ -116,7 +119,8 @@ export default function ProductView({ productId, onEdit, onBack }: Props) {
     return () => { active = false; };
   }, [productId, retry]);
 
-  const back = <Button onClick={onBack}><ArrowLeft size={15} /> Back to Products</Button>;
+  useEscapeLayer('detail', true, onBack);
+  const back = <BackToListButton label="Back to Products" onClick={onBack} />;
   if (!product) return <>{back}{error
     ? <ErrorState message={error} onRetry={() => setRetry((value) => value + 1)} />
     : <LoadingState message="Loading product…" />}</>;
@@ -174,8 +178,8 @@ export default function ProductView({ productId, onEdit, onBack }: Props) {
     {tab === 'schemes' && <EmptyState title="Schemes are pending" description="Product-level scheme rules are not available yet." />}
     {tab === 'history' && <>
       <Facts title="Record Activity" rows={[
-        ['Created', new Date(product.createdAt).toLocaleString()], ['Last updated', new Date(product.updatedAt).toLocaleString()],
-        ['Version', product.version], ['Last stock movement', stock?.lastMovementAt && new Date(stock.lastMovementAt).toLocaleString()],
+        ['Created', formatDateTimeDisplay(product.createdAt)], ['Last updated', formatDateTimeDisplay(product.updatedAt)],
+        ['Version', product.version], ['Last stock movement', stock?.lastMovementAt ? formatDateTimeDisplay(stock.lastMovementAt) : '—'],
       ]} />
       <p className="sv-report-note">Inventory movements provide the stock audit trail. Field-by-field product edits are not recorded.</p>
       <ReportLayout key={product.id + ':history'} report="stock" productId={product.id} initialView="movement" fixedView />

@@ -18,14 +18,50 @@ export class SalesOrderRepository {
 
   get(shopId: string, id: string): SalesOrderDetail {
     const db = getDatabaseConnection();
-    const order = db.prepare(`${summary} WHERE o.shopId = ? AND o.id = ?`).get(shopId, id) as SalesOrderDetail | undefined;
+    const order = db.prepare(`
+      SELECT o.*, c.customerCode AS retailerCode, c.name AS retailerName,
+             c.phone AS customerPhone, c.gstNumber AS customerGstNumber,
+             NULLIF(TRIM(COALESCE(c.billingAddressLine1, '') ||
+               CASE WHEN c.billingAddressLine2 IS NOT NULL AND TRIM(c.billingAddressLine2) <> '' THEN ', ' || c.billingAddressLine2 ELSE '' END ||
+               CASE WHEN c.city IS NOT NULL AND TRIM(c.city) <> '' THEN ', ' || c.city ELSE '' END ||
+               CASE WHEN c.state IS NOT NULL AND TRIM(c.state) <> '' THEN ', ' || c.state ELSE '' END ||
+               CASE WHEN c.postalCode IS NOT NULL AND TRIM(c.postalCode) <> '' THEN ' - ' || c.postalCode ELSE '' END), '') AS billingAddress,
+             NULLIF(TRIM(COALESCE(c.shippingAddressLine1, '') ||
+               CASE WHEN c.shippingAddressLine2 IS NOT NULL AND TRIM(c.shippingAddressLine2) <> '' THEN ', ' || c.shippingAddressLine2 ELSE '' END ||
+               CASE WHEN c.city IS NOT NULL AND TRIM(c.city) <> '' THEN ', ' || c.city ELSE '' END ||
+               CASE WHEN c.state IS NOT NULL AND TRIM(c.state) <> '' THEN ', ' || c.state ELSE '' END ||
+               CASE WHEN c.postalCode IS NOT NULL AND TRIM(c.postalCode) <> '' THEN ' - ' || c.postalCode ELSE '' END), '') AS shippingAddress,
+             pb.name AS priceBookName,
+             (SELECT b.name FROM Branch b WHERE b.shopId = o.shopId AND b.isActive = 1 ORDER BY b.isDefault DESC LIMIT 1) AS branchName,
+             i.invoiceNumber,
+             i.subtotal AS invoiceSubtotal,
+             (COALESCE(i.lineDiscountTotal, 0) + COALESCE(i.invoiceDiscountTotal, 0)) AS invoiceDiscountTotal,
+             i.taxableAmount AS invoiceTaxableAmount,
+             i.cgstTotal AS invoiceCgstTotal,
+             i.sgstTotal AS invoiceSgstTotal,
+             i.igstTotal AS invoiceIgstTotal,
+             i.cessTotal AS invoiceCessTotal,
+             i.roundOff AS invoiceRoundOff,
+             i.grandTotal AS invoiceGrandTotal
+      FROM SalesOrder o
+      JOIN Customer c ON c.id = o.customerId
+      LEFT JOIN PriceBook pb ON pb.id = c.priceBookId
+      LEFT JOIN SalesInvoice i ON i.id = o.invoiceId
+      WHERE o.shopId = ? AND o.id = ?
+    `).get(shopId, id) as SalesOrderDetail | undefined;
     if (!order) throw new Error('Sales order was not found.');
     order.lines = db.prepare(`
-      SELECT p.productCode, u.shortName AS uom, l.quantity,
+      SELECT p.productCode, p.name AS productName, u.shortName AS uom, l.quantity,
+             l.pricePaise, l.weight, l.weightUnit,
              COALESCE(l.discountPercent, 0) AS discountPercent,
-             COALESCE(l.extraDiscountPercent, 0) AS extraDiscountPercent
-      FROM SalesOrderLine l JOIN Product p ON p.id = l.productId
-      JOIN UnitOfMeasure u ON u.id = l.unitId WHERE l.orderId = ? ORDER BY l.position
+             COALESCE(l.extraDiscountPercent, 0) AS extraDiscountPercent,
+             COALESCE(l.extraDiscountAmount, 0) AS extraDiscountAmount,
+             COALESCE(tr.rate, 0) AS gstRate
+      FROM SalesOrderLine l
+      JOIN Product p ON p.id = l.productId
+      JOIN UnitOfMeasure u ON u.id = l.unitId
+      LEFT JOIN TaxRate tr ON tr.id = p.taxRateId
+      WHERE l.orderId = ? ORDER BY l.position
     `).all(id) as SalesOrderDetail['lines'];
     order.history = db.prepare('SELECT status, occurredAt, actor, reason FROM SalesOrderEvent WHERE orderId = ? ORDER BY id')
       .all(id) as SalesOrderDetail['history'];
@@ -38,22 +74,30 @@ export class SalesOrderRepository {
     ).get(shopId, customerId, reference, excludeId ?? '');
   }
 
-  save(id: string, shopId: string, customerId: string, input: SalesOrderInput, totalPaise: number, lines: SalesOrderLine[], editing: boolean) {
+  save(id: string, shopId: string, customerId: string, input: SalesOrderInput & {
+    freightTaxTreatment?: string | null;
+    freightTaxAmount?: number;
+    roundOff?: number;
+  }, totalPaise: number, lines: SalesOrderLine[], editing: boolean) {
     const db = getDatabaseConnection();
     const fields = [customerId, input.reference, input.orderDate, input.deliveryDate || null, input.salesperson || null,
-      input.paymentTerms || null, input.notes || null, input.retailerDiscountPercent ?? 0, totalPaise];
+      input.paymentTerms || null, input.placeOfSupply || null, Number(input.freightAmount ?? 0),
+      input.freightTaxTreatment || null, Number(input.freightTaxAmount ?? 0), Number(input.roundOff ?? 0),
+      input.notes || null, input.retailerDiscountPercent ?? 0, totalPaise];
     if (editing) {
       db.prepare(`UPDATE SalesOrder SET customerId = ?, reference = ?, orderDate = ?, deliveryDate = ?, salesperson = ?,
-        paymentTerms = ?, notes = ?, retailerDiscountPercent = ?, totalPaise = ? WHERE id = ?`).run(...fields, id);
+        paymentTerms = ?, placeOfSupply = ?, freightAmount = ?, freightTaxTreatment = ?, freightTaxAmount = ?, roundOff = ?,
+        notes = ?, retailerDiscountPercent = ?, totalPaise = ? WHERE id = ?`).run(...fields, id);
       db.prepare('DELETE FROM SalesOrderLine WHERE orderId = ?').run(id);
     } else {
       db.prepare(`INSERT INTO SalesOrder (customerId, reference, orderDate, deliveryDate, salesperson, paymentTerms,
-        notes, retailerDiscountPercent, totalPaise, id, shopId, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT')`).run(...fields, id, shopId);
+        placeOfSupply, freightAmount, freightTaxTreatment, freightTaxAmount, roundOff, notes, retailerDiscountPercent, totalPaise, id, shopId, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT')`).run(...fields, id, shopId);
       this.recordEvent(id, 'DRAFT');
     }
-    const insert = db.prepare('INSERT INTO SalesOrderLine (orderId, position, productId, unitId, quantity, pricePaise, discountPercent, extraDiscountPercent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    const insert = db.prepare('INSERT INTO SalesOrderLine (orderId, position, productId, unitId, quantity, pricePaise, discountPercent, extraDiscountPercent, extraDiscountAmount, weight, weightUnit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     lines.forEach((line, index) =>
-      insert.run(id, index, line.productId, line.unitId, line.quantity, line.pricePaise, line.discountPercent ?? 0, line.extraDiscountPercent ?? 0),
+      insert.run(id, index, line.productId, line.unitId, line.quantity, line.pricePaise, line.discountPercent ?? 0, line.extraDiscountPercent ?? 0, line.extraDiscountAmount ?? 0, line.weight ?? null, line.weightUnit ?? null),
     );
   }
 

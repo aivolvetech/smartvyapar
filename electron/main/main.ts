@@ -5,6 +5,7 @@ import { initializeLogger, logInfo, logError, closeLogger } from '../utils/logge
 import { initializeDatabase } from '../database/database-initializer';
 import { registerAppIpc } from '../ipc/app.ipc';
 import { registerShopIpc } from '../ipc/shop.ipc';
+import { registerBranchIpc } from '../ipc/branch.ipc';
 import { registerProductIpc } from '../ipc/product.ipc';
 import { registerInventoryIpc } from '../ipc/inventory.ipc';
 import { registerSupplierPurchaseIpc } from '../ipc/supplier-purchase.ipc';
@@ -156,6 +157,7 @@ if (!gotSingleInstanceLock) {
       registerDmsSessionIpc();
       registerAppIpc();
       registerShopIpc();
+      registerBranchIpc();
       registerProductIpc();
       registerInventoryIpc();
       registerSupplierPurchaseIpc();

@@ -1,3 +1,4 @@
+import { parseImportedWeight } from '../../../shared/models/weight';
 import { ImportType } from '../../../shared/types/import';
 
 export interface ValidationContext {
@@ -140,6 +141,12 @@ export class ImportValidationService {
   }
 
   private validateProduct(data: Record<string, any>, context: ValidationContext, errors: string[]): void {
+    try {
+      parseImportedWeight(data.weight, data.weightUnit);
+    } catch (error) {
+      if (error instanceof Error) errors.push(error.message);
+    }
+
     if (!data.productCode || !data.productCode.trim()) {
       errors.push('Product Code is required.');
     } else if (data.productCode.trim().length > 50) {

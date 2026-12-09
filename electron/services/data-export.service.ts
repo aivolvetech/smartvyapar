@@ -85,27 +85,20 @@ export class DataExportService {
 
     // ── Helper: safely query and append sheet ─────────────────────────────
     // Always appends the sheet even when rows = 0 (headers-only per spec).
-    const addSheet = (sheetName: string, rows: any[], headerRow?: Record<string, string>) => {
-      try {
-        let data = rows;
-        if (data.length === 0 && headerRow) {
-          // Emit a single row of empty-string values so headers are preserved
-          data = [Object.fromEntries(Object.keys(headerRow).map(k => [k, '']))];
-        }
-        const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{}]);
-        XLSX.utils.book_append_sheet(wb, ws, sheetName);
-      } catch (err: any) {
-        console.error(`[DataExport] Failed to write sheet "${sheetName}":`, err?.message ?? err);
-      }
+    type ExportRows = { rows: Record<string, unknown>[]; headers: string[] };
+    const addSheet = (sheetName: string, data: Record<string, unknown>[] | ExportRows) => {
+      const sheet = Array.isArray(data)
+        ? XLSX.utils.json_to_sheet(data)
+        : XLSX.utils.json_to_sheet(data.rows, { header: data.headers });
+      XLSX.utils.book_append_sheet(wb, sheet, sheetName);
     };
 
-    const query = (sql: string): any[] => {
-      try {
-        return db.prepare(sql).all() as any[];
-      } catch (err: any) {
-        console.error(`[DataExport] Query error:`, err?.message ?? err, '\nSQL:', sql.trim().slice(0, 200));
-        return [];
-      }
+    const query = (sql: string): ExportRows => {
+      const statement = db.prepare(sql);
+      return {
+        rows: statement.all() as Record<string, unknown>[],
+        headers: statement.columns().map((column) => column.name),
+      };
     };
 
     // ── 1. METADATA ───────────────────────────────────────────────────────
@@ -168,9 +161,9 @@ export class DataExportService {
     if (isFull || isProd) {
       addSheet('TAX_CODES', query(`
         SELECT
-          taxCode           AS "Tax Code",
+          name              AS "Tax Code",
           name              AS "Tax Name",
-          taxCategory       AS "Tax Category",
+          taxType           AS "Tax Category",
           rate              AS "GST Rate",
           cgstRate          AS "CGST Rate",
           sgstRate          AS "SGST Rate",
@@ -178,7 +171,7 @@ export class DataExportService {
           cessRate          AS "Cess Rate",
           CASE WHEN isActive = 1 THEN 'TRUE' ELSE 'FALSE' END AS "Active"
         FROM TaxRate
-        ORDER BY taxCode
+        ORDER BY name
       `));
     }
 
@@ -190,10 +183,12 @@ export class DataExportService {
           p.name            AS "Product Name",
           p.productType     AS "Product Type",
           p.sku             AS "SKU",
+          p.weight          AS "Weight",
+          p.weightUnit      AS "Weight Unit",
           p.description     AS "Description",
           p.hsnSacCode      AS "HSN/SAC",
           u.shortName       AS "Base UOM Code",
-          t.taxCode         AS "Tax Code",
+          t.name         AS "Tax Code",
           b.name            AS "Brand",
           c.name            AS "Category",
           CASE WHEN p.trackInventory = 1 THEN 'TRUE' ELSE 'FALSE' END AS "Track Inventory",
@@ -242,12 +237,11 @@ export class DataExportService {
           pp.purchasePrice         AS "Purchase Price",
           pp.mrp                   AS "MRP",
           pp.wholesalePrice        AS "Wholesale Price",
-          pp.minimumSellingPrice   AS "Minimum Selling Price",
+          NULL                     AS "Minimum Selling Price",
           CASE WHEN pp.isActive = 1 THEN 'TRUE' ELSE 'FALSE' END AS "Active"
         FROM ProductPrice pp
         JOIN Product p        ON pp.productId    = p.id
-        JOIN ProductUOM pu    ON pp.productUomId = pu.id
-        JOIN UnitOfMeasure u  ON pu.uomId        = u.id
+        JOIN UnitOfMeasure u  ON u.id = COALESCE(pp.uomId, p.primaryUnitId)
         ORDER BY p.productCode, u.shortName
       `));
     }
@@ -330,22 +324,22 @@ export class DataExportService {
     if (isFull || isInv) {
       addSheet('OPENING_STOCK', query(`
         SELECT
-          iob.referenceNumber   AS "Reference",
-          iob.openingDate       AS "Opening Date",
+          COALESCE(iob.reference, iob.id)   AS "Reference",
+          iob.recordedAt       AS "Opening Date",
           p.productCode         AS "Product Code",
-          iob.quantity          AS "Transaction Quantity",
+          COALESCE(iob.transactionQuantity, iob.quantity) AS "Transaction Quantity",
           u.shortName           AS "UOM Code",
           iob.conversionFactor  AS "Conversion Factor",
           iob.baseQuantity      AS "Base Quantity",
           iob.unitCost          AS "Unit Cost",
-          iob.batchNumber       AS "Batch",
-          iob.manufacturingDate AS "Mfg Date",
-          iob.expiryDate        AS "Expiry Date",
-          iob.notes             AS "Notes"
+          NULL                  AS "Batch",
+          NULL                  AS "Mfg Date",
+          NULL                  AS "Expiry Date",
+          NULL                  AS "Notes"
         FROM InventoryOpeningBalance iob
         JOIN Product p            ON iob.productId        = p.id
         LEFT JOIN UnitOfMeasure u ON iob.transactionUomId = u.id
-        ORDER BY iob.openingDate, p.productCode
+        ORDER BY iob.recordedAt, p.productCode
       `));
     }
 
@@ -381,19 +375,19 @@ export class DataExportService {
     if (isFull || isInv) {
       addSheet('STOCK_ADJUSTMENTS', query(`
         SELECT
-          ia.referenceNumber  AS "Reference",
-          ia.adjustmentDate   AS "Date",
+          ia.adjustmentNumber  AS "Reference",
+          ia.occurredAt   AS "Date",
           p.productCode       AS "Product Code",
-          ial.quantity        AS "Quantity",
+          ABS(COALESCE(ial.transactionQuantity, ial.differenceQuantity)) AS "Quantity",
           u.shortName         AS "UOM Code",
-          ial.adjustmentType  AS "Adjustment Type",
-          ial.reason          AS "Reason",
+          ia.adjustmentType   AS "Adjustment Type",
+          ia.reasonCode       AS "Reason",
           ia.notes            AS "Notes"
         FROM InventoryAdjustmentLine ial
-        JOIN InventoryAdjustment ia   ON ial.inventoryAdjustmentId = ia.id
+        JOIN InventoryAdjustment ia   ON ial.adjustmentId = ia.id
         JOIN Product p                ON ial.productId             = p.id
         LEFT JOIN UnitOfMeasure u     ON ial.transactionUomId      = u.id
-        ORDER BY ia.adjustmentDate DESC, p.productCode
+        ORDER BY ia.occurredAt DESC, p.productCode
       `));
     }
 
@@ -421,12 +415,12 @@ export class DataExportService {
         SELECT
           pi.purchaseNumber   AS "Purchase No",
           p.productCode       AS "Product Code",
-          pil.quantity        AS "Transaction Qty",
+          COALESCE(pil.transactionQuantity, pil.quantity) AS "Transaction Qty",
           u.shortName         AS "UOM",
           pil.conversionFactor AS "Historical Conversion Factor",
           pil.baseQuantity    AS "Base Qty",
-          pil.unitCost        AS "Unit Cost",
-          pil.taxRate         AS "Tax",
+          pil.unitPrice        AS "Unit Cost",
+          pil.taxRateSnapshot AS "Tax",
           pil.discountAmount  AS "Discount",
           pil.lineTotal       AS "Line Total"
         FROM PurchaseInvoiceLine pil
@@ -444,14 +438,14 @@ export class DataExportService {
           si.invoiceNumber        AS "Invoice No",
           si.invoiceDate          AS "Posted At",
           c.customerCode          AS "Customer Code",
-          si.customerNameSnapshot AS "Customer Name",
+          c.name AS "Customer Name",
           si.status               AS "Status",
           si.paymentStatus        AS "Payment Status",
-          si.subTotal             AS "Subtotal",
-          si.discountAmount       AS "Discount",
+          si.subtotal             AS "Subtotal",
+          (si.lineDiscountTotal + si.invoiceDiscountTotal) AS "Discount",
           si.taxableAmount        AS "Taxable",
-          si.cgstAmount           AS "CGST",
-          si.sgstAmount           AS "SGST",
+          si.cgstTotal           AS "CGST",
+          si.sgstTotal           AS "SGST",
           si.roundOff             AS "RoundOff",
           si.grandTotal           AS "GrandTotal",
           si.paidAmount           AS "Paid",
@@ -471,13 +465,13 @@ export class DataExportService {
           si.invoiceNumber         AS "Invoice No",
           p.productCode            AS "Product Code",
           sil.productNameSnapshot  AS "Product Name Snapshot",
-          sil.quantity             AS "Transaction Qty",
+          COALESCE(sil.transactionQuantity, sil.quantity) AS "Transaction Qty",
           u.shortName              AS "UOM",
           sil.conversionFactor     AS "Historical Conversion Factor",
           sil.baseQuantity         AS "Base Qty",
           sil.unitPrice            AS "Unit Price",
           sil.discountAmount       AS "Discount",
-          sil.taxRate              AS "GST",
+          sil.taxRateSnapshot      AS "GST",
           sil.taxableAmount        AS "Taxable",
           sil.cgstAmount           AS "CGST",
           sil.sgstAmount           AS "SGST",
@@ -512,16 +506,16 @@ export class DataExportService {
       addSheet('CUSTOMER_LEDGER', query(`
         SELECT
           c.customerCode      AS "Customer Code",
-          cle.entryDate       AS "Date",
+          cle.occurredAt       AS "Date",
           cle.entryType       AS "Entry Type",
-          cle.documentNumber  AS "Invoice Reference",
+          cle.referenceNumber  AS "Invoice Reference",
           cle.debitAmount     AS "Debit",
           cle.creditAmount    AS "Credit",
           cle.referenceNumber AS "Reference",
-          cle.description     AS "Description"
+          cle.notes     AS "Description"
         FROM CustomerLedgerEntry cle
         JOIN Customer c ON cle.customerId = c.id
-        ORDER BY cle.entryDate DESC, c.customerCode
+        ORDER BY cle.occurredAt DESC, c.customerCode
       `));
     }
 

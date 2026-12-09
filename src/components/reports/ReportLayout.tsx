@@ -1,9 +1,9 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Download, Play, RotateCcw, X } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { ReportCell, ReportColumn, ReportDocument, ReportId, ReportPage, ReportReference, ReportRequest, ReportRow } from '../../../shared/models/report-workspace';
 import { REPORT_VIEWS } from '../../../shared/models/report-workspace';
-import { Button, DatePicker, EmptyState, ErrorState, FormField, Input, LoadingState, Modal, Pagination, Select, StatusBadge, SummaryCard, Toast } from '../ui';
+import { Button, DatePicker, EmptyState, ErrorState, FormField, Input, LoadingState, Modal, Pagination, Select, StatusBadge, SummaryCard, Toast, formatDateDisplay, formatDateTimeDisplay } from '../ui';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const quantity = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 });
@@ -13,6 +13,10 @@ export function reportValue(value: ReportCell | undefined, format?: ReportColumn
   if (format === 'money' && typeof value === 'number') return currency.format(value);
   if (format === 'quantity' && typeof value === 'number') return quantity.format(value);
   if (format === 'status') return <StatusBadge status={String(value)} />;
+  if (typeof value === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return formatDateDisplay(value);
+    if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(value.trim())) return formatDateTimeDisplay(value);
+  }
   return value;
 }
 

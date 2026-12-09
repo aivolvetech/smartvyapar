@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCircle2, Inbox, Loader2, MoreVertical, X } from 'lucide-react';
 import { Button } from './Controls';
+import { useEscapeLayer } from '../../utils/escapeNavigation';
 
 export interface DropdownMenuItem {
   key: string;
@@ -25,6 +26,11 @@ export function DropdownMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
+  useEscapeLayer('dropdown', open, () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  });
+
   useEffect(() => {
     if (!open) return;
     const position = () => {
@@ -47,10 +53,7 @@ export function DropdownMenu({
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-        triggerRef.current?.focus();
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         const buttons = Array.from(menuRef.current?.querySelectorAll('button:not(:disabled)') ?? []) as HTMLButtonElement[];
         if (!buttons.length) return;
         e.preventDefault();
@@ -134,14 +137,9 @@ export function Modal({
   maxWidth?: number;
   dismissible?: boolean;
 }) {
-  useEffect(() => {
-    if (!open || !dismissible) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, dismissible]);
+  useEscapeLayer('modal', open && dismissible, onClose);
+
+  useEscapeLayer('modal', open, onClose);
 
   if (!open) return null;
   return createPortal(
@@ -171,6 +169,8 @@ export function Drawer({
   onClose: () => void;
   children: ReactNode;
 }) {
+  useEscapeLayer('modal', open, onClose);
+
   if (!open) return null;
   return createPortal(
     <div className="sv-backdrop" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

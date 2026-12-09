@@ -1,4 +1,7 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { convertToBaseQuantity } from '../../../shared/models/base-quantity';
+import { calculateLineWeight, formatTotalWeight, formatWeight, type LineWeight } from '../../../shared/models/weight';
+import { calculateSalesLineDiscount } from '../../../shared/models/sales-line-discount';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2, Download, Eye, FileSpreadsheet, FileText, Lock, Pencil, Plus, RefreshCw, ShoppingBag, Trash2, Upload, XCircle,
 } from 'lucide-react';
@@ -6,16 +9,67 @@ import {
   SalesOrderDetail, SalesOrderInput, SalesOrderLine, SalesOrderLineInput, SalesOrderRequest, SalesOrderStatus, SalesOrderSummary,
 } from '../../../shared/models/sales-order';
 import { SALES_CSV_COLUMNS } from '../../../shared/types/transaction-csv';
+import { resolvePlaceOfSupply } from '../../../shared/models/indian-states';
+import {
+  buildHsnGstSummary, calculateFreightAllocation, DEFAULT_FREIGHT_CONFIG, type FreightConfig,
+} from '../../../shared/models/freight';
 import TransactionCsvWizard from '../import/TransactionCsvWizard';
 import { saveCsv } from '../import/saveCsv';
 import {
-  Button, ConfirmationDialog, CustomerLookup, CustomerLookupRecord, DataColumn, DataTable, DatePicker,
-  DocumentLineEditor, DocumentTotals, DropdownMenu, EmptyState, ErrorState, FilterBar, FormField, FormSection,
-  GSTSummary, Input, LoadingState, PageHeader, Pagination, ProductLookup, ProductLookupRecord, Select,
-  StatusBadge, StickyActionFooter, SummaryCard, Tabs, Textarea, Toast,
+  ActivityTimeline, BackToListButton, Button, ConfirmationDialog, CustomerLookup, CustomerLookupRecord, DataColumn,
+  DataTable, DatePicker, DocumentLineEditor, DocumentTotals, DropdownMenu, EmptyState, ErrorState, FilterBar,
+  FinancialSummary, FormField, FormSection, HsnGstSummaryCard, Input, LoadingState, PageHeader, PageLayout, PageSection,
+  Pagination, PlaceOfSupplyLookup, ProductLookup, ProductLookupRecord, RecordDetailsCard, RecordHeader, Select, StatusBadge,
+  StickyActionFooter, SummaryCard, SummaryGrid, Tabs, Textarea, Toast, TransactionLayout, formatDateDisplay,
+  formatDateTimeDisplay,
 } from '../ui';
+import { useEscapeLayer } from '../../utils/escapeNavigation';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+const linePriceKey = (line: SalesOrderLineInput) =>
+  JSON.stringify([line.productCode.trim().toLowerCase(), line.uom.trim().toLowerCase()]);
+const quoteRateKey = (order: SalesOrderInput, line: SalesOrderLineInput) =>
+  JSON.stringify([order.retailerCode.trim().toLowerCase(), order.orderDate, linePriceKey(line)]);
+
+type Preview = { totalPaise: number; lines: SalesOrderLine[] };
+
+function calculateOrderLineAmounts(line: SalesOrderLineInput, pricePaise: number, retailerDiscount = 0) {
+  const percent = Math.min(100, (line.discountPercent ?? retailerDiscount) + (line.extraDiscountPercent ?? 0));
+  const { grossPaise, discountPaise } = calculateSalesLineDiscount(
+    pricePaise, line.quantity || 0, 'PERCENT', percent, line.extraDiscountAmount,
+  );
+  const appliedDiscount = Math.min(grossPaise, discountPaise);
+  return { gross: grossPaise / 100, discount: appliedDiscount / 100, taxable: (grossPaise - appliedDiscount) / 100 };
+}
+
+function DiscountInput({
+  label, value, onValueChange, max, width,
+}: {
+  label: string;
+  value: number;
+  onValueChange: (value: number) => void;
+  max?: number;
+  width?: number;
+}) {
+  const [draft, setDraft] = useState<string>();
+  const decimal = max === undefined ? /^\d*(?:\.\d{0,2})?$/ : /^\d*(?:\.\d*)?$/;
+  return <Input
+    aria-label={label}
+    type="text"
+    inputMode="decimal"
+    style={width ? { width, textAlign: 'right' } : undefined}
+    value={draft ?? (value || '')}
+    onChange={(event) => {
+      const text = event.target.value;
+      const number = Number(text);
+      if (!decimal.test(text) || (text !== '.' && (!Number.isFinite(number) || number > (max ?? Infinity)))) return;
+      setDraft(text);
+      onValueChange(number || 0);
+    }}
+    onBlur={() => setDraft(undefined)}
+  />;
+}
+
 const emptyLine = (): SalesOrderLineInput => ({ productCode: '', uom: '', quantity: 1 });
 const emptyOrder = (): SalesOrderInput => ({
   retailerCode: '',
@@ -54,7 +108,9 @@ export default function SalesOrderModule({
   const [details, setDetails] = useState<SalesOrderDetail>();
   const [form, setForm] = useState<SalesOrderInput>(emptyOrder);
   const [stockLocation, setStockLocation] = useState('Main Warehouse');
-  const [quote, setQuote] = useState<{ totalPaise: number; lines: SalesOrderLine[] }>();
+  const [quote, setQuote] = useState<{ result: Preview; form: SalesOrderInput; inputs: SalesOrderLineInput[] }>();
+  const [quotedProducts, setQuotedProducts] = useState(new Map<string, SalesOrderLine>());
+  const previewSequence = useRef(0);
   const [rows, setRows] = useState<SalesOrderSummary[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<OrderTab>(initialStatus);
@@ -80,6 +136,7 @@ export default function SalesOrderModule({
   const [products, setProducts] = useState<ProductLookupRecord[]>([]);
   const [selectedCustomerOutstanding, setSelectedCustomerOutstanding] = useState<number | null>(null);
   const [shopState, setShopState] = useState<string>('');
+  const [shopFreightConfig, setShopFreightConfig] = useState<FreightConfig>(DEFAULT_FREIGHT_CONFIG);
 
   useEffect(() => {
     setStatus(initialStatus);
@@ -90,15 +147,41 @@ export default function SalesOrderModule({
   useEffect(() => {
     let active = true;
     void Promise.all([
-      window.smartVyapar.getCustomers?.({ pageSize: 250, isActive: true }),
-      window.smartVyapar.listProducts?.({ page: 1, pageSize: 250, sortBy: 'name', sortDirection: 'ASC', isActive: true }),
+      window.smartVyapar.getCustomers?.({ pageSize: 200, isActive: true }),
+      window.smartVyapar.listProducts?.({ page: 1, pageSize: 200, sortBy: 'name', sortDirection: 'ASC', isActive: true }),
       window.smartVyapar.getShop?.(),
     ])
-      .then(([custRes, prodRes, shopRes]) => {
+      .then(async ([custRes, prodRes, shopRes]) => {
         if (!active) return;
         if (custRes?.success && custRes.data?.items) setCustomers(custRes.data.items);
-        if (prodRes?.success && prodRes.data?.items) setProducts(prodRes.data.items as unknown as ProductLookupRecord[]);
-        if (shopRes?.success && shopRes.data?.address) setShopState(shopRes.data.address);
+        if (prodRes?.success && prodRes.data?.items) {
+          const allProducts: ProductLookupRecord[] = [...prodRes.data.items];
+          const totalPages = prodRes.data.pagination?.totalPages ?? 1;
+          for (let pg = 2; pg <= totalPages && pg <= 10; pg += 1) {
+            const nextRes = await window.smartVyapar.listProducts?.({
+              page: pg,
+              pageSize: 200,
+              sortBy: 'name',
+              sortDirection: 'ASC',
+              isActive: true,
+            });
+            if (!active) return;
+            if (nextRes?.success && nextRes.data?.items?.length) {
+              allProducts.push(...nextRes.data.items);
+            }
+          }
+          setProducts(allProducts);
+        }
+        if (shopRes?.success && shopRes.data) {
+          if (shopRes.data.address) setShopState(shopRes.data.address);
+          setShopFreightConfig({
+            freightEnabled: shopRes.data.freightEnabled ?? true,
+            freightTaxTreatment: shopRes.data.freightTaxTreatment ?? 'INCLUDED_IN_GOODS',
+            freightSacCode: shopRes.data.freightSacCode ?? '996511',
+            freightUom: shopRes.data.freightUom ?? 'SER',
+            freightGstRate: Number(shopRes.data.freightGstRate ?? 0),
+          });
+        }
       })
       .catch(() => {
         /* Master lookup preload failure will surface on user action if needed */
@@ -169,6 +252,15 @@ export default function SalesOrderModule({
     setRoute(next);
   }
 
+  useEscapeLayer('detail', route === 'DETAIL' && !cancelling && !confirmInvoiceOrder, () => navigate('LIST'));
+  useEscapeLayer('edit', route === 'FORM' || route === 'IMPORT', () => {
+    if (route === 'FORM' && window.confirm('Discard unsaved sales order changes and return to list?')) {
+      navigate('LIST');
+    } else if (route === 'IMPORT') {
+      navigate('LIST');
+    }
+  });
+
   function open(id: string) {
     void perform(async () => {
       setDetails(await call<SalesOrderDetail>({ action: 'get', id }));
@@ -186,19 +278,32 @@ export default function SalesOrderModule({
           deliveryDate: order.deliveryDate,
           salesperson: order.salesperson,
           paymentTerms: order.paymentTerms,
+          placeOfSupply: order.placeOfSupply ?? '',
+          freightAmount: order.freightAmount ?? 0,
           notes: order.notes,
           retailerDiscountPercent: order.retailerDiscountPercent ?? 0,
-          lines: order.lines.length ? order.lines : [emptyLine()],
+          lines: order.lines.length
+            ? order.lines.map((l) => ({
+                productCode: l.productCode,
+                uom: l.uom,
+                quantity: l.quantity,
+                discountPercent: l.discountPercent ?? order.retailerDiscountPercent ?? 0,
+                extraDiscountPercent: l.extraDiscountPercent ?? 0,
+                extraDiscountAmount: l.extraDiscountAmount ?? 0,
+              }))
+            : [emptyLine()],
         }
       : emptyOrder();
     setForm(nextForm);
+    previewSequence.current += 1;
     setQuote(undefined);
+    setQuotedProducts(new Map());
     navigate('FORM');
   }
 
   function update(patch: Partial<SalesOrderInput>) {
+    previewSequence.current += 1;
     setForm((previous) => ({ ...previous, ...patch }));
-    setQuote(undefined);
   }
 
   function updateLine(index: number, change: Partial<SalesOrderLineInput>) {
@@ -211,7 +316,7 @@ export default function SalesOrderModule({
     update({
       lines: [
         ...form.lines,
-        { ...emptyLine(), discountPercent: form.retailerDiscountPercent ?? 0, extraDiscountPercent: 0 },
+        { ...emptyLine(), discountPercent: form.retailerDiscountPercent ?? 0, extraDiscountPercent: 0, extraDiscountAmount: 0 },
       ],
     });
   }
@@ -225,37 +330,137 @@ export default function SalesOrderModule({
       product?.baseUnit?.shortName ||
       product?.units?.find((u) => u.isBaseUnit)?.shortName ||
       product?.units?.[0]?.shortName ||
+      product?.unitShortName ||
       'PCS';
-    const existingDisc = form.lines[index]?.discountPercent;
+    const currentLine = form.lines[index];
+    const discPct = currentLine?.discountPercent ?? form.retailerDiscountPercent ?? 0;
+    const extraPct = currentLine?.extraDiscountPercent ?? 0;
+    const extraAmt = currentLine?.extraDiscountAmount ?? 0;
+
+    // Merge into existing identical product/UOM/discount row instead of creating duplicates
+    const dupIndex = form.lines.findIndex(
+      (l, idx) =>
+        idx !== index &&
+        l.productCode.trim().toLowerCase() === productCode.trim().toLowerCase() &&
+        (l.uom || defaultUom).trim().toLowerCase() === defaultUom.trim().toLowerCase() &&
+        (l.discountPercent ?? form.retailerDiscountPercent ?? 0) === discPct &&
+        (l.extraDiscountPercent ?? 0) === extraPct &&
+        (l.extraDiscountAmount ?? 0) === extraAmt,
+    );
+
+    if (dupIndex >= 0) {
+      const mergedQty = (Number(form.lines[dupIndex].quantity) || 0) + (Number(currentLine?.quantity) || 1);
+      const nextLines = form.lines
+        .map((l, idx) => (idx === dupIndex ? { ...l, quantity: mergedQty, extraDiscountAmount: (l.extraDiscountAmount ?? 0) + extraAmt } : l))
+        .filter((_, idx) => idx !== index || form.lines.length === 1);
+      if (form.lines.length === 1) {
+        nextLines[0] = { ...nextLines[0], productCode, uom: defaultUom, discountPercent: discPct };
+      }
+      update({ lines: nextLines });
+      setToast(`Merged quantity into existing ${productCode} line.`);
+      return;
+    }
+
     updateLine(index, {
       productCode,
       uom: defaultUom,
-      discountPercent: existingDisc ?? form.retailerDiscountPercent ?? 0,
+      discountPercent: discPct,
     });
   }
 
-  // Auto-refresh price & stock preview when form lines are valid
+  const refreshQuote = useCallback(async (source: SalesOrderInput, lines: SalesOrderLineInput[], id?: string) => {
+    const sequence = ++previewSequence.current;
+    try {
+      const result = await call<Preview>({ action: 'preview', input: { ...source, lines }, id });
+      if (previewSequence.current !== sequence) return;
+      setQuote({ result, form: source, inputs: lines });
+      setQuotedProducts((previous) => {
+        const next = new Map(previous);
+        for (const line of result.lines) next.set(quoteRateKey(source, line), line);
+        return next;
+      });
+    } catch (error) {
+      if (previewSequence.current === sequence) throw error;
+    }
+  }, []);
+
   useEffect(() => {
-    if (route !== 'FORM') return;
-    const ready =
-      Boolean(form.retailerCode.trim()) &&
-      form.lines.length > 0 &&
-      form.lines.every((l) => l.productCode.trim() && l.uom.trim() && l.quantity > 0);
-    if (!ready) return;
+    if (route !== 'FORM' || !form.retailerCode.trim()) return;
+    const completeLines = form.lines.filter((line) => line.productCode.trim());
+    if (!completeLines.length || completeLines.some((line) => !line.uom.trim() || !(line.quantity > 0))) return;
+    const scheduledSequence = previewSequence.current;
 
     const timer = window.setTimeout(() => {
-      void call<{ totalPaise: number; lines: SalesOrderLine[] }>({
-        action: 'preview',
-        input: form,
-        id: details?.id,
-      })
-        .then((res) => setQuote(res))
-        .catch(() => {
-          /* Manual Check Price and Stock shows detailed error if invalid */
-        });
+      if (previewSequence.current !== scheduledSequence) return;
+      void refreshQuote(form, completeLines, details?.id).catch(() => {
+        // The manual refresh and save surface validation errors.
+      });
     }, 350);
-    return () => window.clearTimeout(timer);
-  }, [route, form, details?.id]);
+    return () => {
+      window.clearTimeout(timer);
+      previewSequence.current += 1;
+    };
+  }, [route, form, details?.id, refreshQuote]);
+
+  const selectedProductIds = products
+    .filter((product) => route === 'FORM' && form.lines.some((line) => line.productCode === product.productCode))
+    .map((product) => product.id).join(',');
+  useEffect(() => {
+    if (!selectedProductIds) return;
+    let active = true;
+    for (const id of selectedProductIds.split(',')) {
+      if (products.find((product) => product.id === id)?.units) continue;
+      void window.smartVyapar.getProductById(id).then((response) => {
+        if (!active || !response.success || !response.data) return;
+        const product = response.data;
+        setProducts((previous) => previous.map((item) => item.id !== id ? item : {
+          ...item,
+          units: product.allowedUoms.filter((unit) => unit.isActive && unit.salesAllowed).map((unit) => ({
+            unitId: unit.uomId,
+            shortName: unit.uomCode,
+            unitName: unit.uomName,
+            isBaseUnit: unit.isBaseUOM,
+            conversionFactor: unit.conversionFactor,
+            decimalAllowed: unit.decimalAllowed,
+            decimalPlaces: unit.decimalPlaces,
+          })),
+        }));
+      }).catch(() => { /* List pricing and the server quote remain available. */ });
+    }
+    return () => { active = false; };
+  }, [selectedProductIds]);
+
+  const currentQuote = quote?.form === form ? quote : undefined;
+  const orderLines = useMemo(() => form.lines.map((line) => {
+    const product = products.find((item) => item.productCode === line.productCode);
+    const key = linePriceKey(line);
+    const quoted = quotedProducts.get(quoteRateKey(form, line));
+    const saved = details?.lines.find((item) => linePriceKey(item) === key);
+    const uom = line.uom.trim().toLowerCase();
+    const selectedUnit = product?.units?.find((unit) => unit.shortName.toLowerCase() === uom);
+    const factor = selectedUnit?.conversionFactor
+      ?? (product?.unitShortName?.toLowerCase() === uom ? 1 : undefined);
+    const sellingPrice = product?.sellingPrice ?? product?.prices?.find((price) => price.priceType === 'SELLING')?.price;
+    const savedRate = details?.retailerCode === form.retailerCode && details.orderDate === form.orderDate
+      ? saved?.pricePaise : undefined;
+    const pricePaise = quoted?.pricePaise ?? savedRate
+      ?? (sellingPrice == null ? undefined : Math.round(sellingPrice * (factor ?? 1) * 100));
+    const currentLineQuote = currentQuote?.result.lines[currentQuote.inputs.indexOf(line)];
+    const amounts = calculateOrderLineAmounts(line, pricePaise ?? 0, form.retailerDiscountPercent);
+    const taxRate = typeof product?.taxRate === 'number' ? product.taxRate : product?.taxRate?.rate ?? saved?.gstRate ?? 0;
+    let weight: LineWeight | undefined = currentLineQuote ?? (saved?.quantity === line.quantity ? saved : undefined);
+    if (!currentLineQuote && product && factor && line.quantity > 0) {
+      try {
+        weight = calculateLineWeight(product, convertToBaseQuantity(
+          line.quantity, factor, selectedUnit?.decimalAllowed ?? true, selectedUnit?.decimalPlaces ?? 6,
+        ));
+      } catch {
+        // The quantity control and server preview handle invalid UOM quantities.
+      }
+    }
+    return { product, quoted, currentLineQuote, pricePaise, ...amounts, taxRate, weight: weight ?? {} };
+  }), [form, products, quotedProducts, currentQuote, details]);
+  const totalWeight = formatTotalWeight(orderLines.map((line) => line.weight));
 
   function save(event: FormEvent, postInvoiceAfterSave = false) {
     event.preventDefault();
@@ -330,27 +535,91 @@ export default function SalesOrderModule({
   const formTotals = useMemo(() => {
     let subtotal = 0;
     let discountTotal = 0;
-    let gstTotal = 0;
-    form.lines.forEach((line, idx) => {
-      const prod = products.find((p) => p.productCode === line.productCode);
-      const qLine = quote?.lines[idx];
-      const rate = qLine ? qLine.pricePaise / 100 : (prod?.prices?.find((pr) => pr.priceType === 'SELLING')?.price ?? 0);
-      const gross = rate * (line.quantity || 0);
-      const discPct = Math.min(100, (line.discountPercent ?? form.retailerDiscountPercent ?? 0) + (line.extraDiscountPercent ?? 0));
-      const disc = (gross * discPct) / 100;
-      const taxable = Math.max(0, gross - disc);
-      const taxPct = typeof prod?.taxRate === 'number' ? prod.taxRate : prod?.taxRate?.rate ?? 0;
-      subtotal += gross;
-      discountTotal += disc;
-      gstTotal += (taxable * taxPct) / 100;
-    });
-    const taxableTotal = Math.max(0, subtotal - discountTotal);
-    const grandTotal = quote ? quote.totalPaise / 100 : taxableTotal + gstTotal;
     const isInterstate = Boolean(
       shopState && selectedCustomer?.state && shopState.toLowerCase() !== selectedCustomer.state.toLowerCase(),
     );
-    return { subtotal, discountTotal, taxableTotal, gstTotal, grandTotal, isInterstate };
-  }, [form.lines, form.retailerDiscountPercent, quote, products, shopState, selectedCustomer]);
+    const hsnInputs: {
+      hsnSac: string;
+      gstRate: number;
+      taxableAmount: number;
+      cgstAmount: number;
+      sgstAmount: number;
+      igstAmount: number;
+      cessAmount: number;
+    }[] = [];
+
+    form.lines.forEach((line, idx) => {
+      const { product: prod, gross, discount: disc, taxable, taxRate: taxPct } = orderLines[idx];
+      const lineTax = (taxable * taxPct) / 100;
+      const cgst = isInterstate ? 0 : lineTax / 2;
+      const sgst = isInterstate ? 0 : lineTax / 2;
+      const igst = isInterstate ? lineTax : 0;
+
+      subtotal += gross;
+      discountTotal += disc;
+      if (line.productCode) {
+        hsnInputs.push({
+          hsnSac: prod?.hsnSacCode || '—',
+          gstRate: taxPct,
+          taxableAmount: taxable,
+          cgstAmount: cgst,
+          sgstAmount: sgst,
+          igstAmount: igst,
+          cessAmount: 0,
+        });
+      }
+    });
+
+    const taxableTotal = Math.max(0, subtotal - discountTotal);
+    const freightAmount = Math.max(0, Number(form.freightAmount ?? 0));
+    let freightCgst = 0;
+    let freightSgst = 0;
+    let freightIgst = 0;
+    let freightTax = 0;
+
+    if (freightAmount > 0 && hsnInputs.length > 0 && shopFreightConfig.freightEnabled) {
+      try {
+        const alloc = calculateFreightAllocation({
+          freightAmount,
+          config: shopFreightConfig,
+          isInterstate,
+          lines: hsnInputs,
+        });
+        freightCgst = alloc.freightCgstAmount;
+        freightSgst = alloc.freightSgstAmount;
+        freightIgst = alloc.freightIgstAmount;
+        freightTax = alloc.freightTaxAmount;
+      } catch {
+        // Invalid freight config will be surfaced by backend preview
+      }
+    }
+
+    const baseGstTotal = hsnInputs.reduce((s, r) => s + r.cgstAmount + r.sgstAmount + r.igstAmount + r.cessAmount, 0);
+    const gstTotal = baseGstTotal + freightTax;
+    const rawTotal = taxableTotal + freightAmount + gstTotal;
+    const rounded = Math.round(rawTotal);
+    const roundOff = Math.round((rounded - rawTotal) * 100) / 100;
+    const grandTotal = currentQuote ? currentQuote.result.totalPaise / 100 : rounded;
+
+    const hsnRows = buildHsnGstSummary({
+      lines: hsnInputs,
+      freight: freightAmount > 0
+        ? {
+            freightAmount,
+            freightTaxTreatment: shopFreightConfig.freightTaxTreatment,
+            freightSacCode: shopFreightConfig.freightSacCode,
+            freightGstRate: shopFreightConfig.freightGstRate,
+            freightCgstAmount: freightCgst,
+            freightSgstAmount: freightSgst,
+            freightIgstAmount: freightIgst,
+            isInterstate,
+          }
+        : undefined,
+      config: shopFreightConfig,
+    });
+
+    return { subtotal, discountTotal, taxableTotal, freightAmount, freightTax, gstTotal, roundOff, grandTotal, isInterstate, hsnRows };
+  }, [form.lines, form.freightAmount, currentQuote, orderLines, shopState, selectedCustomer, shopFreightConfig]);
 
   const columns: DataColumn<SalesOrderSummary>[] = [
     {
@@ -656,28 +925,25 @@ export default function SalesOrderModule({
                     value={form.retailerCode}
                     onSelect={(code, cust) => {
                       const retDisc = cust?.defaultDiscountPercent ?? 0;
+                      const pos = resolvePlaceOfSupply(cust?.state) ?? '';
                       update({
                         retailerCode: code,
                         retailerDiscountPercent: retDisc,
+                        placeOfSupply: pos || form.placeOfSupply || '',
                         lines: form.lines.map((l) => ({ ...l, discountPercent: retDisc })),
                       });
                     }}
                   />
                 </FormField>
                 <FormField label="Retailer Discount (%)">
-                  <Input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.5"
+                  <DiscountInput
+                    label="Retailer Discount (%)"
+                    max={100}
                     value={form.retailerDiscountPercent ?? 0}
-                    onChange={(e) => {
-                      const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
-                      update({
-                        retailerDiscountPercent: val,
-                        lines: form.lines.map((l) => ({ ...l, discountPercent: val })),
-                      });
-                    }}
+                    onValueChange={(value) => update({
+                      retailerDiscountPercent: value,
+                      lines: form.lines.map((line) => ({ ...line, discountPercent: value })),
+                    })}
                   />
                 </FormField>
                 <FormField label="Customer Code">
@@ -776,6 +1042,29 @@ export default function SalesOrderModule({
                     onChange={(e) => update({ paymentTerms: e.target.value })}
                   />
                 </FormField>
+                <FormField label="Place of Supply">
+                  <PlaceOfSupplyLookup
+                    value={form.placeOfSupply ?? ''}
+                    onChange={(next) => update({ placeOfSupply: next })}
+                  />
+                </FormField>
+                <FormField
+                  label="Freight Charges (₹)"
+                  hint={
+                    shopFreightConfig.freightEnabled
+                      ? `${shopFreightConfig.freightTaxTreatment.replaceAll('_', ' ')} (${shopFreightConfig.freightSacCode} · ${shopFreightConfig.freightUom})`
+                      : 'Disabled in Invoice Settings'
+                  }
+                >
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    disabled={!shopFreightConfig.freightEnabled}
+                    value={form.freightAmount ?? 0}
+                    onChange={(e) => update({ freightAmount: Math.max(0, Number(e.target.value) || 0) })}
+                  />
+                </FormField>
               </div>
               <div style={{ marginTop: 14 }}>
                 <FormField label="Remarks">
@@ -796,7 +1085,7 @@ export default function SalesOrderModule({
                   <Button
                     onClick={() =>
                       void perform(async () => {
-                        setQuote(await call({ action: 'preview', input: form, id: details?.id }));
+                        await refreshQuote(form, form.lines, details?.id);
                         setToast('Price and stock refreshed.');
                       })
                     }
@@ -817,9 +1106,11 @@ export default function SalesOrderModule({
                   { label: 'Available Stock', align: 'right' },
                   { label: 'UOM' },
                   { label: 'Quantity', align: 'right' },
+                  { label: 'Wt', align: 'right' },
                   { label: 'Rate', align: 'right' },
                   { label: 'Retailer Disc %', align: 'right' },
                   { label: 'Extra Disc %', align: 'right' },
+                  { label: 'Extra Disc ₹', align: 'right' },
                   { label: 'Taxable', align: 'right' },
                   { label: 'GST %', align: 'right' },
                   { label: 'Line Total', align: 'right' },
@@ -833,30 +1124,23 @@ export default function SalesOrderModule({
                 }
               >
                 {form.lines.map((line, index) => {
-                  const prod = products.find((p) => p.productCode === line.productCode);
-                  const qLine = quote?.lines[index];
+                  const { product: prod, quoted: qLine, currentLineQuote, pricePaise, taxable, taxRate, weight } = orderLines[index];
                   const uomOptions = prod
                     ? Array.from(
                         new Map(
                           [
                             ...(prod.baseUnit ? [{ code: prod.baseUnit.shortName, label: `${prod.baseUnit.name} (${prod.baseUnit.shortName})` }] : []),
                             ...(prod.units ?? []).map((u) => ({ code: u.shortName, label: `${u.unitName} (${u.shortName})` })),
-                          ].map((u) => [u.code, u]),
+                            ...(line.uom ? [{ code: line.uom, label: line.uom }] : []),
+                          ].map((u) => [u.code.toLowerCase(), u]),
                         ).values(),
                       )
                     : line.uom
                       ? [{ code: line.uom, label: line.uom }]
                       : [];
-                  const rate = qLine
-                    ? qLine.pricePaise / 100
-                    : (prod?.prices?.find((pr) => pr.priceType === 'SELLING')?.price ?? 0);
-                  const gross = rate * (line.quantity || 0);
-                  const lineDiscPct = line.discountPercent ?? form.retailerDiscountPercent ?? 0;
-                  const extraDiscPct = line.extraDiscountPercent ?? 0;
-                  const effectiveDiscPct = Math.min(100, lineDiscPct + extraDiscPct);
-                  const taxable = Math.max(0, gross - (gross * effectiveDiscPct) / 100);
-                  const taxRate = typeof prod?.taxRate === 'number' ? prod.taxRate : prod?.taxRate?.rate ?? 0;
-                  const lineTotal = qLine ? qLine.amount : taxable * (1 + taxRate / 100);
+                  const selectedUomValue =
+                    uomOptions.find((u) => u.code.toLowerCase() === (line.uom || '').toLowerCase())?.code ?? line.uom;
+                  const lineTotal = currentLineQuote?.amount ?? taxable * (1 + taxRate / 100);
 
                   return (
                     <tr key={index}>
@@ -864,10 +1148,11 @@ export default function SalesOrderModule({
                         <ProductLookup
                           products={products}
                           value={line.productCode}
+                          fallbackLabel={qLine?.productName || details?.lines.find((dl) => dl.productCode === line.productCode)?.productName}
                           onSelect={(code, p) => selectProductForLine(index, code, p)}
                         />
-                        {prod?.hsnCode && (
-                          <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 3 }}>HSN: {prod.hsnCode}</div>
+                        {prod?.hsnSacCode && (
+                          <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 3 }}>HSN: {prod.hsnSacCode}</div>
                         )}
                       </td>
                       <td className="sv-num">
@@ -877,7 +1162,7 @@ export default function SalesOrderModule({
                         <Select
                           aria-label={`UOM ${index + 1}`}
                           required
-                          value={line.uom}
+                          value={selectedUomValue}
                           onChange={(e) => updateLine(index, { uom: e.target.value })}
                         >
                           <option value="">Select UOM</option>
@@ -900,36 +1185,22 @@ export default function SalesOrderModule({
                           onChange={(e) => updateLine(index, { quantity: e.target.valueAsNumber })}
                         />
                       </td>
-                      <td className="sv-num">{currency.format(rate)}</td>
-                      <td className="sv-num" style={{ width: 92 }}>
-                        <Input
-                          aria-label={`Retailer Discount % ${index + 1}`}
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.5"
-                          style={{ width: 82, textAlign: 'right' }}
-                          value={lineDiscPct}
-                          onChange={(e) => {
-                            const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
-                            updateLine(index, { discountPercent: val });
-                          }}
-                        />
+                      <td className="sv-num">{formatWeight(weight)}</td>
+                      <td className="sv-num">{pricePaise == null ? '—' : currency.format(pricePaise / 100)}</td>
+                      <td className="sv-num">
+                        <DiscountInput label={`Retailer Discount % ${index + 1}`} max={100} width={82}
+                          value={line.discountPercent ?? form.retailerDiscountPercent ?? 0}
+                          onValueChange={(value) => updateLine(index, { discountPercent: value })} />
                       </td>
-                      <td className="sv-num" style={{ width: 92 }}>
-                        <Input
-                          aria-label={`Extra Discount % ${index + 1}`}
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.5"
-                          style={{ width: 82, textAlign: 'right' }}
-                          value={extraDiscPct}
-                          onChange={(e) => {
-                            const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
-                            updateLine(index, { extraDiscountPercent: val });
-                          }}
-                        />
+                      <td className="sv-num">
+                        <DiscountInput label={`Extra Discount % ${index + 1}`} max={100} width={82}
+                          value={line.extraDiscountPercent ?? 0}
+                          onValueChange={(value) => updateLine(index, { extraDiscountPercent: value })} />
+                      </td>
+                      <td className="sv-num">
+                        <DiscountInput label={`Extra Discount ₹ ${index + 1}`} width={92}
+                          value={line.extraDiscountAmount ?? 0}
+                          onValueChange={(value) => updateLine(index, { extraDiscountAmount: value })} />
                       </td>
                       <td className="sv-num">{currency.format(taxable)}</td>
                       <td className="sv-num">{taxRate}%</td>
@@ -951,20 +1222,20 @@ export default function SalesOrderModule({
               </DocumentLineEditor>
             </FormSection>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 16, marginBottom: 24 }}>
-              <GSTSummary
-                taxableAmount={currency.format(formTotals.taxableTotal)}
-                cgst={!formTotals.isInterstate ? currency.format(formTotals.gstTotal / 2) : undefined}
-                sgst={!formTotals.isInterstate ? currency.format(formTotals.gstTotal / 2) : undefined}
-                igst={formTotals.isInterstate ? currency.format(formTotals.gstTotal) : undefined}
-                note="Tax breakdown is estimated from product tax slabs; authoritative totals are validated on save."
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginBottom: 24 }}>
+              <HsnGstSummaryCard
+                rows={formTotals.hsnRows}
+                note="HSN / SAC breakdown includes configured freight treatment; authoritative totals are validated on save."
               />
               <DocumentTotals
                 rows={[
+                  ...(totalWeight ? [{ label: 'Total Weight', value: totalWeight }] : []),
                   { label: 'Subtotal', value: currency.format(formTotals.subtotal) },
                   { label: 'Discount', value: currency.format(formTotals.discountTotal) },
                   { label: 'Taxable Amount', value: currency.format(formTotals.taxableTotal) },
+                  ...(formTotals.freightAmount > 0 ? [{ label: 'Freight Charges', value: currency.format(formTotals.freightAmount) }] : []),
                   { label: 'Total GST', value: currency.format(formTotals.gstTotal) },
+                  { label: 'Round Off', value: currency.format(formTotals.roundOff) },
                 ]}
                 grandTotalValue={currency.format(formTotals.grandTotal)}
               />
@@ -993,173 +1264,353 @@ export default function SalesOrderModule({
         </form>
       )}
 
-      {route === 'DETAIL' && details && (
-        <>
-          <PageHeader
-            group="Sales"
-            title={`Order ${details.reference}`}
-            description={`${details.retailerName} · ${details.orderDate}`}
-            actions={
-              <>
-                <Button onClick={() => navigate('LIST')}>Back to List</Button>
-                {details.invoiceId && onCreateReturn && ['INVOICED', 'DISPATCHED', 'CLOSED'].includes(details.status) && (
-                  <Button onClick={() => onCreateReturn(details.invoiceId!)}>Create Sales Return</Button>
-                )}
-                {(details.status === 'INVOICED' || details.status === 'CANCELLED') && (
-                  <span className="sv-badge sv-badge-neutral" title="Invoiced and cancelled orders are locked">
-                    <Lock size={13} />
-                    <span>Order Locked</span>
-                  </span>
-                )}
-                {details.status === 'DRAFT' && (
-                  <Button disabled={busy} onClick={() => edit(details)}>
-                    <Pencil size={14} />
-                    <span>Edit Draft</span>
-                  </Button>
-                )}
-                {actions[details.status]
-                  ?.filter(([next]) => !orderEntryOnly || next === 'CONFIRMED')
-                  .map(([next, label]) => (
-                    <Button
-                      key={next}
-                      variant={next === 'CANCELLED' ? 'danger' : 'primary'}
-                      disabled={busy}
-                      onClick={() => {
-                        if (next === 'CANCELLED') {
-                          setCancellationReason('');
-                          setCancelling(true);
-                          return;
-                        }
-                        if (next === 'INVOICED') {
-                          setConfirmInvoiceOrder(details);
-                          return;
-                        }
-                        void perform(async () => {
-                          setDetails(await call<SalesOrderDetail>({ action: 'advance', id: details.id, status: next }));
-                          setToast(`Order updated to ${next}.`);
-                        });
-                      }}
-                    >
-                      {label}
+      {route === 'DETAIL' && details && (() => {
+        const savedTotalWeight = formatTotalWeight(details.lines);
+        const firstEvent = details.history[0];
+        const lastEvent = details.history[details.history.length - 1];
+        const hasInvoiceTotals = details.invoiceGrandTotal !== null && details.invoiceGrandTotal !== undefined;
+        return (
+          <PageLayout>
+            <PageHeader
+              group="Sales"
+              title={`Sales Order ${details.reference}`}
+              description={`${details.retailerName} (${details.retailerCode}) · ${formatDateDisplay(details.orderDate)}`}
+              actions={
+                <>
+                  <BackToListButton label="Back to Orders" onClick={() => navigate('LIST')} />
+                  {details.invoiceId && onCreateReturn && ['INVOICED', 'DISPATCHED', 'CLOSED'].includes(details.status) && (
+                    <Button onClick={() => onCreateReturn(details.invoiceId!)}>Create Sales Return</Button>
+                  )}
+                  {(details.status === 'INVOICED' || details.status === 'CANCELLED') && (
+                    <span className="sv-badge sv-badge-neutral" title="Invoiced and cancelled orders are locked">
+                      <Lock size={13} />
+                      <span>Order Locked</span>
+                    </span>
+                  )}
+                  {details.status === 'DRAFT' && (
+                    <Button disabled={busy} onClick={() => edit(details)}>
+                      <Pencil size={14} />
+                      <span>Edit Draft</span>
                     </Button>
-                  ))}
-              </>
-            }
-          />
-
-          <ErrorState message={error} />
-
-          <div className="sv-kpi-grid">
-            <SummaryCard label="Order Status" value={<StatusBadge status={details.status} />} />
-            <SummaryCard label="Customer" value={details.retailerName} hint={details.retailerCode} />
-            <SummaryCard label="Quoted Total" value={currency.format(details.totalPaise / 100)} />
-            <SummaryCard
-              label="Linked Invoice"
-              value={
-                details.invoiceNumber ? (
-                  onInvoices ? (
-                    <button type="button" className="sv-doc-link" onClick={onInvoices}>
-                      <FileText size={14} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-                      {details.invoiceNumber}
-                    </button>
-                  ) : (
-                    details.invoiceNumber
-                  )
-                ) : (
-                  'Pending'
-                )
+                  )}
+                  {actions[details.status]
+                    ?.filter(([next]) => !orderEntryOnly || next === 'CONFIRMED')
+                    .map(([next, label]) => (
+                      <Button
+                        key={next}
+                        variant={next === 'CANCELLED' ? 'danger' : 'primary'}
+                        disabled={busy}
+                        onClick={() => {
+                          if (next === 'CANCELLED') {
+                            setCancellationReason('');
+                            setCancelling(true);
+                            return;
+                          }
+                          if (next === 'INVOICED') {
+                            setConfirmInvoiceOrder(details);
+                            return;
+                          }
+                          void perform(async () => {
+                            setDetails(await call<SalesOrderDetail>({ action: 'advance', id: details.id, status: next }));
+                            setToast(`Order updated to ${next}.`);
+                          });
+                        }}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                </>
               }
             />
-          </div>
 
-          <div className="sv-card">
-            <h2 className="sv-section-title" style={{ marginBottom: 12 }}>Line Items</h2>
-            <DataTable
-              columns={[
-                { key: 'productCode', header: 'Product Code', render: (l) => <strong>{l.productCode}</strong> },
-                { key: 'uom', header: 'UOM', render: (l) => l.uom },
-                { key: 'quantity', header: 'Quantity', align: 'right', render: (l) => l.quantity },
-              ]}
-              rows={details.lines}
-              rowKey={(l, i) => `${l.productCode}-${i}`}
+            <ErrorState message={error} />
+
+            <RecordHeader
+              title={details.reference}
+              subtitle={`Order Date: ${formatDateDisplay(details.orderDate)}${details.deliveryDate ? ` · Delivery: ${formatDateDisplay(details.deliveryDate)}` : ''}`}
+              status={details.status}
             />
-          </div>
 
-          {cancelling && ['DRAFT', 'CONFIRMED'].includes(details.status) && (
-            <div className="sv-card">
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void perform(async () => {
-                    setDetails(
-                      await call<SalesOrderDetail>({
-                        action: 'advance',
-                        id: details.id,
-                        status: 'CANCELLED',
-                        reason: cancellationReason,
-                      }),
-                    );
-                    setCancelling(false);
-                    setToast('Sales order cancelled.');
-                  });
-                }}
-              >
-                <h3 className="sv-section-title">Cancel Sales Order</h3>
-                <FormField label="Cancellation Reason" required>
-                  <Input
-                    required
-                    maxLength={500}
-                    placeholder="Provide reason for cancellation…"
-                    value={cancellationReason}
-                    onChange={(event) => setCancellationReason(event.target.value)}
-                  />
-                </FormField>
-                <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-                  <Button type="submit" variant="danger" disabled={busy || !cancellationReason.trim()}>
-                    Confirm Cancellation
-                  </Button>
-                  <Button onClick={() => setCancelling(false)}>Keep Order</Button>
-                </div>
-              </form>
+            <SummaryGrid>
+              <SummaryCard label="Order Status" value={<StatusBadge status={details.status} />} />
+              <SummaryCard label="Customer" value={details.retailerName} hint={details.retailerCode} />
+              <SummaryCard label="Order Total" value={currency.format(details.totalPaise / 100)} />
+              <SummaryCard
+                label="Linked Invoice"
+                value={
+                  details.invoiceNumber ? (
+                    onInvoices ? (
+                      <button type="button" className="sv-link-btn" onClick={onInvoices}>
+                        <FileText size={14} aria-hidden="true" />
+                        <span>{details.invoiceNumber}</span>
+                      </button>
+                    ) : (
+                      details.invoiceNumber
+                    )
+                  ) : (
+                    'Not Invoiced'
+                  )
+                }
+              />
+            </SummaryGrid>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 16 }}>
+              <RecordDetailsCard
+                title="Order Information"
+                items={[
+                  { label: 'Order Reference', value: details.reference },
+                  { label: 'Order Date', value: formatDateDisplay(details.orderDate) },
+                  { label: 'Delivery Date', value: formatDateDisplay(details.deliveryDate) },
+                  { label: 'Branch', value: details.branchName || 'Main Branch' },
+                  { label: 'Salesperson', value: details.salesperson || 'Unassigned' },
+                  { label: 'Payment Terms', value: details.paymentTerms || '—' },
+                  { label: 'Place of Supply', value: details.placeOfSupply || '—' },
+                  { label: 'Price Book', value: details.priceBookName || 'Standard Pricing' },
+                  {
+                    label: 'Linked Invoice',
+                    value: details.invoiceNumber ? (
+                      onInvoices ? (
+                        <button type="button" className="sv-link-btn" onClick={onInvoices}>
+                          {details.invoiceNumber}
+                        </button>
+                      ) : (
+                        details.invoiceNumber
+                      )
+                    ) : (
+                      '—'
+                    ),
+                  },
+                ]}
+              />
+              <RecordDetailsCard
+                title="Customer & Address Information"
+                items={[
+                  { label: 'Customer Name', value: details.retailerName },
+                  { label: 'Customer Code', value: details.retailerCode },
+                  { label: 'Phone', value: details.customerPhone || '—' },
+                  { label: 'GSTIN', value: details.customerGstNumber || '—' },
+                  { label: 'Billing Address', value: details.billingAddress || '—' },
+                  { label: 'Shipping Address', value: details.shippingAddress || details.billingAddress || '—' },
+                  { label: 'Notes', value: details.notes || '—' },
+                ]}
+              />
             </div>
-          )}
 
-          <div className="sv-card">
-            <h3 className="sv-section-title" style={{ marginBottom: 10 }}>Order History</h3>
-            <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 6, color: '#334155' }}>
-              {details.history.map((event, index) => (
-                <li key={index}>
-                  <StatusBadge status={event.status} /> · {event.occurredAt} UTC
-                  {event.actor && ` · ${event.actor}`}
-                  {event.reason && ` · ${event.reason}`}
-                </li>
-              ))}
-            </ul>
-          </div>
+            <TransactionLayout
+              main={
+                <PageSection title="Line Items">
+                  <DataTable
+                    columns={[
+                      {
+                        key: 'productCode',
+                        header: 'Product',
+                        render: (l) => (
+                          <div>
+                            <strong>{l.productName || l.productCode}</strong>
+                            <div style={{ fontSize: 12, color: 'var(--sv-text-secondary)' }}>{l.productCode}</div>
+                          </div>
+                        ),
+                      },
+                      { key: 'uom', header: 'UOM', render: (l) => l.uom },
+                      { key: 'quantity', header: 'Qty', align: 'right', render: (l) => l.quantity },
+                      { key: 'weight', header: 'Wt', align: 'right', render: formatWeight },
+                      {
+                        key: 'rate',
+                        header: 'Unit Rate',
+                        align: 'right',
+                        render: (l) => (l.pricePaise !== undefined ? currency.format(l.pricePaise / 100) : '—'),
+                      },
+                      {
+                        key: 'discount',
+                        header: 'Discount',
+                        align: 'right',
+                        render: (l) => {
+                          const d1 = l.discountPercent ?? 0;
+                          const d2 = l.extraDiscountPercent ?? 0;
+                          const flat = l.extraDiscountAmount ?? 0;
+                          const parts = [
+                            d1 ? `${d1}%` : '',
+                            d2 ? `${d2}%` : '',
+                            flat ? currency.format(flat) : '',
+                          ].filter(Boolean);
+                          return parts.length ? parts.join(' + ') : '—';
+                        },
+                      },
+                      {
+                        key: 'gst',
+                        header: 'GST',
+                        align: 'right',
+                        render: (l) => (l.gstRate !== undefined ? `${l.gstRate}%` : '—'),
+                      },
+                      {
+                        key: 'total',
+                        header: 'Line Total',
+                        align: 'right',
+                        render: (l) => {
+                          if (l.pricePaise === undefined) return '—';
+                          const { taxable } = calculateOrderLineAmounts(l, l.pricePaise);
+                          return <strong>{currency.format(taxable)}</strong>;
+                        },
+                      },
+                    ]}
+                    rows={details.lines}
+                    rowKey={(l, i) => `${l.productCode}-${i}`}
+                  />
+                </PageSection>
+              }
+              summary={
+                <FinancialSummary
+                  title={hasInvoiceTotals ? 'Invoiced Financial Summary' : 'Order Summary'}
+                  footer={savedTotalWeight && <div className="sv-summary-line"><span>Total Weight</span><strong>{savedTotalWeight}</strong></div>}
+                  rows={
+                    hasInvoiceTotals
+                      ? [
+                          { label: 'Subtotal', value: details.invoiceSubtotal ?? 0 },
+                          { label: 'Total Discount', value: details.invoiceDiscountTotal ?? 0, muted: true },
+                          { label: 'Taxable Amount', value: details.invoiceTaxableAmount ?? 0 },
+                          ...((details.freightAmount ?? 0) > 0 ? [{ label: 'Freight Charges', value: details.freightAmount ?? 0 }] : []),
+                          { label: 'CGST', value: details.invoiceCgstTotal ?? 0 },
+                          { label: 'SGST', value: details.invoiceSgstTotal ?? 0 },
+                          { label: 'IGST', value: details.invoiceIgstTotal ?? 0 },
+                          { label: 'Cess', value: details.invoiceCessTotal ?? 0 },
+                          { label: 'Round Off', value: details.invoiceRoundOff ?? 0, muted: true },
+                          { label: 'Grand Total', value: details.invoiceGrandTotal ?? 0, highlight: true },
+                        ]
+                      : [
+                          { label: 'Retailer Discount (%)', value: details.retailerDiscountPercent ?? 0, muted: true },
+                          ...((details.freightAmount ?? 0) > 0 ? [{ label: 'Freight Charges', value: details.freightAmount ?? 0 }] : []),
+                          ...((details.freightTaxAmount ?? 0) > 0 ? [{ label: 'Freight GST', value: details.freightTaxAmount ?? 0 }] : []),
+                          { label: 'Round Off', value: details.roundOff ?? 0, muted: true },
+                          { label: 'Quoted Order Total', value: details.totalPaise / 100, highlight: true },
+                        ]
+                  }
+                />
+              }
+            />
 
-          <ConfirmationDialog
-            open={Boolean(confirmInvoiceOrder)}
-            title="Convert to Invoice"
-            message={`Convert order ${confirmInvoiceOrder?.reference} to a credit sales invoice? This will deduct inventory and update customer ledger.`}
-            confirmLabel="Convert to Invoice"
-            busy={busy}
-            onCancel={() => setConfirmInvoiceOrder(null)}
-            onConfirm={() => {
-              if (!confirmInvoiceOrder) return;
-              void perform(async () => {
-                const updated = await call<SalesOrderDetail>({
-                  action: 'advance',
-                  id: confirmInvoiceOrder.id,
-                  status: 'INVOICED',
+            <HsnGstSummaryCard
+              rows={buildHsnGstSummary({
+                lines: details.lines.map((l) => {
+                  const { taxable } = calculateOrderLineAmounts(l, l.pricePaise ?? 0);
+                  const gstRate = l.gstRate ?? 0;
+                  const taxAmt = (taxable * gstRate) / 100;
+                  const isInterstate = Boolean(details.invoiceIgstTotal && details.invoiceIgstTotal > 0);
+                  const prod = products.find((p) => p.productCode === l.productCode);
+                  return {
+                    hsnSac: prod?.hsnCode || '—',
+                    gstRate,
+                    taxableAmount: taxable,
+                    cgstAmount: isInterstate ? 0 : taxAmt / 2,
+                    sgstAmount: isInterstate ? 0 : taxAmt / 2,
+                    igstAmount: isInterstate ? taxAmt : 0,
+                    cessAmount: 0,
+                  };
+                }),
+                freight: (details.freightAmount ?? 0) > 0
+                  ? {
+                      freightAmount: details.freightAmount ?? 0,
+                      freightTaxTreatment: details.freightTaxTreatment ?? shopFreightConfig.freightTaxTreatment,
+                      freightSacCode: shopFreightConfig.freightSacCode,
+                      freightGstRate: shopFreightConfig.freightGstRate,
+                      isInterstate: Boolean(details.invoiceIgstTotal && details.invoiceIgstTotal > 0),
+                    }
+                  : undefined,
+                config: shopFreightConfig,
+              })}
+            />
+
+            <RecordDetailsCard
+              title="System & Audit Information"
+              items={[
+                { label: 'Created By', value: firstEvent?.actor || 'System' },
+                {
+                  label: 'Created Date & Time',
+                  value: formatDateTimeDisplay(firstEvent?.occurredAt || details.createdAt || null),
+                },
+                { label: 'Last Modified By', value: lastEvent?.actor || 'System' },
+                {
+                  label: 'Last Modified Date & Time',
+                  value: formatDateTimeDisplay(lastEvent?.occurredAt || details.createdAt || null),
+                },
+              ]}
+            />
+
+            {cancelling && ['DRAFT', 'CONFIRMED'].includes(details.status) && (
+              <PageSection title="Cancel Sales Order">
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void perform(async () => {
+                      setDetails(
+                        await call<SalesOrderDetail>({
+                          action: 'advance',
+                          id: details.id,
+                          status: 'CANCELLED',
+                          reason: cancellationReason,
+                        }),
+                      );
+                      setCancelling(false);
+                      setToast('Sales order cancelled.');
+                    });
+                  }}
+                >
+                  <FormField label="Cancellation Reason" required>
+                    <Input
+                      required
+                      maxLength={500}
+                      placeholder="Provide reason for cancellation…"
+                      value={cancellationReason}
+                      onChange={(event) => setCancellationReason(event.target.value)}
+                    />
+                  </FormField>
+                  <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+                    <Button type="submit" variant="danger" disabled={busy || !cancellationReason.trim()}>
+                      Confirm Cancellation
+                    </Button>
+                    <Button onClick={() => setCancelling(false)}>Keep Order</Button>
+                  </div>
+                </form>
+              </PageSection>
+            )}
+
+            <PageSection title="Order History & Activity Timeline">
+              <ActivityTimeline
+                items={details.history.map((event, index) => ({
+                  id: `${event.status}-${index}`,
+                  action: `Status changed to ${event.status}`,
+                  status: event.status,
+                  timestamp: event.occurredAt,
+                  actor: event.actor || 'System',
+                  reference: details.invoiceNumber && event.status === 'INVOICED' ? details.invoiceNumber : undefined,
+                  description: event.reason || undefined,
+                }))}
+              />
+            </PageSection>
+
+            <ConfirmationDialog
+              open={Boolean(confirmInvoiceOrder)}
+              title="Convert to Invoice"
+              message={`Convert order ${confirmInvoiceOrder?.reference} to a credit sales invoice? This will deduct inventory and update customer ledger.`}
+              confirmLabel="Convert to Invoice"
+              busy={busy}
+              onCancel={() => setConfirmInvoiceOrder(null)}
+              onConfirm={() => {
+                if (!confirmInvoiceOrder) return;
+                void perform(async () => {
+                  const updated = await call<SalesOrderDetail>({
+                    action: 'advance',
+                    id: confirmInvoiceOrder.id,
+                    status: 'INVOICED',
+                  });
+                  setDetails(updated);
+                  setConfirmInvoiceOrder(null);
+                  setToast(`Credit invoice ${updated.invoiceNumber ?? ''} posted.`);
                 });
-                setDetails(updated);
-                setConfirmInvoiceOrder(null);
-                setToast(`Credit invoice ${updated.invoiceNumber ?? ''} posted.`);
-              });
-            }}
-          />
-        </>
-      )}
+              }}
+            />
+          </PageLayout>
+        );
+      })()}
     </section>
   );
 }

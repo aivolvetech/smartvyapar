@@ -1,3 +1,4 @@
+import type { LineWeight } from '../models/weight';
 // ============================================================================
 // Smart Vyapar — Shared IPC Types
 // These types are exposed to the renderer process via contextBridge.
@@ -34,6 +35,11 @@ export interface ShopData {
   gstNumber: string | null;
   merchantUpiId: string | null;
   allowNegativeStockGlobally?: boolean;
+  freightEnabled?: boolean;
+  freightTaxTreatment?: import('../models/freight').FreightTaxTreatment;
+  freightSacCode?: string;
+  freightUom?: string;
+  freightGstRate?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -47,6 +53,11 @@ export interface ShopCreateInput {
   gstNumber?: string;
   merchantUpiId?: string;
   allowNegativeStockGlobally?: boolean;
+  freightEnabled?: boolean;
+  freightTaxTreatment?: import('../models/freight').FreightTaxTreatment;
+  freightSacCode?: string;
+  freightUom?: string;
+  freightGstRate?: number;
 }
 
 // --------------------------------------------------------------------------
@@ -204,12 +215,14 @@ export interface ProductUOMData {
   uomName: string;
   conversionFactor: number;
   isBaseUOM: boolean;
+  decimalAllowed?: boolean;
+  decimalPlaces?: number;
   purchaseAllowed: boolean;
   salesAllowed: boolean;
   isActive: boolean;
 }
 
-export interface ProductData {
+export interface ProductData extends LineWeight {
   id: string;
   productCode: string;
   name: string;
@@ -253,10 +266,18 @@ export interface ProductData {
 }
 
 // Lightweight list item — for table display
-export interface ProductListItem {
+export interface ProductListItem extends LineWeight {
   id: string;
   productCode: string;
   name: string;
+  sku: string | null;
+  description: string | null;
+  taxCode: string | null;
+  trackInventory: boolean;
+  allowNegativeStock: boolean;
+  minimumStockLevel: number | null;
+  maximumStockLevel: number | null;
+  reorderLevel: number | null;
   categoryName: string | null;
   brandName: string | null;
   defaultSupplierName?: string | null;
@@ -277,7 +298,7 @@ export interface ProductListItem {
 // Product Create Request — structured creation contract
 // --------------------------------------------------------------------------
 export interface CreateProductRequest {
-  product: {
+  product: LineWeight & {
     productCode: string;
     name: string;
     printName?: string;
@@ -312,7 +333,7 @@ export interface CreateProductRequest {
 }
 
 export interface UpdateProductRequest {
-  product: {
+  product: LineWeight & {
     productCode?: string;
     name?: string;
     printName?: string | null;
@@ -592,6 +613,15 @@ export const IPC_CHANNELS = {
   DATA_IMPORT_PREVIEW: 'data:importPreview',
   DATA_IMPORT_EXECUTE: 'data:importExecute',
   DATA_IMPORT_DOWNLOAD_ERRORS: 'data:importDownloadErrors',
+
+  // Branch & Stock Location Foundation (P0.1)
+  BRANCH_LIST: 'branch:list',
+  BRANCH_CREATE: 'branch:create',
+  BRANCH_UPDATE: 'branch:update',
+  BRANCH_TOGGLE_ACTIVE: 'branch:toggleActive',
+  BRANCH_CONTEXT_GET: 'branch:contextGet',
+  BRANCH_CONTEXT_SELECT: 'branch:contextSelect',
+  STOCK_LOCATION_LIST: 'stockLocation:list',
 } as const;
 
 export type IpcChannel = typeof IPC_CHANNELS[keyof typeof IPC_CHANNELS];

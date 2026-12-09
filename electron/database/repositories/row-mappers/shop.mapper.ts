@@ -14,6 +14,11 @@ export function mapRowToShop(row: any): Shop {
     gstNumber: row.gstNumber || null,
     merchantUpiId: row.merchantUpiId || null,
     allowNegativeStockGlobally: Boolean(row.allowNegativeStockGlobally),
+    freightEnabled: row.freightEnabled !== undefined ? Boolean(row.freightEnabled) : true,
+    freightTaxTreatment: row.freightTaxTreatment || 'INCLUDED_IN_GOODS',
+    freightSacCode: row.freightSacCode || '996511',
+    freightUom: row.freightUom || 'SER',
+    freightGstRate: Number(row.freightGstRate ?? 0),
     createdAt: typeof row.createdAt === 'number'
       ? new Date(row.createdAt).toISOString()
       : new Date(row.createdAt).toISOString(),

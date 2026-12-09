@@ -1,5 +1,9 @@
+import type { LineWeight } from '../../../shared/models/weight';
 import { ReactNode, useMemo } from 'react';
 import { SearchableOption, SearchableSelect } from './Controls';
+import { INDIAN_STATES } from '../../../shared/models/indian-states';
+import type { HsnSummaryRow } from '../../../shared/models/freight';
+import { formatINR } from '../../utils/formatters';
 
 export interface CustomerLookupRecord {
   id: string;
@@ -97,7 +101,10 @@ export function SupplierLookup({
   );
 }
 
-export interface ProductLookupRecord {
+export interface ProductLookupRecord extends LineWeight {
+  sellingPrice?: number | null;
+  unitShortName?: string | null;
+  hsnSacCode?: string | null;
   id: string;
   productCode: string;
   name: string;
@@ -105,7 +112,7 @@ export interface ProductLookupRecord {
   hsnCode?: string | null;
   barcodes?: { barcode: string }[];
   baseUnit?: { id: string; name: string; shortName: string };
-  units?: { unitId: string; unitName: string; shortName: string; isBaseUnit?: boolean }[];
+  units?: { unitId: string; unitName: string; shortName: string; isBaseUnit?: boolean; conversionFactor?: number; decimalAllowed?: boolean; decimalPlaces?: number }[];
   prices?: { priceType: string; price: number }[];
   taxRate?: { name: string; rate: number } | number | null;
   stockOnHand?: number;
@@ -117,23 +124,25 @@ export function ProductLookup({
   onSelect,
   disabled,
   placeholder = 'Search product by name, code, SKU or barcode…',
+  fallbackLabel,
 }: {
   products: ProductLookupRecord[];
   value: string;
   onSelect: (productCode: string, product?: ProductLookupRecord) => void;
   disabled?: boolean;
   placeholder?: string;
+  fallbackLabel?: string;
 }) {
   const options: SearchableOption<ProductLookupRecord>[] = useMemo(
     () =>
       products.map((p) => {
         const barcodes = (p.barcodes ?? []).map((b) => b.barcode).join(' ');
-        const selling = p.prices?.find((pr) => pr.priceType === 'SELLING')?.price;
+        const selling = p.sellingPrice ?? p.prices?.find((pr) => pr.priceType === 'SELLING')?.price;
         return {
           value: p.productCode,
           label: p.name,
           sublabel: `${p.productCode}${p.sku ? ` · SKU ${p.sku}` : ''}${barcodes ? ` · ${barcodes}` : ''}`,
-          meta: selling !== undefined ? `₹${selling.toFixed(2)}` : p.baseUnit?.shortName,
+          meta: selling !== undefined ? `₹${selling.toFixed(2)}` : p.baseUnit?.shortName ?? p.unitShortName ?? undefined,
           data: p,
         };
       }),
@@ -145,8 +154,42 @@ export function ProductLookup({
       value={value}
       disabled={disabled}
       placeholder={placeholder}
+      fallbackLabel={fallbackLabel}
       ariaLabel="Searchable Product Lookup"
       onChange={(next, opt) => onSelect(next, opt?.data)}
+    />
+  );
+}
+
+export function PlaceOfSupplyLookup({
+  value,
+  onChange,
+  disabled,
+  placeholder = 'Search state or GST code (e.g. 27, Maharashtra)…',
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  disabled?: boolean;
+  placeholder?: string;
+}) {
+  const options: SearchableOption[] = useMemo(
+    () =>
+      INDIAN_STATES.map((s) => ({
+        value: s.label,
+        label: s.name,
+        sublabel: `GST State Code: ${s.code}`,
+        meta: s.code,
+      })),
+    [],
+  );
+  return (
+    <SearchableSelect
+      options={options}
+      value={value}
+      disabled={disabled}
+      placeholder={placeholder}
+      ariaLabel="Place of Supply Lookup"
+      onChange={(next) => onChange(next)}
     />
   );
 }
@@ -267,6 +310,87 @@ export function GSTSummary({
         )}
       </div>
       {note && <p style={{ margin: '10px 0 0', fontSize: 12, color: '#64748B' }}>{note}</p>}
+    </div>
+  );
+}
+
+export function HsnGstSummaryCard({
+  rows,
+  title = 'HSN / SAC-wise GST Summary',
+  note,
+}: {
+  rows: HsnSummaryRow[];
+  title?: string;
+  note?: string;
+}) {
+  const totals = useMemo(() => {
+    return rows.reduce(
+      (acc, r) => ({
+        taxable: acc.taxable + r.taxableValue,
+        cgst: acc.cgst + r.cgst,
+        sgst: acc.sgst + r.sgst,
+        igst: acc.igst + r.igst,
+        cess: acc.cess + r.cess,
+        totalTax: acc.totalTax + r.totalTax,
+      }),
+      { taxable: 0, cgst: 0, sgst: 0, igst: 0, cess: 0, totalTax: 0 },
+    );
+  }, [rows]);
+
+  return (
+    <div className="sv-card" style={{ padding: 18 }}>
+      <h3 className="sv-section-title" style={{ marginBottom: 10 }}>{title}</h3>
+      {rows.length === 0 ? (
+        <p className="sv-field-hint" style={{ margin: 0 }}>Add items to view HSN / SAC tax breakdown.</p>
+      ) : (
+        <div className="sv-table-wrap">
+          <table className="sv-table" style={{ fontSize: 12.5 }}>
+            <thead>
+              <tr>
+                <th>HSN / SAC</th>
+                <th className="sv-num">GST %</th>
+                <th className="sv-num">Taxable</th>
+                <th className="sv-num">CGST</th>
+                <th className="sv-num">SGST / UTGST</th>
+                <th className="sv-num">IGST</th>
+                <th className="sv-num">Cess</th>
+                <th className="sv-num">Total Tax</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={`${r.hsnSac}-${r.gstRate}-${r.treatmentLabel}`}>
+                  <td>
+                    <strong>{r.hsnSac}</strong>
+                    {r.treatmentLabel !== 'Goods / Services' && (
+                      <div style={{ fontSize: 11, color: '#64748B' }}>{r.treatmentLabel}</div>
+                    )}
+                  </td>
+                  <td className="sv-num">{r.gstRate}%</td>
+                  <td className="sv-num">{formatINR(r.taxableValue)}</td>
+                  <td className="sv-num">{formatINR(r.cgst)}</td>
+                  <td className="sv-num">{formatINR(r.sgst)}</td>
+                  <td className="sv-num">{formatINR(r.igst)}</td>
+                  <td className="sv-num">{formatINR(r.cess)}</td>
+                  <td className="sv-num"><strong>{formatINR(r.totalTax)}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr style={{ background: '#F8FAFC', fontWeight: 700 }}>
+                <td colSpan={2}>Total</td>
+                <td className="sv-num">{formatINR(totals.taxable)}</td>
+                <td className="sv-num">{formatINR(totals.cgst)}</td>
+                <td className="sv-num">{formatINR(totals.sgst)}</td>
+                <td className="sv-num">{formatINR(totals.igst)}</td>
+                <td className="sv-num">{formatINR(totals.cess)}</td>
+                <td className="sv-num">{formatINR(totals.totalTax)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      {note && <p className="sv-field-hint" style={{ margin: '10px 0 0' }}>{note}</p>}
     </div>
   );
 }

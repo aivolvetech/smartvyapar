@@ -1,10 +1,33 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { calculateReturnLine, sumReturnLines } from '../../../shared/models/sales-return';
 import type {
   ReturnableInvoice, ReturnInvoiceOption, SalesReturn, SalesReturnFilter, SalesReturnInput, SalesReturnSummary,
 } from '../../../shared/models/sales-return';
 import type { IPCResponse, ShopData } from '../../../shared/types/ipc';
-import { Button, EmptyState, FormField, Input, PageHeader, Select, StatusBadge } from '../ui';
+import { Printer, XCircle } from 'lucide-react';
+import {
+  ActivityTimeline,
+  BackToListButton,
+  Button,
+  EmptyState,
+  ErrorState,
+  FilterToolbar,
+  FinancialSummary,
+  FormActionFooter,
+  FormField,
+  Input,
+  LoadingState,
+  PageHeader,
+  PageLayout,
+  PageSection,
+  RecordDetailsCard,
+  RecordHeader,
+  Select,
+  StatusBadge,
+  formatDateDisplay,
+  formatDateTimeDisplay,
+} from '../ui';
+import { useEscapeLayer } from '../../utils/escapeNavigation';
 
 const api = () => window.smartVyapar;
 const money = (amount: number) => amount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
@@ -27,16 +50,22 @@ function newDraft(): SalesReturnInput {
 }
 
 function ReturnTotals({ totals }: { totals: ReturnType<typeof sumReturnLines> }) {
-  const fields = [
-    ['Subtotal', totals.subtotal], ['Discount', totals.discountTotal], ['Taxable amount', totals.taxableAmount],
-    ['CGST', totals.cgstTotal], ['SGST', totals.sgstTotal], ['IGST', totals.igstTotal],
-    ['Cess', totals.cessTotal], ['Round off', totals.roundOff], ['Credit note total', totals.grandTotal],
-  ] as const;
-  return <table className="sv-table" style={{ width: 'auto', marginLeft: 'auto', minWidth: 220 }}>
-    <tbody>{fields.map(([label, value]) => <tr key={label}>
-      <th scope="row">{label}</th><td className="sv-num">{money(value)}</td>
-    </tr>)}</tbody>
-  </table>;
+  return (
+    <FinancialSummary
+      title="Credit Note Summary"
+      rows={[
+        { label: 'Subtotal', value: totals.subtotal },
+        { label: 'Discount', value: totals.discountTotal, muted: true },
+        { label: 'Taxable Amount', value: totals.taxableAmount },
+        { label: 'CGST', value: totals.cgstTotal },
+        { label: 'SGST', value: totals.sgstTotal },
+        { label: 'IGST', value: totals.igstTotal },
+        { label: 'Cess', value: totals.cessTotal },
+        { label: 'Round Off', value: totals.roundOff, muted: true },
+        { label: 'Credit Note Total', value: totals.grandTotal, highlight: true },
+      ]}
+    />
+  );
 }
 
 export default function SalesReturnView({ shop, initialInvoiceId }: { shop: ShopData; initialInvoiceId?: string }) {
@@ -153,23 +182,32 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Shop
     });
   }
 
+  const cancelReasonOpen = cancelReason !== null;
+  useEscapeLayer('detail', Boolean(note && !editing && !cancelReasonOpen), reset);
+  useEscapeLayer('edit', editing, () => {
+    if (window.confirm('Discard unsaved sales return changes and return to list?')) {
+      reset();
+    }
+  });
+
   function changeLine(id: string, changes: Partial<SalesReturnInput['lines'][number]>) {
     const line = selected.get(id) ?? { salesInvoiceLineId: id, returnedQty: 0, itemCondition: 'RESALEABLE' };
     patch({ lines: [...draft.lines.filter((item) => item.salesInvoiceLineId !== id), { ...line, ...changes }] });
   }
 
-  return <section>
+  return <PageLayout>
     <PageHeader group="Sales" title={editing ? (note ? 'Edit Sales Return' : 'Create Sales Return') : note?.returnNumber || 'Sales Returns'}
+      description={note ? 'Structured credit note and restock breakdown.' : 'Customer sales return and restock workflow.'}
       actions={editing || note
-        ? <Button disabled={busy} onClick={reset}>Back to Returns</Button>
+        ? <BackToListButton label="Back to Returns" disabled={busy} onClick={reset} />
         : <Button variant="primary" disabled={busy} onClick={() => { reset(); setEditing(true); }}>Create Sales Return</Button>} />
-    {error && <p role="alert">{error}</p>}
-    {success && <p role="status">{success}</p>}
+    {error && <ErrorState message={error} />}
+    {success && <div className="sv-alert sv-alert-success" role="status">{success}</div>}
 
-    {!editing && !note && <>
-      <div className="sv-toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end', marginBottom: 16 }}>
+    {!editing && !note && <PageSection>
+      <FilterToolbar>
         <FormField label="Search"><Input placeholder="Return, invoice or customer" value={filter.search ?? ''}
-          onChange={(event) => setFilter({ ...filter, search: event.target.value })} /></FormField>
+          onChange={(event) => setFilter({ ...filter, search: event.target.value })} style={{ minWidth: 220 }} /></FormField>
         <FormField label="Status"><Select value={filter.status}
           onChange={(event) => setFilter({ ...filter, status: event.target.value as SalesReturnFilter['status'] })}>
           <option value="ALL">All statuses</option><option value="DRAFT">Draft</option>
@@ -179,20 +217,20 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Shop
           onChange={(event) => setFilter({ ...filter, dateFrom: event.target.value })} /></FormField>
         <FormField label="To"><Input type="date" value={filter.dateTo ?? ''}
           onChange={(event) => setFilter({ ...filter, dateTo: event.target.value })} /></FormField>
-      </div>
-      {loading ? <p role="status">Loading sales returns…</p> : rows.length === 0
-        ? <EmptyState title="No sales returns found" />
+      </FilterToolbar>
+      {loading ? <LoadingState message="Loading sales returns…" /> : rows.length === 0
+        ? <EmptyState title="No sales returns found" description="Create a sales return from any posted sales invoice." />
         : <div className="sv-table-wrap"><table className="sv-table">
           <thead><tr><th>Return</th><th>Invoice</th><th>Customer</th><th>Date</th><th>Status</th>
-            <th className="sv-num">Total</th><th>Action</th></tr></thead>
+            <th className="sv-num">Total</th><th className="sv-num">Action</th></tr></thead>
           <tbody>{rows.map((row) => <tr key={row.id}>
-            <td>{row.returnNumber || 'Draft'}</td><td>{row.invoiceNumber}</td><td>{row.customerName}</td>
-            <td>{row.returnDate}</td><td><StatusBadge status={row.status} /></td>
+            <td style={{ fontWeight: 600 }}>{row.returnNumber || 'Draft'}</td><td>{row.invoiceNumber}</td><td>{row.customerName}</td>
+            <td>{formatDateDisplay(row.returnDate)}</td><td><StatusBadge status={row.status} /></td>
             <td className="sv-num">{money(row.grandTotal)}</td>
-            <td><Button disabled={busy} onClick={() => open(row.id)}>{row.status === 'DRAFT' ? 'Edit Draft' : 'View'}</Button></td>
+            <td className="sv-num"><Button size="sm" disabled={busy} onClick={() => open(row.id)}>{row.status === 'DRAFT' ? 'Edit Draft' : 'View'}</Button></td>
           </tr>)}</tbody>
         </table></div>}
-    </>}
+    </PageSection>}
 
     {editing && <form onSubmit={(event) => { event.preventDefault(); if (valid && !busy) save(false); }}>
       <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
@@ -280,15 +318,170 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Shop
     </form>}
 
     {note && !editing && <>
-      <div ref={printRef}>
+      <RecordHeader
+        title={`Credit Note ${note.returnNumber}`}
+        subtitle={`${shop.name}${shop.gstNumber ? ` · GSTIN ${shop.gstNumber}` : ''}`}
+        status={note.status}
+        actions={
+          <>
+            <Button disabled={busy} onClick={() => void run(async () => {
+              if (printRef.current) unwrap(await api().printWindow({ html: printRef.current.innerHTML }));
+            })}>
+              <Printer size={15} /> Print Credit Note
+            </Button>
+            {note.status === 'POSTED' && cancelReason === null && (
+              <Button variant="danger" disabled={busy} onClick={() => setCancelReason('')}>
+                <XCircle size={15} /> Cancel Return
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
+        <RecordDetailsCard
+          title="Document & Invoice Details"
+          items={[
+            { label: 'Credit Note No.', value: note.returnNumber || '—' },
+            { label: 'Original Invoice', value: note.invoiceNumber },
+            { label: 'Return Date', value: formatDateDisplay(note.returnDate) },
+            { label: 'Customer', value: note.customerName },
+          ]}
+        />
+        <RecordDetailsCard
+          title="Reason & Refund Details"
+          items={[
+            { label: 'Return Reason', value: note.reason },
+            { label: 'Refund Mode', value: refundLabels[note.refundMode] },
+            { label: 'Refund Reference', value: note.refundReference || '—' },
+            { label: 'Notes', value: note.notes || '—' },
+            ...(note.cancellationReason ? [{ label: 'Cancellation Reason', value: note.cancellationReason }] : []),
+          ]}
+        />
+        <RecordDetailsCard
+          title="System & Audit Information"
+          items={[
+            { label: 'Created Date & Time', value: formatDateTimeDisplay(note.createdAt) },
+            { label: 'Posted Date & Time', value: formatDateTimeDisplay(note.postedAt) },
+            { label: 'Last Updated', value: formatDateTimeDisplay(note.updatedAt) },
+            ...(note.cancelledAt ? [{ label: 'Cancelled Date & Time', value: formatDateTimeDisplay(note.cancelledAt) }] : []),
+          ]}
+        />
+      </div>
+
+      <div className="sv-tx-layout">
+        <div className="sv-tx-main">
+          <PageSection title="Returned Products">
+            <div className="sv-table-wrap">
+              <table className="sv-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>HSN</th>
+                    <th className="sv-num">Qty</th>
+                    <th>Condition</th>
+                    <th className="sv-num">Taxable</th>
+                    <th className="sv-num">GST / Cess</th>
+                    <th className="sv-num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {note.lines.map((line) => (
+                    <tr key={line.id}>
+                      <td style={{ fontWeight: 600 }}>{line.productNameSnapshot}</td>
+                      <td>{line.hsnSnapshot || '—'}</td>
+                      <td className="sv-num">{line.returnedQty} {line.unitSnapshot}</td>
+                      <td>
+                        <StatusBadge
+                          status={line.itemCondition === 'DAMAGED' ? 'Damaged' : 'Resaleable'}
+                          tone={line.itemCondition === 'DAMAGED' ? 'warning' : 'success'}
+                        />
+                      </td>
+                      <td className="sv-num">{money(line.taxableAmount)}</td>
+                      <td className="sv-num">{money(line.cgstAmount + line.sgstAmount + line.igstAmount + line.cessAmount)}</td>
+                      <td className="sv-num" style={{ fontWeight: 600 }}>{money(line.lineTotal + line.roundOff)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </PageSection>
+        </div>
+        <aside className="sv-tx-summary">
+          <ReturnTotals totals={note} />
+        </aside>
+      </div>
+
+      {cancelReason !== null && (
+        <PageSection title="Cancel Sales Return" description="Reverses stock restock, ledger credit, and refund entries.">
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              setNote(unwrap(await api().cancelSalesReturn(note.id, cancelReason, note.version)));
+              setCancelReason(null);
+              setRevision((value) => value + 1);
+              setSuccess('Sales return cancelled.');
+            });
+          }}>
+            <FormField label="Cancellation reason" required>
+              <Input required maxLength={500} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} />
+            </FormField>
+            <FormActionFooter>
+              <Button disabled={busy} onClick={() => setCancelReason(null)}>Keep Return</Button>
+              <Button type="submit" variant="danger" disabled={busy || !cancelReason.trim()}>Confirm Cancellation</Button>
+            </FormActionFooter>
+          </form>
+        </PageSection>
+      )}
+
+      <PageSection title="Return Activity Timeline">
+        <ActivityTimeline
+          items={[
+            ...(note.createdAt
+              ? [{
+                  id: 'created',
+                  action: 'Sales Return Draft Created',
+                  status: 'DRAFT',
+                  timestamp: note.createdAt,
+                  reference: note.invoiceNumber,
+                  tone: 'info' as const,
+                }]
+              : []),
+            ...(note.postedAt
+              ? [{
+                  id: 'posted',
+                  action: 'Credit Note Posted',
+                  status: 'POSTED',
+                  timestamp: note.postedAt,
+                  reference: note.returnNumber || undefined,
+                  description: `${note.reason} · ${refundLabels[note.refundMode]}`,
+                  tone: 'success' as const,
+                }]
+              : []),
+            ...(note.cancelledAt
+              ? [{
+                  id: 'cancelled',
+                  action: 'Sales Return Cancelled',
+                  status: 'CANCELLED',
+                  timestamp: note.cancelledAt,
+                  description: note.cancellationReason || undefined,
+                  tone: 'danger' as const,
+                }]
+              : []),
+          ]}
+        />
+      </PageSection>
+
+      {/* Hidden printable credit note markup preserved for printWindow */}
+      <div ref={printRef} style={{ display: 'none' }} aria-hidden="true">
         <h2>{shop.name} · Credit Note {note.returnNumber}</h2>
         {shop.gstNumber && <p>GSTIN {shop.gstNumber}</p>}
-        {shop.address && <p>{shop.address}</p>}
+        {(shop.billingAddress || shop.address) && <p>{shop.billingAddress || shop.address}</p>}
         <p>Invoice {note.invoiceNumber} · {note.customerName} · {note.returnDate} · {note.status}</p>
         <p>{note.reason} · {refundLabels[note.refundMode]}{note.refundReference && ` · ${note.refundReference}`}</p>
         {note.notes && <p>{note.notes}</p>}
         {note.cancellationReason && <p>Cancellation reason · {note.cancellationReason}</p>}
-        <div className="sv-table-wrap"><table className="sv-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr><th>Item</th><th>HSN</th><th>Qty</th><th>Condition</th><th>Taxable</th><th>GST / Cess</th><th>Amount</th></tr></thead>
           <tbody>{note.lines.map((line) => <tr key={line.id}>
             <td>{line.productNameSnapshot}</td><td>{line.hsnSnapshot}</td><td>{line.returnedQty} {line.unitSnapshot}</td>
@@ -296,30 +489,9 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Shop
             <td>{money(line.cgstAmount + line.sgstAmount + line.igstAmount + line.cessAmount)}</td>
             <td>{money(line.lineTotal + line.roundOff)}</td>
           </tr>)}</tbody>
-        </table></div>
-        <ReturnTotals totals={note} />
+        </table>
+        <p>Subtotal: {money(note.subtotal)} | Discount: {money(note.discountTotal)} | Taxable: {money(note.taxableAmount)} | CGST: {money(note.cgstTotal)} | SGST: {money(note.sgstTotal)} | IGST: {money(note.igstTotal)} | Cess: {money(note.cessTotal)} | Round off: {money(note.roundOff)} | Credit note total: {money(note.grandTotal)}</p>
       </div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-        <Button disabled={busy} onClick={() => void run(async () => {
-          if (printRef.current) unwrap(await api().printWindow({ html: printRef.current.innerHTML }));
-        })}>Print Credit Note</Button>
-        {note.status === 'POSTED' && cancelReason === null &&
-          <Button variant="danger" disabled={busy} onClick={() => setCancelReason('')}>Cancel Return</Button>}
-      </div>
-      {cancelReason !== null && <form onSubmit={(event) => {
-        event.preventDefault();
-        void run(async () => {
-          setNote(unwrap(await api().cancelSalesReturn(note.id, cancelReason, note.version)));
-          setCancelReason(null);
-          setRevision((value) => value + 1);
-          setSuccess('Sales return cancelled.');
-        });
-      }}>
-        <FormField label="Cancellation reason"><Input required maxLength={500} value={cancelReason}
-          onChange={(event) => setCancelReason(event.target.value)} /></FormField>
-        <Button type="submit" variant="danger" disabled={busy || !cancelReason.trim()}>Confirm Cancellation</Button>{' '}
-        <Button disabled={busy} onClick={() => setCancelReason(null)}>Keep Return</Button>
-      </form>}
     </>}
-  </section>;
+  </PageLayout>;
 }

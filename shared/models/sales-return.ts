@@ -1,4 +1,4 @@
-﻿export const REFUND_MODES = ['ADJUST_OUTSTANDING', 'CASH', 'UPI', 'BANK_TRANSFER'] as const;
+export const REFUND_MODES = ['ADJUST_OUTSTANDING', 'CASH', 'UPI', 'BANK_TRANSFER'] as const;
 export type SalesReturnRefundMode = typeof REFUND_MODES[number];
 export type SalesReturnStatus = 'DRAFT' | 'POSTED' | 'CANCELLED';
 export type ReturnCondition = 'RESALEABLE' | 'DAMAGED';
@@ -86,6 +86,10 @@ export interface SalesReturn extends SalesReturnSummary {
   refundReference: string | null;
   bankAccountId: string | null;
   cancellationReason: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  postedAt?: string | null;
+  cancelledAt?: string | null;
   subtotal: number;
   discountTotal: number;
   taxableAmount: number;

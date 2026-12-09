@@ -145,6 +145,15 @@ export interface POSCart {
   sgstTotal: number;
   igstTotal: number;
   cessTotal: number;
+  freightAmount?: number;
+  freightTaxTreatment?: import('../models/freight').FreightTaxTreatment | null;
+  freightSacCode?: string | null;
+  freightUom?: string | null;
+  freightGstRate?: number;
+  freightCgstAmount?: number;
+  freightSgstAmount?: number;
+  freightIgstAmount?: number;
+  freightTaxAmount?: number;
   roundOff: number;
   grandTotal: number;
 }
@@ -188,6 +197,7 @@ export interface POSDraftSaveInput {
   dueDate: string | null;
   invoiceDiscountType: 'NONE' | 'PERCENT' | 'AMOUNT';
   invoiceDiscountValue: number;
+  freightAmount?: number;
   notes: string | null;
   lines: POSCartLineInput[];
 }
@@ -240,6 +250,7 @@ export interface POSCalculateCartRequest {
   lines: POSCartLineInput[];
   invoiceDiscountType: 'NONE' | 'PERCENT' | 'AMOUNT';
   invoiceDiscountValue: number;
+  freightAmount?: number;
 }
 
 export interface POSCalculateCartResponse {

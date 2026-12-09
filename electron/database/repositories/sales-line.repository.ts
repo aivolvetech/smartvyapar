@@ -19,7 +19,8 @@ export class SalesLineRepository {
           minimumSellingPrice, discountType, discountValue, discountAmount,
           invoiceDiscountAllocation, taxableAmount, cgstRate, cgstAmount, sgstRate, sgstAmount,
           igstRate, igstAmount, cessRate, cessAmount, lineTotal, inventoryTransactionId,
-          createdAt, updatedAt, transactionQuantity, conversionFactor, baseQuantity
+          createdAt, updatedAt, transactionQuantity, conversionFactor, baseQuantity,
+          weight, weightUnit, extraDiscountAmount
         ) VALUES (
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
@@ -27,7 +28,8 @@ export class SalesLineRepository {
           ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?
+          ?, ?, ?, ?, ?,
+          ?, ?, ?
         )
       `).run(
         line.id,
@@ -66,7 +68,10 @@ export class SalesLineRepository {
         line.updatedAt,
         transactionQuantity,
         conversionFactor,
-        baseQuantity
+        baseQuantity,
+        line.weight ?? null,
+        line.weightUnit ?? null,
+        line.extraDiscountAmount ?? null
       );
     } catch (err: any) {
       throw new RepositoryError(`Failed to create sales invoice line: ${err.message}`);
@@ -124,7 +129,10 @@ export class SalesLineRepository {
           updatedAt = ?,
           transactionQuantity = ?,
           conversionFactor = ?,
-          baseQuantity = ?
+          baseQuantity = ?,
+          weight = ?,
+          weightUnit = ?,
+          extraDiscountAmount = ?
         WHERE id = ?
       `).run(
         baseQuantity,
@@ -149,6 +157,9 @@ export class SalesLineRepository {
         transactionQuantity,
         conversionFactor,
         baseQuantity,
+        line.weight ?? null,
+        line.weightUnit ?? null,
+        line.extraDiscountAmount ?? null,
         line.id
       );
     } catch (err: any) {

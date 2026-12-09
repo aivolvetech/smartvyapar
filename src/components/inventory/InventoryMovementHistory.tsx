@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react';
-import {
-  InventoryMovementListItem,
-  InventoryMovementResult,
-  InventoryTransactionType,
-  IPCResponse,
-} from '../../../shared/types/ipc';
+import { IPCResponse, InventoryMovementListItem, InventoryMovementResult, InventoryTransactionType } from '../../../shared/types/ipc';
+import { formatDateTimeDisplay } from '../ui';
 
 export default function InventoryMovementHistory({ productId }: { productId?: string }) {
   const [items, setItems] = useState<InventoryMovementListItem[]>([]);
@@ -82,7 +78,7 @@ export default function InventoryMovementHistory({ productId }: { productId?: st
             <tbody>
               {items.map(item => (
                 <tr key={item.id}>
-                  <td>{new Date(item.occurredAt).toLocaleString()}</td>
+                  <td>{formatDateTimeDisplay(item.occurredAt)}</td>
                   <td>{item.productCode} - {item.productName}</td>
                   <td>{item.transactionType}</td>
                   <td>{item.quantityIn ?? '-'}</td>

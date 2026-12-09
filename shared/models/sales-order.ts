@@ -1,3 +1,4 @@
+import type { LineWeight } from './weight';
 export type SalesOrderStatus = 'DRAFT' | 'CONFIRMED' | 'INVOICED' | 'DISPATCHED' | 'CLOSED' | 'CANCELLED';
 
 export interface SalesOrderLineInput {
@@ -7,6 +8,7 @@ export interface SalesOrderLineInput {
   uploadedRate?: number;
   discountPercent?: number;
   extraDiscountPercent?: number;
+  extraDiscountAmount?: number;
 }
 
 export interface SalesOrderInput {
@@ -16,12 +18,14 @@ export interface SalesOrderInput {
   deliveryDate?: string;
   salesperson?: string;
   paymentTerms?: string;
+  placeOfSupply?: string | null;
+  freightAmount?: number;
   notes?: string;
   retailerDiscountPercent?: number;
   lines: SalesOrderLineInput[];
 }
 
-export interface SalesOrderLine extends SalesOrderLineInput {
+export interface SalesOrderLine extends SalesOrderLineInput, LineWeight {
   productId: string;
   unitId: string;
   productName: string;
@@ -42,13 +46,40 @@ export interface SalesOrderSummary {
   totalPaise: number;
 }
 
+export interface SalesOrderDetailLine extends SalesOrderLineInput, LineWeight {
+  productName?: string;
+  pricePaise?: number;
+  gstRate?: number;
+}
+
 export interface SalesOrderDetail extends SalesOrderSummary {
   deliveryDate?: string;
   salesperson?: string;
   paymentTerms?: string;
+  placeOfSupply?: string | null;
+  freightAmount?: number;
+  freightTaxTreatment?: import('./freight').FreightTaxTreatment | null;
+  freightTaxAmount?: number;
+  roundOff?: number;
   notes?: string;
   retailerDiscountPercent?: number;
-  lines: SalesOrderLineInput[];
+  customerPhone?: string | null;
+  customerGstNumber?: string | null;
+  billingAddress?: string | null;
+  shippingAddress?: string | null;
+  priceBookName?: string | null;
+  branchName?: string | null;
+  createdAt?: string | null;
+  invoiceSubtotal?: number | null;
+  invoiceDiscountTotal?: number | null;
+  invoiceTaxableAmount?: number | null;
+  invoiceCgstTotal?: number | null;
+  invoiceSgstTotal?: number | null;
+  invoiceIgstTotal?: number | null;
+  invoiceCessTotal?: number | null;
+  invoiceRoundOff?: number | null;
+  invoiceGrandTotal?: number | null;
+  lines: SalesOrderDetailLine[];
   history: { status: SalesOrderStatus; occurredAt: string; actor: string | null; reason: string | null }[];
 }
 

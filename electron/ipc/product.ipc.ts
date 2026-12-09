@@ -1,3 +1,4 @@
+import { validateWeight } from '../../shared/models/weight';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse, ProductListFilter } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
@@ -218,6 +219,7 @@ export function registerProductIpc() {
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid creation payload.' };
       if (!payload.product || !payload.defaultPrice) return { success: false, error: 'product and defaultPrice are required.' };
+      validateWeight(payload.product.weight, payload.product.weightUnit);
       logInfo('IPC Invoked: product:create');
       const result = await productService.createProduct(payload);
       return { success: true, data: result };
@@ -231,6 +233,7 @@ export function registerProductIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.id || !payload?.product) return { success: false, error: 'Invalid update payload.' };
+      validateWeight(payload.product.weight, payload.product.weightUnit);
       logInfo(`IPC Invoked: product:update ${payload.id}`);
       const { id, ...request } = payload;
       const result = await productService.updateProduct(id, request);

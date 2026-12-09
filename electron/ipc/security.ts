@@ -27,6 +27,15 @@ const bankingChannels = new Set<string>([
   IPC_CHANNELS.SHOP_GET, IPC_CHANNELS.SALES_HISTORY,
   IPC_CHANNELS.CUSTOMER_LIST, IPC_CHANNELS.CUSTOMER_LEDGER, IPC_CHANNELS.CUSTOMER_OUTSTANDING,
   IPC_CHANNELS.SUPPLIER_LIST, IPC_CHANNELS.SUPPLIER_OUTSTANDING, IPC_CHANNELS.BANKING_WORKSPACE,
+  IPC_CHANNELS.BRANCH_LIST, IPC_CHANNELS.BRANCH_CONTEXT_GET, IPC_CHANNELS.BRANCH_CONTEXT_SELECT,
+  IPC_CHANNELS.STOCK_LOCATION_LIST,
+]);
+
+const orderBranchChannels = new Set<string>([
+  IPC_CHANNELS.BRANCH_LIST,
+  IPC_CHANNELS.BRANCH_CONTEXT_GET,
+  IPC_CHANNELS.BRANCH_CONTEXT_SELECT,
+  IPC_CHANNELS.STOCK_LOCATION_LIST,
 ]);
 
 export function handleBusinessIpc(
@@ -45,6 +54,7 @@ export function handleBusinessIpc(
       return listener(event, ...args);
     }
     if (role === 'ORDER_CREATION') {
+      if (orderBranchChannels.has(channel)) return listener(event, ...args);
       if (channel === IPC_CHANNELS.SALES_ORDER_CSV) return listener(event, ...args);
       if (channel === IPC_CHANNELS.SALES_ORDER &&
           (['list', 'get', 'preview', 'save'].includes(args[0]?.action) ||

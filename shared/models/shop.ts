@@ -1,3 +1,5 @@
+import type { FreightTaxTreatment } from './freight';
+
 export interface Shop {
   id: string;
   name: string;
@@ -8,6 +10,11 @@ export interface Shop {
   gstNumber?: string | null;
   merchantUpiId?: string | null;
   allowNegativeStockGlobally?: boolean;
+  freightEnabled?: boolean;
+  freightTaxTreatment?: FreightTaxTreatment;
+  freightSacCode?: string;
+  freightUom?: string;
+  freightGstRate?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -21,6 +28,11 @@ export interface CreateShopInput {
   gstNumber?: string;
   merchantUpiId?: string;
   allowNegativeStockGlobally?: boolean;
+  freightEnabled?: boolean;
+  freightTaxTreatment?: FreightTaxTreatment;
+  freightSacCode?: string;
+  freightUom?: string;
+  freightGstRate?: number;
 }
 
 export interface UpdateShopInput {
@@ -32,4 +44,9 @@ export interface UpdateShopInput {
   gstNumber?: string | null;
   merchantUpiId?: string | null;
   allowNegativeStockGlobally?: boolean;
+  freightEnabled?: boolean;
+  freightTaxTreatment?: FreightTaxTreatment;
+  freightSacCode?: string;
+  freightUom?: string;
+  freightGstRate?: number;
 }

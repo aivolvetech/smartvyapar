@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { BANK_MODES, BankingRequest, BankingWorkspace, BankMode } from '../../../shared/models/dms-banking';
-import { Button, ErrorState, FormField, FormSection, LoadingState, StatusBadge, Tabs } from '../ui';
+import { Button, ErrorState, FormField, FormSection, LoadingState, StatusBadge, Tabs, formatDateDisplay } from '../ui';
 
 const money = (value: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(value);
 
@@ -132,7 +132,7 @@ export default function BankingModule({
         <div className="sv-table-wrap"><table className="sv-table"><thead><tr>
           {['Date', 'Account', 'Source', 'Mode', 'Amount', 'Reference', 'Recorded By', 'Status', 'Actions'].map(heading => <th key={heading}>{heading}</th>)}
         </tr></thead><tbody>{data.movements.map(movement => <tr key={movement.id}>
-          <td>{movement.transactionDate}</td><td>{movement.account}</td><td>{movement.source}</td><td>{movement.mode}</td>
+          <td>{formatDateDisplay(movement.transactionDate)}</td><td>{movement.account}</td><td>{movement.source}</td><td>{movement.mode}</td>
           <td className="sv-num"><strong>{money(movement.amountPaise / 100)}</strong></td><td>{movement.displayReference ?? movement.reference}</td><td>{movement.recordedBy}</td>
           <td><StatusBadge status={movement.reversalOf ? 'REVERSAL' : movement.reversed ? 'REVERSED' : movement.reconciledAt ? 'RECONCILED' : 'RECORDED'} /></td>
           <td>{!movement.reversalOf && !movement.reversed && <div style={{ display: 'flex', gap: 6 }}>

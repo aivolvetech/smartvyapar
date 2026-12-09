@@ -1,3 +1,4 @@
+import { WEIGHT_UNITS, type WeightUnit } from '../../../shared/models/weight';
 import React, { useState, useEffect, useRef } from 'react';
 import { Plus, Star, X } from 'lucide-react';
 import {
@@ -5,7 +6,7 @@ import {
   CreateProductRequest, UpdateProductRequest, ProductData, CreateBarcodeInput,
 } from '../../../shared/types/ipc';
 
-import { Button, Input, Select, Textarea, SearchableSelect } from '../ui';
+import { Button, FormField, FormGrid, Input, Select, Textarea, SearchableSelect } from '../ui';
 
 interface Props {
   productId?: string; // undefined = create mode
@@ -61,6 +62,8 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
   const [tempPurchaseAllowed, setTempPurchaseAllowed] = useState(true);
 
   // Section 3: Tax
+  const [weight, setWeight] = useState('');
+  const [weightUnit, setWeightUnit] = useState<WeightUnit>('KG');
   const [hsnSacCode, setHsnSac]       = useState('');
   const [taxRateId, setTaxRateId]     = useState('');
 
@@ -126,6 +129,8 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
         setDefaultSupplierId(p.defaultSupplierId || '');
         setUnitId(p.primaryUnitId);
         setHsnSac(p.hsnSacCode || '');
+        setWeight(p.weight ? String(p.weight) : '');
+        setWeightUnit(p.weightUnit ?? 'KG');
         setTaxRateId(p.taxRateId || '');
         setPurchase(p.purchasePrice !== null ? String(p.purchasePrice) : '');
         setSelling(p.sellingPrice !== null ? String(p.sellingPrice) : '');
@@ -181,6 +186,7 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
     if (!primaryUnitId) errs.primaryUnitId = 'Unit of measure is required.';
     if (!sellingPrice || isNaN(Number(sellingPrice)) || Number(sellingPrice) < 0) errs.sellingPrice = 'Valid selling price is required.';
     if (!mrp || isNaN(Number(mrp)) || Number(mrp) < 0) errs.mrp = 'Valid MRP is required.';
+    if (weight && (!Number.isFinite(Number(weight)) || Number(weight) < 0)) errs.weight = 'Weight must be a non-negative number.';
     if (purchasePrice && (isNaN(Number(purchasePrice)) || Number(purchasePrice) < 0)) errs.purchasePrice = 'Purchase price must be a non-negative number.';
     if (wholesalePrice && (isNaN(Number(wholesalePrice)) || Number(wholesalePrice) < 0)) errs.wholesalePrice = 'Wholesale price must be a non-negative number.';
     if (hsnSacCode.trim() && !/^\d{4,8}$/.test(hsnSacCode.trim())) errs.hsnSacCode = 'HSN/SAC code must be 4–8 digits.';
@@ -247,6 +253,8 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
         defaultSupplierId: defaultSupplierId || undefined,
         primaryUnitId,
         hsnSacCode: hsnSacCode.trim() || undefined,
+        weight: Number(weight),
+        weightUnit,
         taxRateId: taxRateId || undefined,
         productType,
         trackInventory: productType === 'SERVICE' ? false : trackInventory,
@@ -327,6 +335,19 @@ export default function ProductForm({ productId, onSuccess, onCancel }: Props) {
   return (
     <form onSubmit={handleSubmit} onChange={() => setIsDirty(true)} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }} noValidate>
       {errors._form && <div className="sv-field-error" role="alert">{errors._form}</div>}
+
+      <FormGrid columns={2}>
+        <FormField label="Weight (Wt)" htmlFor="pf-weight" error={errors.weight}>
+          <Input id="pf-weight" type="number" min="0" step="any" value={weight}
+            onChange={(event) => setWeight(event.target.value)} disabled={submitting} />
+        </FormField>
+        <FormField label="Weight Unit" htmlFor="pf-weight-unit">
+          <Select id="pf-weight-unit" value={weightUnit} disabled={submitting}
+            onChange={(event) => setWeightUnit(event.target.value as WeightUnit)}>
+            {WEIGHT_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+          </Select>
+        </FormField>
+      </FormGrid>
 
       {/* 1. Basic Information */}
       <div className="form-section">

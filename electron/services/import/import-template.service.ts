@@ -1,3 +1,4 @@
+import { WEIGHT_UNITS } from '../../../shared/models/weight';
 import { ImportType, ImportColumnDefinition } from '../../../shared/types/import';
 
 export class ImportTemplateService {
@@ -34,6 +35,8 @@ export class ImportTemplateService {
       { field: 'description', label: 'Description', required: false, dataType: 'string', maxLength: 500, description: 'Details' },
       { field: 'hsnSacCode', label: 'HSN/SAC Code', required: false, dataType: 'string', maxLength: 20, description: 'HSN code' },
       { field: 'unitCode', label: 'Unit Code*', required: true, dataType: 'string', maxLength: 10, description: 'UOM shortName (e.g. PCS, KG)' },
+      { field: 'weight', label: 'Weight', required: false, dataType: 'number', description: 'Non-negative weight per base UOM (0 clears weight)' },
+      { field: 'weightUnit', label: 'Weight Unit', required: false, dataType: 'string', allowedValues: [...WEIGHT_UNITS], description: 'KG, G, L or ML (defaults to KG)' },
       { field: 'taxCode', label: 'Tax Code', required: false, dataType: 'string', maxLength: 30, description: 'Tax Rate code (e.g. GST-18)' },
       { field: 'brand', label: 'Brand', required: false, dataType: 'string', maxLength: 50, description: 'Brand name' },
       { field: 'category', label: 'Category', required: false, dataType: 'string', maxLength: 50, description: 'Category name' },

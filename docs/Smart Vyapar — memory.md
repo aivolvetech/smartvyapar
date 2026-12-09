@@ -1361,3 +1361,68 @@ REPORT
 If a requested change conflicts with this document, the conflict must be identified before implementation.
 
 **No feature is considered complete merely because code has been written.**
+
+
+---
+
+# 51. MANDATORY GLOBAL UI DESIGN GOVERNANCE
+
+All existing and future Smart Vyapar UI development MUST obey these permanent standards:
+
+1. **Protected Sidebar:**
+   - The approved sidebar (`--sv-sidebar-bg: #14243B`, theme, icon styling, navigation hierarchy, spacing, and collapse behavior) is locked. Do not redesign or replace it, and do not add duplicate page-level navigation tabs.
+2. **Single Centralized Design System & Shared Layout Primitives:**
+   - All styling must extend `src/styles/design-system.css` and shared components in `src/components/ui/`:
+     - Shell & Headers: `AppShell`, `TopHeader`, `PageHeader`, `PageLayout`, `PageSection`
+     - Summaries & Tables: `SummaryGrid`, `SummaryCard`, `FilterToolbar`, `FilterBar`, `DataTable`, `Pagination`, `StatusBadge`
+     - Forms & Records: `FormGrid`, `FormSection`, `FormField`, `FormActionFooter`, `RecordHeader`, `RecordDetailsCard`, `TransactionLayout`, `FinancialSummary`, `Input`, `Select`, `Textarea`, `Button`
+     - Overlays & States: `Modal`, `Drawer`, `ConfirmationDialog`, `EmptyState`, `LoadingState`, `ErrorState`
+   - All pages must follow one of the four approved page templates: **List Page**, **Create/Edit Page**, **Transaction Page** (left form/lines + sticky right `FinancialSummary`), or **Record Detail Page** (`RecordHeader` + `RecordDetailsCard` + line table + `FinancialSummary`).
+   - Before creating any new UI component, check `src/components/ui/` for an existing reusable equivalent. Do not introduce a second competing styling framework or page-specific CSS overrides unless functionally necessary.
+   - Format monetary amounts consistently in INR (`formatINR`) and dates in human-readable format (`formatDateDisplay`), right-align numeric/monetary table columns (`.sv-num`), and verify usability at `1366×768`, `1920×1080`, and smaller desktop window sizes.
+3. **Standardized Surfaces, Colors & Offline Typography:**
+   - Page background: `#F4F6FA` (`--sv-bg`); card/form surfaces: `#FFFFFF` (`--sv-surface`); borders: `#E2E8F0` (`--sv-border`); primary brand color: `#2563EB` (`--sv-primary`).
+   - Offline-safe font stack: `Inter, "Segoe UI", Arial, sans-serif` (zero external font CDN requests).
+   - Scale: Page heading `24px` semibold, Section heading `18px` semibold, Card heading `16px`, Body `14px`, Form labels/table content `13–14px`, Supporting text `12px`, KPI values `24–28px` semibold.
+4. **Layout, Forms, Tables & Responsiveness:**
+   - Consistent page padding (`20–24px`), adaptive CSS Grid/Flexbox layouts, no clipped headings beneath `TopHeader`, scroll reset on route/branch changes, and contained horizontal scrolling inside `.sv-table-wrap` without horizontal page overflow.
+   - All master and transaction list pages follow: Page heading & description -> Primary action -> Summary cards (where meaningful) -> Search & filters -> Data table -> Pagination & record count.
+   - Use Lucide icons, confirm dangerous actions, and guard against duplicate submissions.
+
+
+---
+
+# 51. MANDATORY GLOBAL UI DESIGN GOVERNANCE
+
+All existing and future Smart Vyapar UI development MUST obey these permanent standards:
+
+1. **Protected Sidebar:**
+   - The approved sidebar (`--sv-sidebar-bg: #14243B`, theme, icon styling, navigation hierarchy, spacing, and collapse behavior) is locked. Do not redesign or replace it, and do not add duplicate page-level navigation tabs.
+2. **Single Centralized Design System & Shared Layout Primitives:**
+   - All styling must extend `src/styles/design-system.css` and shared components in `src/components/ui/`:
+     - Shell & Headers: `AppShell`, `TopHeader`, `PageHeader`, `PageLayout`, `PageSection`
+     - Summaries & Tables: `SummaryGrid`, `SummaryCard`, `FilterToolbar`, `FilterBar`, `DataTable`, `Pagination`, `StatusBadge`
+     - Forms & Records: `FormGrid`, `FormSection`, `FormField`, `FormActionFooter`, `RecordHeader`, `RecordDetailsCard`, `TransactionLayout`, `FinancialSummary`, `Input`, `Select`, `Textarea`, `Button`
+     - Overlays & States: `Modal`, `Drawer`, `ConfirmationDialog`, `EmptyState`, `LoadingState`, `ErrorState`
+   - All pages must follow one of the four approved page templates: **List Page**, **Create/Edit Page**, **Transaction Page** (left form/lines + sticky right `FinancialSummary`), or **Record Detail Page** (`RecordHeader` + `RecordDetailsCard` + line table + `FinancialSummary`).
+   - Before creating any new UI component, check `src/components/ui/` for an existing reusable equivalent. Do not introduce a second competing styling framework or page-specific CSS overrides unless functionally necessary.
+   - Format monetary amounts consistently in INR (`formatINR`) and dates in human-readable format (`formatDateDisplay`), right-align numeric/monetary table columns (`.sv-num`), and verify usability at `1366×768`, `1920×1080`, and smaller desktop window sizes.
+3. **Standardized Surfaces, Colors & Offline Typography:**
+   - Page background: `#F4F6FA` (`--sv-bg`); card/form surfaces: `#FFFFFF` (`--sv-surface`); borders: `#E2E8F0` (`--sv-border`); primary brand color: `#2563EB` (`--sv-primary`).
+   - Offline-safe font stack: `Inter, "Segoe UI", Arial, sans-serif` (zero external font CDN requests).
+   - Scale: Page heading `24px` semibold, Section heading `18px` semibold, Card heading `16px`, Body `14px`, Form labels/table content `13–14px`, Supporting text `12px`, KPI values `24–28px` semibold.
+4. **Layout, Forms, Tables & Responsiveness:**
+   - Consistent page padding (`20–24px`), adaptive CSS Grid/Flexbox layouts, no clipped headings beneath `TopHeader`, scroll reset on route/branch changes, and contained horizontal scrolling inside `.sv-table-wrap` without horizontal page overflow.
+   - All master and transaction list pages follow: Page heading & description -> Primary action -> Summary cards (where meaningful) -> Search & filters -> Data table -> Pagination & record count.
+   - Use Lucide icons, confirm dangerous actions, and guard against duplicate submissions.
+5. **Portal Modals & Form Controls:**
+   - Because `Modal` and `Drawer` render via `createPortal(..., document.body)`, all global form control styles in `src/styles/design-system.css` MUST target `.sv-shell`, `.sv-modal`, and `.sv-drawer` equally.
+6. **Centralized Date & UTC-to-Local Timezone Formatting (`src/utils/formatters.ts`):**
+   - Store timestamps in UTC; display timestamps in the user's OS local timezone (with optional `timeZone` parameter for future company timezone configuration).
+   - Never shift date-only business fields (`YYYY-MM-DD`) across timezones. Parse SQLite UTC strings (`YYYY-MM-DD HH:MM:SS`) as UTC without double conversion.
+   - Standard formats: Date = `DD MMM YYYY`, Date & Time = `DD MMM YYYY, hh:mm:ss A`.
+7. **Complete Record Details & Activity Timeline:**
+   - Every record detail screen must use `RecordHeader`, `RecordDetailsCard` (grouped logically, showing `—` for unavailable fields without fabricating data), line-item tables with saved historical values, `FinancialSummary`, `ActivityTimeline`, and clickable related-record links where authorized.
+8. **Centralized ESC Keyboard Navigation (`src/utils/escapeNavigation.ts`):**
+   - All ESC shortcuts must register through `useEscapeLayer(kind, active, handler)` with priority: `1. dropdown/popover` -> `2. topmost modal/drawer` -> `3. active edit (with unsaved confirmation)` -> `4. record detail -> originating list (preserving filters/scroll)` -> `5. list page (no-op)`.
+   - Display `<kbd className="sv-esc-hint">ESC</kbd>` via `BackToListButton` on record detail screens and preserve existing POS keyboard shortcuts (`F2`, `F6`, `F8`).

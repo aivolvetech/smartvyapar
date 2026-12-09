@@ -17,7 +17,7 @@ import { ImportType } from '../shared/types/import';
 
 declare global {
   interface Window {
-    smartVyapar: import('./types/electron').SalesReturnElectronApi & import('./types/electron').ReportWorkspaceElectronApi & {
+    smartVyapar: import('./types/electron').SalesReturnElectronApi & import('./types/electron').ReportWorkspaceElectronApi & import('./types/electron').BranchElectronApi & {
       getAppInfo(): Promise<IPCResponse<AppInfo>>;
       getShop(): Promise<IPCResponse<ShopData | null>>;
       createShop(input: ShopCreateInput): Promise<IPCResponse<ShopData>>;
@@ -128,15 +128,18 @@ import {
 import SalesOrderModule from './components/sales/SalesOrderModule';
 import BankingModule from './components/banking/BankingModule';
 import LocalShopManager, { ShopAddressFields } from './components/workspace/LocalShopManager';
+import BranchManagementView from './components/workspace/BranchManagementView';
+import type { BranchContextState } from '../shared/models/branch';
 import ReportLayout from './components/reports/ReportLayout';
 import { REPORT_IDS } from '../shared/models/report-workspace';
 import DmsDashboard from './components/reports/DmsDashboard';
 import DmsUsersModule from './components/settings/DmsUsersModule';
 import NumberSeriesSettings from './components/settings/NumberSeriesSettings';
+import InvoiceSettingsView from './components/settings/InvoiceSettingsView';
 import AccountsModule from './components/accounts/AccountsModule';
 import CommercialNotesModule from './components/accounts/CommercialNotesModule';
 import { WorkspaceHeader, WorkspacePage } from './components/workspace/Workspace';
-import { AppShell, EmptyState, PageHeader, Sidebar, SidebarGroup, SidebarItem, TopHeader } from './components/ui';
+import { AppShell, EmptyState, FormActionFooter, FormField, FormGrid, FormSection, PageHeader, Sidebar, SidebarGroup, SidebarItem, TopHeader } from './components/ui';
 import { DMS_NAV_GROUPS, DMS_ROUTE_META, DmsRouteId } from './navigation/dmsNavigation';
 import { PendingModuleView } from './components/workspace/PendingModuleView';
 import BrandManager from './components/products/masters/BrandManager';
@@ -1002,6 +1005,59 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
   const [dmsRoute, setDmsRoute] = useState<DmsRouteId>('dashboard');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({ Sales: true });
   const [resumeSalesInvoiceId, setResumeSalesInvoiceId] = useState<string | null>(null);
+  const [branchContext, setBranchContext] = useState<BranchContextState | null>(null);
+  const [branchBusy, setBranchBusy] = useState(false);
+  const [branchSwitchKey, setBranchSwitchKey] = useState(0);
+
+  const refreshBranchContext = async () => {
+    try {
+      const res = await window.smartVyapar.getBranchContext();
+      if (res.success && res.data !== undefined) {
+        setBranchContext(res.data);
+      }
+    } catch {
+      // Ignore if not available in mock mode
+    }
+  };
+
+  const handleSelectBranch = async (branchId: string) => {
+    if (!branchContext || branchId === branchContext.activeBranchId || branchBusy) return;
+    const transactionRoutes: DmsRouteId[] = [
+      'pos-billing',
+      'sales-orders-all',
+      'sales-orders-draft',
+      'purchases-all',
+      'purchases-draft',
+      'sales-returns',
+      'inventory-adjustment',
+    ];
+    if (transactionRoutes.includes(dmsRoute)) {
+      const confirmed = window.confirm(
+        'Switch active branch? Any unsaved transaction form will be reset so records do not silently change branch.',
+      );
+      if (!confirmed) return;
+    }
+    setBranchBusy(true);
+    try {
+      const res = await window.smartVyapar.selectBranchContext(branchId);
+      if (!res.success || !res.data) {
+        setToast({ type: 'error', message: res.error || 'Could not switch branch.' });
+        return;
+      }
+      setBranchContext(res.data);
+      setBranchSwitchKey((v) => v + 1);
+      setToast({
+        type: 'success',
+        message: res.data.isAllBranches
+          ? 'Switched to All Branches (Consolidated Preview).'
+          : `Active branch switched to ${res.data.activeBranch?.name || 'Main Branch'}.`,
+      });
+    } catch (err) {
+      setToast({ type: 'error', message: err instanceof Error ? err.message : 'Could not switch branch.' });
+    } finally {
+      setBranchBusy(false);
+    }
+  };
 
   const navigateDms = (route: DmsRouteId) => {
     setReturnInvoiceId(undefined);
@@ -1184,6 +1240,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
           setGstNumber(shopRes.data.gstNumber || '');
           setMerchantUpiId(shopRes.data.merchantUpiId || '');
           setAllowNegativeStockGlobally(shopRes.data.allowNegativeStockGlobally || false);
+          void refreshBranchContext();
           setStartupState('READY');
         } else {
           setStartupState('SETUP_REQUIRED');
@@ -1252,7 +1309,8 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
         setGstNumber(res.data.gstNumber || '');
         setMerchantUpiId(res.data.merchantUpiId || '');
         setAllowNegativeStockGlobally(res.data.allowNegativeStockGlobally || false);
-        setToast({ type: 'success', message: 'Shop profile saved securely.' });
+        void refreshBranchContext();
+        setToast({ type: 'success', message: 'Company profile saved securely.' });
         
         if (startupState === 'SETUP_REQUIRED') {
           setStartupState('READY');
@@ -1446,6 +1504,8 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
       'sales-orders-cancelled',
       'sales-invoices',
       'sales-invoices-cancelled',
+      'sales-returns',
+      'settings-branches',
       'settings-import',
     ];
     const hasOwnHeader = selfHeaderRoutes.includes(dmsRoute);
@@ -1453,7 +1513,7 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
     return (
       <>
         <AppShell
-          scrollKey={dmsRoute}
+          scrollKey={`${dmsRoute}:${branchContext?.activeBranchId || ''}`}
           collapsed={sidebarCollapsed}
           sidebar={
             <Sidebar
@@ -1515,9 +1575,13 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
               onToggle={() => setSidebarCollapsed((v) => !v)}
               onLogout={onLogout}
               dbConnected={dbStatus?.state === 'CONNECTED'}
+              branchContext={branchContext}
+              onSelectBranch={(branchId) => void handleSelectBranch(branchId)}
+              branchBusy={branchBusy}
             />
           }
         >
+          <div key={branchSwitchKey}>
           {!hasOwnHeader && (
             <PageHeader
               group={routeMeta.group === 'Overview' ? undefined : routeMeta.group}
@@ -1529,10 +1593,20 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
           {dmsRoute === 'dashboard' && <DmsDashboard onNavigate={navigateDms} />}
 
           {/* Purchase Routes */}
-          {dmsRoute === 'purchases-all' && <PurchaseModule initialStatus="" />}
-          {dmsRoute === 'purchases-draft' && <PurchaseModule initialStatus="DRAFT" />}
-          {dmsRoute === 'purchases-posted' && <PurchaseModule initialStatus="POSTED" />}
-          {dmsRoute === 'purchases-cancelled' && <PurchaseModule initialStatus="CANCELLED" />}
+          {(dmsRoute === 'purchases-all' || dmsRoute === 'purchases-draft' || dmsRoute === 'purchases-posted' || dmsRoute === 'purchases-cancelled') && (
+            <PurchaseModule
+              initialStatus={
+                dmsRoute === 'purchases-draft'
+                  ? 'DRAFT'
+                  : dmsRoute === 'purchases-posted'
+                    ? 'POSTED'
+                    : dmsRoute === 'purchases-cancelled'
+                      ? 'CANCELLED'
+                      : ''
+              }
+              onCreateRoute={() => setDmsRoute('purchases-all')}
+            />
+          )}
           {dmsRoute === 'purchases-returns' && (
             <PendingModuleView title="Purchase Returns" description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
           )}
@@ -1662,46 +1736,54 @@ export default function App({ onLogout, username = '' }: { onLogout?: () => void
             <div className="sv-local-shop-stack">
               <LocalShopManager />
               <div className="sv-card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <h2 className="sv-section-title" style={{ margin: 0 }}>Distributor Profile</h2>
-              </div>
-              <form onSubmit={handleSaveShopProfile} className="sv-form-grid">
-                <div className="sv-field">
-                  <label className="sv-field-label">Company Name *</label>
-                  <input value={name} onChange={(e) => setName(e.target.value)} required disabled={submitting} />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                  <h2 className="sv-section-title" style={{ margin: 0 }}>Company Profile</h2>
                 </div>
-                <div className="sv-field">
-                  <label className="sv-field-label">Phone</label>
-                  <input value={phone} onChange={(e) => setPhone(e.target.value)} disabled={submitting} />
-                </div>
-                <ShopAddressFields billing={address} shipping={shippingAddress} onBilling={setAddress}
-                  onShipping={setShippingAddress} disabled={submitting} />
-                <div className="sv-field">
-                  <label className="sv-field-label">GSTIN</label>
-                  <input value={gstNumber} onChange={(e) => setGstNumber(e.target.value)} disabled={submitting} />
-                </div>
-                <div className="sv-field">
-                  <label className="sv-field-label">Merchant UPI ID</label>
-                  <input value={merchantUpiId} onChange={(e) => setMerchantUpiId(e.target.value)} disabled={submitting} />
-                </div>
-                <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-                  <button type="submit" className="sv-btn sv-btn-primary" disabled={submitting}>
-                    {submitting ? 'Saving…' : 'Save Profile'}
-                  </button>
-                </div>
-              </form>
+                <form onSubmit={handleSaveShopProfile}>
+                  <FormSection title="Business Information" description="Company identity, contact details, and tax/UPI registration.">
+                    <FormGrid columns={2}>
+                      <FormField label="Company Name" required>
+                        <input value={name} onChange={(e) => setName(e.target.value)} required disabled={submitting} />
+                      </FormField>
+                      <FormField label="Phone">
+                        <input value={phone} onChange={(e) => setPhone(e.target.value)} disabled={submitting} />
+                      </FormField>
+                      <FormField label="GSTIN">
+                        <input value={gstNumber} onChange={(e) => setGstNumber(e.target.value)} disabled={submitting} />
+                      </FormField>
+                      <FormField label="Merchant UPI ID">
+                        <input value={merchantUpiId} onChange={(e) => setMerchantUpiId(e.target.value)} disabled={submitting} />
+                      </FormField>
+                    </FormGrid>
+                  </FormSection>
+                  <FormSection title="Address Information" description="Separate billing and shipping addresses used on company documents.">
+                    <FormGrid columns={2}>
+                      <ShopAddressFields billing={address} shipping={shippingAddress} onBilling={setAddress}
+                        onShipping={setShippingAddress} disabled={submitting} />
+                    </FormGrid>
+                  </FormSection>
+                  <FormActionFooter>
+                    <button type="submit" className="sv-btn sv-btn-primary" disabled={submitting}>
+                      {submitting ? 'Saving…' : 'Save Profile'}
+                    </button>
+                  </FormActionFooter>
+                </form>
               </div>
             </div>
           )}
+          {dmsRoute === 'settings-branches' && (
+            <BranchManagementView onBranchesChanged={() => void refreshBranchContext()} />
+          )}
           {dmsRoute === 'settings-users' && <DmsUsersModule />}
           {dmsRoute === 'settings-number-series' && <NumberSeriesSettings />}
-          {dmsRoute === 'settings-invoice' && (
-            <PendingModuleView title={routeMeta.label} description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
+          {dmsRoute === 'settings-invoice' && shop && (
+            <InvoiceSettingsView shop={shop} onSaved={(updated) => setShop(updated)} />
           )}
           {dmsRoute === 'settings-import' && (
             <BulkImportModule preselectedType={preselectedImportType} onClearPreselect={() => setPreselectedImportType(null)} />
           )}
           {dmsRoute === 'settings-backup' && <DataManagementModule />}
+          </div>
         </AppShell>
 
         {toast && (

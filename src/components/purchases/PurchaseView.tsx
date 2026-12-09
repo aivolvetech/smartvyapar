@@ -1,56 +1,235 @@
 import { useEffect, useRef, useState } from 'react';
+import { Edit2, Printer, Send, XCircle } from 'lucide-react';
 import PurchaseCancelDialog from './PurchaseCancelDialog';
-import PurchaseStatusBadge from './PurchaseStatusBadge';
 import PurchaseSummary from './PurchaseSummary';
+import {
+  ActivityTimeline,
+  BackToListButton,
+  Button,
+  ErrorState,
+  LoadingState,
+  PageLayout,
+  PageSection,
+  RecordDetailsCard,
+  RecordHeader,
+  TransactionLayout,
+  formatDateDisplay,
+  formatDateTimeDisplay,
+  formatINR,
+} from '../ui';
+import { useEscapeLayer } from '../../utils/escapeNavigation';
 
-export default function PurchaseView({ purchaseId, onBack, onEdit }: { purchaseId: string; onBack: () => void; onEdit: () => void }) {
+export default function PurchaseView({
+  purchaseId,
+  onBack,
+  onEdit,
+  onOpenSupplier,
+}: {
+  purchaseId: string;
+  onBack: () => void;
+  onEdit: () => void;
+  onOpenSupplier?: (supplierId: string) => void;
+}) {
   const [detail, setDetail] = useState<any>(null);
   const [error, setError] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
   const [printError, setPrintError] = useState('');
   const printable = useRef<HTMLDivElement>(null);
+
   const load = async () => {
     const res = await (window as any).smartVyapar.getPurchaseById(purchaseId);
     if (res.success) setDetail(res.data);
     else setError(res.error || 'Purchase not found.');
   };
-  useEffect(() => { load(); }, [purchaseId]);
+
+  useEffect(() => {
+    void load();
+  }, [purchaseId]);
+
+  useEscapeLayer('detail', Boolean(detail && !cancelOpen), onBack);
+
   const post = async () => {
     const res = await (window as any).smartVyapar.postPurchase(purchaseId);
-    if (!res.success) setError(res.error || 'Post failed.'); else setDetail(res.data);
+    if (!res.success) setError(res.error || 'Post failed.');
+    else setDetail(res.data);
   };
+
   const cancel = async (reason: string) => {
     const res = await (window as any).smartVyapar.cancelPurchase(purchaseId, reason);
-    if (!res.success) setError(res.error || 'Cancel failed.'); else { setCancelOpen(false); setDetail(res.data); }
+    if (!res.success) setError(res.error || 'Cancel failed.');
+    else {
+      setCancelOpen(false);
+      setDetail(res.data);
+    }
   };
+
   const print = async () => {
     if (!printable.current) return;
     setPrintError('');
-    const document = printable.current.cloneNode(true) as HTMLDivElement;
-    document.querySelectorAll('[data-print-exclude], button').forEach(node => node.remove());
+    const documentClone = printable.current.cloneNode(true) as HTMLDivElement;
+    documentClone.querySelectorAll('[data-print-exclude], button').forEach((node) => node.remove());
     try {
-      const response = await window.smartVyapar.printWindow({ html: document.innerHTML });
+      const response = await window.smartVyapar.printWindow({ html: documentClone.innerHTML });
       if (!response.success) setPrintError(response.error || 'Printing failed.');
     } catch (failure) {
       setPrintError(failure instanceof Error ? failure.message : String(failure));
     }
   };
-  if (error) return <div className="inline-error">{error}</div>;
-  if (!detail) return <div className="card-surface">Loading purchase...</div>;
+
+  if (error) return <ErrorState message={error} onRetry={() => void load()} />;
+  if (!detail) return <LoadingState message="Loading purchase details…" />;
+
   const p = detail.invoice;
+  const timeline = [
+    ...(p.createdAt
+      ? [{
+          id: 'created',
+          action: 'Purchase Draft Created',
+          status: 'DRAFT',
+          timestamp: p.createdAt,
+          reference: p.purchaseNumber,
+          tone: 'info' as const,
+        }]
+      : []),
+    ...(p.postedAt
+      ? [{
+          id: 'posted',
+          action: 'Purchase Posted to Stock & Ledger',
+          status: 'POSTED',
+          timestamp: p.postedAt,
+          reference: p.supplierInvoiceNumber || p.purchaseNumber,
+          tone: 'success' as const,
+        }]
+      : []),
+    ...(p.cancelledAt
+      ? [{
+          id: 'cancelled',
+          action: 'Purchase Cancelled',
+          status: 'CANCELLED',
+          timestamp: p.cancelledAt,
+          description: p.cancellationReason || undefined,
+          tone: 'danger' as const,
+        }]
+      : []),
+  ];
+
   return (
-    <div ref={printable} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 280px', gap: '1rem' }}>
-      <div className="card-surface">
-        <div style={{ display: 'flex', justifyContent: 'space-between' }}><h3 style={{ marginTop: 0 }}>{p.purchaseNumber}</h3><PurchaseStatusBadge status={p.status} /></div>
-        <div className="info-row"><span className="info-key">Supplier</span><span className="info-val">{detail.supplier.name}</span></div>
-        <div className="info-row"><span className="info-key">Supplier Invoice</span><span className="info-val">{p.supplierInvoiceNumber || '-'}</span></div>
-        <div className="info-row"><span className="info-key">Dates</span><span className="info-val">{p.invoiceDate} / {p.dueDate || '-'}</span></div>
-        <div className="table-scroll"><table className="data-table"><thead><tr><th>Product</th><th>Qty</th><th>Unit Price</th><th>Discount</th><th>Taxable</th><th>Tax</th><th>Total</th><th data-print-exclude>Inventory Tx</th></tr></thead><tbody>{detail.lines.map((l: any) => <tr key={l.id}><td>{l.productCodeSnapshot} - {l.productNameSnapshot}</td><td>{l.transactionQuantity ?? l.quantity} {l.unitNameSnapshot}</td><td>Rs {l.unitPrice.toFixed(2)}</td><td>Rs {l.discountAmount.toFixed(2)}</td><td>Rs {l.taxableAmount.toFixed(2)}</td><td>Rs {(l.cgstAmount + l.sgstAmount + l.igstAmount + l.cessAmount).toFixed(2)}</td><td>Rs {l.lineTotal.toFixed(2)}</td><td data-print-exclude>{l.inventoryTransactionId || '-'}</td></tr>)}</tbody></table></div>
-        <div data-print-exclude style={{ display: 'flex', gap: 8, marginTop: 12 }}><button className="app-btn" onClick={onBack}>Back</button><button className="app-btn" onClick={() => void print()}>Print Invoice</button>{p.status === 'DRAFT' && <button className="app-btn" onClick={onEdit}>Edit Draft</button>}{p.status === 'DRAFT' && <button className="app-btn btn-primary" onClick={post}>Post</button>}{p.status === 'POSTED' && <button className="app-btn btn-primary" onClick={() => setCancelOpen(true)}>Cancel Purchase</button>}</div>
-        {printError && <p data-print-exclude role="alert">{printError}</p>}
-        <PurchaseCancelDialog open={cancelOpen} onConfirm={cancel} onCancel={() => setCancelOpen(false)} />
+    <PageLayout>
+      <div ref={printable} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <RecordHeader
+          title={p.purchaseNumber || 'Draft Purchase'}
+          subtitle={`${detail.supplier.name} · Invoice Date: ${formatDateDisplay(p.invoiceDate)}`}
+          status={p.status}
+          actions={
+            <div data-print-exclude style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <BackToListButton label="Back to Purchases" onClick={onBack} />
+              <Button onClick={() => void print()}>
+                <Printer size={14} /> Print Invoice
+              </Button>
+              {p.status === 'DRAFT' && (
+                <Button onClick={onEdit}>
+                  <Edit2 size={14} /> Edit Draft
+                </Button>
+              )}
+              {p.status === 'DRAFT' && (
+                <Button variant="primary" onClick={post}>
+                  <Send size={14} /> Post Purchase
+                </Button>
+              )}
+              {p.status === 'POSTED' && (
+                <Button variant="danger" onClick={() => setCancelOpen(true)}>
+                  <XCircle size={14} /> Cancel Purchase
+                </Button>
+              )}
+            </div>
+          }
+        />
+
+        {printError && <ErrorState message={printError} />}
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
+          <RecordDetailsCard
+            title="Purchase & Supplier Details"
+            items={[
+              { label: 'Purchase Number', value: p.purchaseNumber || 'Draft' },
+              {
+                label: 'Supplier',
+                value: onOpenSupplier ? (
+                  <button type="button" className="sv-link-btn" onClick={() => onOpenSupplier(detail.supplier.id)}>
+                    {detail.supplier.name}
+                  </button>
+                ) : (
+                  detail.supplier.name
+                ),
+              },
+              { label: 'Supplier Code', value: detail.supplier.supplierCode || '—' },
+              { label: 'Supplier Invoice No.', value: p.supplierInvoiceNumber || '—' },
+              { label: 'Invoice Date', value: formatDateDisplay(p.invoiceDate) },
+              { label: 'Due Date', value: formatDateDisplay(p.dueDate) },
+            ]}
+          />
+          <RecordDetailsCard
+            title="System & Audit Information"
+            items={[
+              { label: 'Created Date & Time', value: formatDateTimeDisplay(p.createdAt) },
+              { label: 'Posted Date & Time', value: formatDateTimeDisplay(p.postedAt) },
+              { label: 'Last Updated', value: formatDateTimeDisplay(p.updatedAt) },
+              { label: 'Notes', value: p.notes || '—' },
+              ...(p.cancellationReason ? [{ label: 'Cancellation Reason', value: p.cancellationReason }] : []),
+            ]}
+          />
+        </div>
+
+        <TransactionLayout
+          main={
+            <PageSection title="Purchase Line Items">
+              <div className="sv-table-wrap">
+                <table className="sv-table">
+                  <thead>
+                    <tr>
+                      <th>Product</th>
+                      <th className="sv-num">Qty</th>
+                      <th className="sv-num">Unit Price</th>
+                      <th className="sv-num">Discount</th>
+                      <th className="sv-num">Taxable</th>
+                      <th className="sv-num">Tax</th>
+                      <th className="sv-num">Total</th>
+                      <th data-print-exclude>Inventory Tx</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.lines.map((l: any) => (
+                      <tr key={l.id}>
+                        <td>
+                          <strong>{l.productNameSnapshot}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--sv-text-secondary)' }}>{l.productCodeSnapshot}</div>
+                        </td>
+                        <td className="sv-num">{l.transactionQuantity ?? l.quantity} {l.unitNameSnapshot}</td>
+                        <td className="sv-num">{formatINR(l.unitPrice)}</td>
+                        <td className="sv-num">{formatINR(l.discountAmount)}</td>
+                        <td className="sv-num">{formatINR(l.taxableAmount)}</td>
+                        <td className="sv-num">{formatINR((l.cgstAmount || 0) + (l.sgstAmount || 0) + (l.igstAmount || 0) + (l.cessAmount || 0))}</td>
+                        <td className="sv-num" style={{ fontWeight: 600 }}>{formatINR(l.lineTotal)}</td>
+                        <td data-print-exclude style={{ fontSize: 12, color: 'var(--sv-text-secondary)' }}>
+                          {l.inventoryTransactionId || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </PageSection>
+          }
+          summary={<PurchaseSummary totals={p} />}
+        />
+
+        <div data-print-exclude>
+          <PageSection title="Purchase Activity Timeline">
+            <ActivityTimeline items={timeline} />
+          </PageSection>
+        </div>
       </div>
-      <PurchaseSummary totals={p} />
-    </div>
+      <PurchaseCancelDialog open={cancelOpen} onConfirm={cancel} onCancel={() => setCancelOpen(false)} />
+    </PageLayout>
   );
 }

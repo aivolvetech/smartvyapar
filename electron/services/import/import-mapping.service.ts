@@ -17,7 +17,7 @@ export class ImportMappingService {
       // Look for a matching parsed header
       for (const h of headers) {
         const hNorm = this.normalizeName(h);
-        if (hNorm === targetNorm || hNorm === labelNorm) {
+        if (hNorm === targetNorm || hNorm === labelNorm || (col.field === 'weight' && hNorm === 'wt')) {
           mapping[col.field] = h;
           break;
         }
@@ -77,7 +77,9 @@ export class ImportMappingService {
       const headerName = mapping[col.field];
       if (headerName !== undefined) {
         const rawValue = row[headerName];
-        mapped[col.field] = this.parseCell(rawValue, col.dataType);
+        mapped[col.field] = col.field === 'weight'
+          ? (typeof rawValue === 'string' ? rawValue.trim() || null : rawValue ?? null)
+          : this.parseCell(rawValue, col.dataType);
       } else {
         mapped[col.field] = null;
       }

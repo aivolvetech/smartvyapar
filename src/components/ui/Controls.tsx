@@ -21,7 +21,7 @@ export function Button({
   type = 'button',
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
+  variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost' | 'icon';
   size?: 'sm' | 'md';
 }) {
   const variantClass =
@@ -31,7 +31,11 @@ export function Button({
         ? 'sv-btn-danger'
         : variant === 'ghost'
           ? 'sv-btn-ghost'
-          : '';
+          : variant === 'outline'
+            ? 'sv-btn-outline'
+            : variant === 'icon'
+              ? 'sv-btn-icon'
+              : '';
   const sizeClass = size === 'sm' ? 'sv-btn-sm' : '';
   return (
     <button type={type} className={`sv-btn ${variantClass} ${sizeClass} ${className}`.trim()} {...props}>
@@ -131,6 +135,7 @@ export function SearchableSelect<T = unknown>({
   disabled = false,
   emptyText = 'No matching options',
   ariaLabel,
+  fallbackLabel,
 }: {
   options: SearchableOption<T>[];
   value: string;
@@ -139,6 +144,7 @@ export function SearchableSelect<T = unknown>({
   disabled?: boolean;
   emptyText?: string;
   ariaLabel?: string;
+  fallbackLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -146,6 +152,11 @@ export function SearchableSelect<T = unknown>({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const selected = options.find((opt) => opt.value === value);
+  const displayLabel = selected
+    ? `${selected.label}${selected.sublabel ? ` (${selected.sublabel})` : ''}`
+    : value
+      ? (fallbackLabel ? `${fallbackLabel} (${value})` : value)
+      : '';
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -208,8 +219,8 @@ export function SearchableSelect<T = unknown>({
         style={{
           width: '100%',
           justifyContent: 'space-between',
-          fontWeight: selected ? 500 : 400,
-          color: selected ? '#0F172A' : '#64748B',
+          fontWeight: displayLabel ? 500 : 400,
+          color: displayLabel ? '#0F172A' : '#64748B',
           padding: '0 12px',
         }}
         onClick={() => {
@@ -218,7 +229,7 @@ export function SearchableSelect<T = unknown>({
         }}
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {selected ? `${selected.label}${selected.sublabel ? ` (${selected.sublabel})` : ''}` : placeholder}
+          {displayLabel || placeholder}
         </span>
         <ChevronDown size={15} style={{ flexShrink: 0, color: '#64748B' }} />
       </button>

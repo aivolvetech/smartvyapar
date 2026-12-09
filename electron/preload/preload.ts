@@ -43,6 +43,19 @@ contextBridge.exposeInMainWorld('smartVyapar', {
     ipcRenderer.invoke(IPC_CHANNELS.LOCAL_SHOPS_CREATE, input),
   switchLocalShop: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.LOCAL_SHOPS_SWITCH, id),
   createShop: (input: ShopCreateInput) => ipcRenderer.invoke(IPC_CHANNELS.SHOP_CREATE, input),
+  listBranches: (filter?: import('../../shared/models/branch').BranchFilter) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BRANCH_LIST, filter),
+  createBranch: (input: import('../../shared/models/branch').BranchCreateInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BRANCH_CREATE, input),
+  updateBranch: (id: string, input: import('../../shared/models/branch').BranchUpdateInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BRANCH_UPDATE, { id, input }),
+  toggleBranchActive: (id: string, isActive: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BRANCH_TOGGLE_ACTIVE, { id, isActive }),
+  getBranchContext: () => ipcRenderer.invoke(IPC_CHANNELS.BRANCH_CONTEXT_GET),
+  selectBranchContext: (branchId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BRANCH_CONTEXT_SELECT, branchId),
+  listStockLocations: (branchId?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STOCK_LOCATION_LIST, branchId),
   getNumberSeries: (documentType?: string) => ipcRenderer.invoke(IPC_CHANNELS.NUMBER_SERIES_GET, documentType),
   saveNumberSeries: (payload: any) => ipcRenderer.invoke(IPC_CHANNELS.NUMBER_SERIES_SAVE, payload),
 

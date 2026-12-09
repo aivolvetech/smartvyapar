@@ -207,7 +207,9 @@ export class ProductRepository {
 
       const rows = db.prepare(`
         SELECT
-          p.id, p.productCode, p.name,
+          p.id, p.productCode, p.name, p.weight, p.weightUnit, p.sku, p.description,
+          tr.name AS taxCode, p.trackInventory, p.allowNegativeStock, p.minimumStockLevel,
+          p.maximumStockLevel, p.reorderLevel,
           c.name AS categoryName,
           b.name AS brandName,
           s.name AS defaultSupplierName,
@@ -236,6 +238,16 @@ export class ProductRepository {
 
       const items: ProductListItem[] = (rows as any[]).map(row => ({
         id: row.id,
+        weight: row.weight ?? null,
+        weightUnit: row.weightUnit ?? null,
+        sku: row.sku ?? null,
+        description: row.description ?? null,
+        taxCode: row.taxCode ?? null,
+        trackInventory: Boolean(row.trackInventory),
+        allowNegativeStock: Boolean(row.allowNegativeStock),
+        minimumStockLevel: row.minimumStockLevel ?? null,
+        maximumStockLevel: row.maximumStockLevel ?? null,
+        reorderLevel: row.reorderLevel ?? null,
         productCode: row.productCode,
         name: row.name,
         categoryName: row.categoryName || null,
@@ -277,13 +289,13 @@ export class ProductRepository {
           printName, description, categoryId, brandId, defaultSupplierId, primaryUnitId,
           hsnSacCode, taxRateId, productType, trackInventory, allowNegativeStock,
           negativeStockPolicy, minimumStockLevel, reorderLevel, maximumStockLevel,
-          sku, normalizedSku, defaultSalesUomId, defaultPurchaseUomId, isActive, version, createdAt, updatedAt
+          sku, normalizedSku, defaultSalesUomId, defaultPurchaseUomId, isActive, version, createdAt, updatedAt, weight, weightUnit
         ) VALUES (
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
-          ?, ?, ?, ?, 1, 1, ?, ?
+          ?, ?, ?, ?, 1, 1, ?, ?, ?, ?
         )
       `).run(
         input.id, input.productCode, normCode, input.name, normName,
@@ -299,7 +311,7 @@ export class ProductRepository {
         input.maximumStockLevel ?? null,
         input.sku || null, normSku,
         input.defaultSalesUomId || null, input.defaultPurchaseUomId || null,
-        now, now
+        now, now, input.weight ?? 0, input.weightUnit ?? 'KG'
       );
       return mapRowToProduct(db.prepare('SELECT * FROM Product WHERE id = ?').get(input.id));
     } catch (err: any) {
@@ -348,7 +360,7 @@ export class ProductRepository {
           printName=?, description=?, categoryId=?, brandId=?, defaultSupplierId=?, primaryUnitId=?,
           hsnSacCode=?, taxRateId=?, productType=?, trackInventory=?, allowNegativeStock=?,
           negativeStockPolicy=?, minimumStockLevel=?, reorderLevel=?, maximumStockLevel=?,
-          sku=?, normalizedSku=?, defaultSalesUomId=?, defaultPurchaseUomId=?, isActive=?, version=version+1, updatedAt=?
+          sku=?, normalizedSku=?, defaultSalesUomId=?, defaultPurchaseUomId=?, isActive=?, version=version+1, updatedAt=?, weight=?, weightUnit=?
         WHERE id=?
       `).run(
         productCode, normalizeStr(productCode), name, normalizeStr(name),
@@ -359,7 +371,8 @@ export class ProductRepository {
         negativeStockPolicy || 'INHERIT',
         minimumStockLevel ?? null, reorderLevel ?? null, maximumStockLevel ?? null,
         sku || null, normSku, defaultSalesUomId || null, defaultPurchaseUomId || null, isActive ? 1 : 0,
-        now, id
+        now, input.weight !== undefined ? input.weight : existing.weight,
+        input.weightUnit !== undefined ? input.weightUnit : existing.weightUnit, id
       );
       return mapRowToProduct(db.prepare('SELECT * FROM Product WHERE id = ?').get(id));
     } catch (err: any) {

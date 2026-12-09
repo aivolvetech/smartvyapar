@@ -1,3 +1,4 @@
+import { parseImportedWeight } from '../../../../shared/models/weight';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../../../database/database-connection';
 import { UnitOfMeasureRepository } from '../../../database/repositories/unit-of-measure.repository';
@@ -220,6 +221,7 @@ export class ProductImportProcessor {
         categoryId,
         brandId,
         primaryUnitId,
+        ...parseImportedWeight(data.weight, data.weightUnit),
         taxRateId: taxRateId || undefined,
         productType,
         trackInventory,
@@ -251,6 +253,7 @@ export class ProductImportProcessor {
         categoryId,
         brandId,
         primaryUnitId,
+        ...parseImportedWeight(data.weight, data.weightUnit),
         taxRateId: taxRateId || undefined,
         sku: data.sku ? String(data.sku).trim() : undefined,
         trackInventory,

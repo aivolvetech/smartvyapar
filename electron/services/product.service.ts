@@ -1,3 +1,4 @@
+import { validateWeight } from '../../shared/models/weight';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
 import { ProductRepository } from '../database/repositories/product.repository';
@@ -68,6 +69,8 @@ export class ProductService {
       uomName: pu.uomName,
       conversionFactor: Number(pu.conversionFactor),
       isBaseUOM: Boolean(pu.isBaseUOM),
+      decimalAllowed: Boolean(pu.decimalAllowed),
+      decimalPlaces: Number(pu.decimalPlaces),
       purchaseAllowed: Boolean(pu.purchaseAllowed),
       salesAllowed: Boolean(pu.salesAllowed),
       isActive: Boolean(pu.isActive)
@@ -85,6 +88,8 @@ export class ProductService {
       brandName: null,
       defaultSupplierId: product.defaultSupplierId ?? null,
       defaultSupplierName: null,
+      weight: product.weight,
+      weightUnit: product.weightUnit,
       primaryUnitId: product.primaryUnitId,
       unitName: null,
       unitShortName: null,
@@ -151,6 +156,7 @@ export class ProductService {
    */
   public async createProduct(request: CreateProductRequest): Promise<ProductData> {
     const { product: prodInput, barcodes, defaultPrice, openingBalance } = request;
+    validateWeight(prodInput.weight, prodInput.weightUnit);
 
     // --- Pre-transaction validation ---
     validateProductFields({
@@ -333,6 +339,7 @@ export class ProductService {
     if (!existing) throw new Error('Product not found.');
 
     const { product: prodInput, barcodes, defaultPrice } = request;
+    validateWeight(prodInput.weight, prodInput.weightUnit);
 
     // Validate code uniqueness if changing
     if (prodInput.productCode) {

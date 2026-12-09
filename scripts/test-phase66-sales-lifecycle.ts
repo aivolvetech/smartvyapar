@@ -1,4 +1,6 @@
 import './mock-electron';
+import { throws } from 'node:assert/strict';
+import { DmsBankingService } from '../electron/services/dms-banking.service';
 import { initializeDatabase } from '../electron/database/database-initializer';
 import { closeDatabaseConnection } from '../electron/database/database-connection';
 import { getDatabaseConnection } from '../electron/database/database-connection';
@@ -224,7 +226,21 @@ async function run() {
 
   // Cancel invoice
   const preCancelStock = db.prepare('SELECT COALESCE(SUM(quantity), 0) AS stock FROM InventoryTransaction WHERE productId = ?').get(trackProduct.id) as { stock: number };
-  const cancelledDetail = salesService.cancelSale(posted.invoice.id, 'Customer returned goods', finalDetail.invoice.version);
+  throws(() => salesService.cancelSale(posted.invoice.id, 'Customer returned goods', finalDetail.invoice.version),
+    /Reverse the allocated bank receipts/);
+  const bank = new DmsBankingService();
+  const recoveryMovements = db.prepare(`
+    SELECT m.id, p.id AS paymentId FROM BankMovement m JOIN SalesPayment p ON p.id = m.paymentId
+    WHERE p.salesInvoiceId = ? AND p.paymentSource = 'OUTSTANDING_RECOVERY'
+  `).all(posted.invoice.id) as { id: string; paymentId: string }[];
+  assert(recoveryMovements.length === 2, 'Both recovery payments have bank movements');
+  for (const movement of recoveryMovements) {
+    bank.run({ action: 'reverse', id: movement.id, reason: 'Refund before sale cancellation' }, 'Test');
+  }
+  const beforeCancellation = salesService.getDraft(posted.invoice.id).invoice;
+  assert(beforeCancellation.paidAmount === cashAmount && beforeCancellation.outstandingAmount === creditAmount,
+    'Reversing the receipts restores the original checkout balance');
+  const cancelledDetail = salesService.cancelSale(posted.invoice.id, 'Customer returned goods', beforeCancellation.version);
 
   assert(cancelledDetail.invoice.status === 'CANCELLED', 'Invoice status updated to CANCELLED');
   assert(cancelledDetail.invoice.cancellationReason === 'Customer returned goods', 'Cancellation reason saved');
@@ -251,8 +267,13 @@ async function run() {
 
   const receiptReversalsLedger = db.prepare(`
     SELECT SUM(debitAmount) as total FROM CustomerLedgerEntry 
-    WHERE customerId = ? AND entryType = 'RECEIPT_REVERSAL' AND referenceId = ?
-  `).get(registeredCustomer.id, posted.invoice.id) as { total: number };
+    WHERE customerId = ? AND entryType = 'RECEIPT_REVERSAL' AND (
+      (referenceType = 'SALES_INVOICE' AND referenceId = ?) OR
+      (referenceType = 'SALES_PAYMENT' AND referenceId IN (
+        SELECT id FROM SalesPayment WHERE salesInvoiceId = ?
+      ))
+    )
+  `).get(registeredCustomer.id, posted.invoice.id, posted.invoice.id) as { total: number };
   assert(Math.abs(receiptReversalsLedger.total - grandTotal) < 0.01, `Customer ledger RECEIPT_REVERSAL entries created reversing all payments (${grandTotal})`);
 
   // ----------------------------------------------------

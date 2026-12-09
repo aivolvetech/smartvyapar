@@ -1,3 +1,5 @@
+import { calculateLineWeight, type LineWeight } from '../../shared/models/weight';
+import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
 import { SalesInvoiceRepository } from '../database/repositories/sales-invoice.repository';
@@ -18,6 +20,7 @@ import { SalesBarcodeResolutionService } from './sales-barcode-resolution.servic
 import { CustomerLedgerService } from './customer-ledger.service';
 import { recordSalesBankMovement } from './bank-account.helper';
 import { resolveEffectiveNegativeStock } from './stock-policy';
+import { calculateFreightAllocation, DEFAULT_FREIGHT_CONFIG, type FreightConfig } from '../../shared/models/freight';
 import {
   SalesInvoice,
   SalesInvoiceLine,
@@ -42,6 +45,8 @@ import {
 import { SalesDashboardFilter, SalesDashboardSummary } from '../../shared/types/ipc';
 
 // Standard two-decimal rounding helper
+type SalesOrderInvoiceLine = LineWeight & { extraDiscountAmount?: number };
+
 function money(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
@@ -110,18 +115,15 @@ export class SalesService {
     // Calculate line taxable amounts and base amounts
     const processedLines = lines.map(line => {
       const unitPrice = line.unitPrice;
-      const discountValue = line.discountValue;
-
-      let discountAmount = 0;
-      if (line.discountType === 'PERCENT') {
-        discountAmount = money((unitPrice * discountValue) / 100);
-      } else if (line.discountType === 'AMOUNT') {
-        discountAmount = money(discountValue);
-      }
-
       const quantity = line.transactionQuantity ?? line.quantity;
-      const baseAmount = money(quantity * unitPrice);
-      const lineDiscount = money(quantity * discountAmount);
+      const legacyUnitDiscount = line.discountType === 'PERCENT' ? money(unitPrice * line.discountValue / 100)
+        : line.discountType === 'AMOUNT' ? money(line.discountValue) : 0;
+      const exactDiscount = line.extraDiscountAmount ? calculateSalesLineDiscount(
+        Math.round(unitPrice * 100), quantity, line.discountType, line.discountValue, line.extraDiscountAmount,
+      ) : undefined;
+      const baseAmount = exactDiscount ? exactDiscount.grossPaise / 100 : money(quantity * unitPrice);
+      const lineDiscount = exactDiscount ? exactDiscount.discountPaise / 100 : money(quantity * legacyUnitDiscount);
+      const discountAmount = exactDiscount ? lineDiscount / quantity : legacyUnitDiscount;
       const taxableAmount = money(baseAmount - lineDiscount);
 
       subtotal += taxableAmount;
@@ -252,7 +254,33 @@ export class SalesService {
       };
     });
 
-    const subtotalWithTaxes = money(overallTaxableAmount + cgstTotal + sgstTotal + igstTotal + cessTotal);
+    const freightAmt = Number(invoice.freightAmount || 0);
+    const freightConfig: FreightConfig = {
+      freightEnabled: shop?.freightEnabled !== undefined ? Boolean(shop.freightEnabled) : DEFAULT_FREIGHT_CONFIG.freightEnabled,
+      freightTaxTreatment: shop?.freightTaxTreatment || DEFAULT_FREIGHT_CONFIG.freightTaxTreatment,
+      freightSacCode: shop?.freightSacCode || DEFAULT_FREIGHT_CONFIG.freightSacCode,
+      freightUom: shop?.freightUom || DEFAULT_FREIGHT_CONFIG.freightUom,
+      freightGstRate: Number(shop?.freightGstRate ?? DEFAULT_FREIGHT_CONFIG.freightGstRate),
+    };
+    const freightAlloc = calculateFreightAllocation({
+      freightAmount: freightAmt,
+      config: freightConfig,
+      isInterstate: interState,
+      lines: cartLines.map((cl) => ({
+        hsnSac: cl.hsnSacCodeSnapshot || '',
+        gstRate: cl.taxRateSnapshot || 0,
+        taxableAmount: cl.taxableAmount,
+        cgstAmount: cl.cgstAmount,
+        sgstAmount: 0,
+        igstAmount: 0,
+        cessAmount: 0,
+      })),
+    });
+
+    const totalCgst = money(cgstTotal + freightAlloc.freightCgstAmount);
+    const totalSgst = money(sgstTotal + freightAlloc.freightSgstAmount);
+    const totalIgst = money(igstTotal + freightAlloc.freightIgstAmount);
+    const subtotalWithTaxes = money(overallTaxableAmount + freightAlloc.freightAmount + totalCgst + totalSgst + totalIgst + cessTotal);
     const grandTotalRounded = Math.round(subtotalWithTaxes);
     const roundOff = money(grandTotalRounded - subtotalWithTaxes);
 
@@ -264,10 +292,19 @@ export class SalesService {
       invoiceDiscountValue: invoice.invoiceDiscountValue,
       invoiceDiscountTotal: money(invoiceDiscountTotal),
       taxableAmount: money(overallTaxableAmount),
-      cgstTotal: money(cgstTotal),
-      sgstTotal: money(sgstTotal),
-      igstTotal: money(igstTotal),
+      cgstTotal: totalCgst,
+      sgstTotal: totalSgst,
+      igstTotal: totalIgst,
       cessTotal: money(cessTotal),
+      freightAmount: freightAlloc.freightAmount,
+      freightTaxTreatment: freightAlloc.freightTaxTreatment,
+      freightSacCode: freightAlloc.freightSacCode,
+      freightUom: freightAlloc.freightUom,
+      freightGstRate: freightAlloc.freightGstRate,
+      freightCgstAmount: freightAlloc.freightCgstAmount,
+      freightSgstAmount: freightAlloc.freightSgstAmount,
+      freightIgstAmount: freightAlloc.freightIgstAmount,
+      freightTaxAmount: freightAlloc.freightTaxAmount,
       roundOff,
       grandTotal: grandTotalRounded
     };
@@ -380,6 +417,7 @@ export class SalesService {
       invoice.dueDate = input.dueDate ? input.dueDate.trim() : null;
       invoice.invoiceDiscountType = input.invoiceDiscountType;
       invoice.invoiceDiscountValue = input.invoiceDiscountValue ?? 0;
+      invoice.freightAmount = Number(input.freightAmount ?? invoice.freightAmount ?? 0);
       invoice.notes = input.notes ? input.notes.trim() : null;
       invoice.updatedAt = now;
 
@@ -630,7 +668,7 @@ export class SalesService {
   /**
    * Saves the entire POS draft atomically.
    */
-  public saveDraftFromPOS(id: string, input: POSDraftSaveInput): POSDraftViewModel {
+  public saveDraftFromPOS(id: string, input: POSDraftSaveInput, orderLines?: readonly SalesOrderInvoiceLine[]): POSDraftViewModel {
     const db = getDatabaseConnection();
 
     return db.transaction(() => {
@@ -654,6 +692,7 @@ export class SalesService {
       invoice.dueDate = input.dueDate ? input.dueDate.trim() : null;
       invoice.invoiceDiscountType = input.invoiceDiscountType;
       invoice.invoiceDiscountValue = input.invoiceDiscountValue ?? 0;
+      invoice.freightAmount = Number(input.freightAmount ?? invoice.freightAmount ?? 0);
       invoice.notes = input.notes ? input.notes.trim() : null;
       invoice.updatedAt = now;
 
@@ -662,7 +701,7 @@ export class SalesService {
 
       const linesToInsert: SalesInvoiceLine[] = [];
 
-      for (const lineInput of input.lines) {
+      for (const [index, lineInput] of input.lines.entries()) {
         // Enforce validations
         const product = this.productRepo.findById(lineInput.productId);
         if (!product) {
@@ -767,7 +806,8 @@ export class SalesService {
           updatedAt: now,
           transactionQuantity: lineInput.quantity,
           conversionFactor,
-          baseQuantity
+          baseQuantity,
+          ...orderLines?.[index],
         };
 
         linesToInsert.push(line);
@@ -791,6 +831,15 @@ export class SalesService {
       invoice.sgstTotal = cart.sgstTotal;
       invoice.igstTotal = cart.igstTotal;
       invoice.cessTotal = cart.cessTotal;
+      invoice.freightAmount = cart.freightAmount ?? 0;
+      invoice.freightTaxTreatment = cart.freightTaxTreatment ?? null;
+      invoice.freightSacCode = cart.freightSacCode ?? null;
+      invoice.freightUom = cart.freightUom ?? null;
+      invoice.freightGstRate = cart.freightGstRate ?? 0;
+      invoice.freightCgstAmount = cart.freightCgstAmount ?? 0;
+      invoice.freightSgstAmount = cart.freightSgstAmount ?? 0;
+      invoice.freightIgstAmount = cart.freightIgstAmount ?? 0;
+      invoice.freightTaxAmount = cart.freightTaxAmount ?? 0;
       invoice.roundOff = cart.roundOff;
       invoice.grandTotal = cart.grandTotal;
       invoice.outstandingAmount = cart.grandTotal;
@@ -813,7 +862,13 @@ export class SalesService {
       if (invoice.status !== 'DRAFT') throw new Error('Cannot edit non-draft invoice.');
 
       const existingLines = this.salesLineRepo.findByInvoiceId(invoiceId);
-      const duplicateLine = existingLines.find(line => line.productId === input.productId);
+      const duplicateLine = existingLines.find(line =>
+        line.productId === input.productId &&
+        (!input.unitId || line.unitId === input.unitId) &&
+        Math.abs((line.unitPrice ?? 0) - (input.provisionalUnitPrice ?? 0)) < 0.005 &&
+        (line.discountType || 'NONE') === (input.provisionalDiscountType || 'NONE') &&
+        Math.abs((line.discountValue ?? 0) - (input.provisionalDiscountValue ?? 0)) < 0.005
+      );
 
       if (duplicateLine) {
         // Enforce increment
@@ -936,6 +991,15 @@ export class SalesService {
       invoice.sgstTotal = cart.sgstTotal;
       invoice.igstTotal = cart.igstTotal;
       invoice.cessTotal = cart.cessTotal;
+      invoice.freightAmount = cart.freightAmount ?? 0;
+      invoice.freightTaxTreatment = cart.freightTaxTreatment ?? null;
+      invoice.freightSacCode = cart.freightSacCode ?? null;
+      invoice.freightUom = cart.freightUom ?? null;
+      invoice.freightGstRate = cart.freightGstRate ?? 0;
+      invoice.freightCgstAmount = cart.freightCgstAmount ?? 0;
+      invoice.freightSgstAmount = cart.freightSgstAmount ?? 0;
+      invoice.freightIgstAmount = cart.freightIgstAmount ?? 0;
+      invoice.freightTaxAmount = cart.freightTaxAmount ?? 0;
       invoice.roundOff = cart.roundOff;
       invoice.grandTotal = cart.grandTotal;
       invoice.outstandingAmount = cart.grandTotal;
@@ -1007,6 +1071,15 @@ export class SalesService {
       invoice.sgstTotal = cart.sgstTotal;
       invoice.igstTotal = cart.igstTotal;
       invoice.cessTotal = cart.cessTotal;
+      invoice.freightAmount = cart.freightAmount ?? 0;
+      invoice.freightTaxTreatment = cart.freightTaxTreatment ?? null;
+      invoice.freightSacCode = cart.freightSacCode ?? null;
+      invoice.freightUom = cart.freightUom ?? null;
+      invoice.freightGstRate = cart.freightGstRate ?? 0;
+      invoice.freightCgstAmount = cart.freightCgstAmount ?? 0;
+      invoice.freightSgstAmount = cart.freightSgstAmount ?? 0;
+      invoice.freightIgstAmount = cart.freightIgstAmount ?? 0;
+      invoice.freightTaxAmount = cart.freightTaxAmount ?? 0;
       invoice.roundOff = cart.roundOff;
       invoice.grandTotal = cart.grandTotal;
       invoice.outstandingAmount = cart.grandTotal;
@@ -1042,6 +1115,15 @@ export class SalesService {
       invoice.sgstTotal = cart.sgstTotal;
       invoice.igstTotal = cart.igstTotal;
       invoice.cessTotal = cart.cessTotal;
+      invoice.freightAmount = cart.freightAmount ?? 0;
+      invoice.freightTaxTreatment = cart.freightTaxTreatment ?? null;
+      invoice.freightSacCode = cart.freightSacCode ?? null;
+      invoice.freightUom = cart.freightUom ?? null;
+      invoice.freightGstRate = cart.freightGstRate ?? 0;
+      invoice.freightCgstAmount = cart.freightCgstAmount ?? 0;
+      invoice.freightSgstAmount = cart.freightSgstAmount ?? 0;
+      invoice.freightIgstAmount = cart.freightIgstAmount ?? 0;
+      invoice.freightTaxAmount = cart.freightTaxAmount ?? 0;
       invoice.roundOff = cart.roundOff;
       invoice.grandTotal = cart.grandTotal;
       invoice.outstandingAmount = cart.grandTotal;
@@ -1132,6 +1214,15 @@ export class SalesService {
       invoice.sgstTotal = cart.sgstTotal;
       invoice.igstTotal = cart.igstTotal;
       invoice.cessTotal = cart.cessTotal;
+      invoice.freightAmount = cart.freightAmount ?? 0;
+      invoice.freightTaxTreatment = cart.freightTaxTreatment ?? null;
+      invoice.freightSacCode = cart.freightSacCode ?? null;
+      invoice.freightUom = cart.freightUom ?? null;
+      invoice.freightGstRate = cart.freightGstRate ?? 0;
+      invoice.freightCgstAmount = cart.freightCgstAmount ?? 0;
+      invoice.freightSgstAmount = cart.freightSgstAmount ?? 0;
+      invoice.freightIgstAmount = cart.freightIgstAmount ?? 0;
+      invoice.freightTaxAmount = cart.freightTaxAmount ?? 0;
       invoice.roundOff = cart.roundOff;
       invoice.grandTotal = cart.grandTotal;
       invoice.outstandingAmount = cart.grandTotal;
@@ -1204,6 +1295,15 @@ export class SalesService {
       invoice.sgstTotal = cart.sgstTotal;
       invoice.igstTotal = cart.igstTotal;
       invoice.cessTotal = cart.cessTotal;
+      invoice.freightAmount = cart.freightAmount ?? 0;
+      invoice.freightTaxTreatment = cart.freightTaxTreatment ?? null;
+      invoice.freightSacCode = cart.freightSacCode ?? null;
+      invoice.freightUom = cart.freightUom ?? null;
+      invoice.freightGstRate = cart.freightGstRate ?? 0;
+      invoice.freightCgstAmount = cart.freightCgstAmount ?? 0;
+      invoice.freightSgstAmount = cart.freightSgstAmount ?? 0;
+      invoice.freightIgstAmount = cart.freightIgstAmount ?? 0;
+      invoice.freightTaxAmount = cart.freightTaxAmount ?? 0;
       invoice.roundOff = cart.roundOff;
       invoice.grandTotal = cart.grandTotal;
       invoice.outstandingAmount = cart.grandTotal;
@@ -1391,17 +1491,11 @@ export class SalesService {
           throw new Error('PRICE_CHANGED');
         }
 
-        const unitPricePaise = Math.round(line.unitPrice * 100);
-        let discountAmountPaise = 0;
-        if (line.discountType === 'PERCENT') {
-          discountAmountPaise = Math.round((unitPricePaise * line.discountValue) / 100);
-        } else if (line.discountType === 'AMOUNT') {
-          discountAmountPaise = Math.round(line.discountValue * 100);
-        }
-
         const qty = line.transactionQuantity ?? line.quantity;
-        const baseAmountPaise = Math.round(qty * unitPricePaise);
-        const lineDiscountPaise = Math.round(qty * discountAmountPaise);
+        const { grossPaise: baseAmountPaise, discountPaise: lineDiscountPaise, unitDiscountPaise } =
+          calculateSalesLineDiscount(
+            Math.round(line.unitPrice * 100), qty, line.discountType, line.discountValue, line.extraDiscountAmount ?? 0,
+          );
         const taxableAmountPaise = baseAmountPaise - lineDiscountPaise;
 
         subtotalPaise += taxableAmountPaise;
@@ -1409,7 +1503,8 @@ export class SalesService {
 
         return {
           ...line,
-          discountAmount: discountAmountPaise / 100,
+          ...(line.weightUnit ? {} : calculateLineWeight(product, authoritativeBaseQty)),
+          discountAmount: line.extraDiscountAmount ? lineDiscountPaise / 100 / qty : unitDiscountPaise / 100,
           taxableAmount: taxableAmountPaise / 100,
           lineTotal: taxableAmountPaise / 100
         };
@@ -1490,7 +1585,38 @@ export class SalesService {
         };
       });
 
-      const grandTotalPaise = overallTaxableAmountPaise + cgstTotalPaise + sgstTotalPaise + igstTotalPaise + cessTotalPaise;
+      const freightAmt = Number(invoice.freightAmount || 0);
+      const freightConfig: FreightConfig = {
+        freightEnabled: shop?.freightEnabled !== undefined ? Boolean((shop as any).freightEnabled) : DEFAULT_FREIGHT_CONFIG.freightEnabled,
+        freightTaxTreatment: (shop as any)?.freightTaxTreatment || DEFAULT_FREIGHT_CONFIG.freightTaxTreatment,
+        freightSacCode: (shop as any)?.freightSacCode || DEFAULT_FREIGHT_CONFIG.freightSacCode,
+        freightUom: (shop as any)?.freightUom || DEFAULT_FREIGHT_CONFIG.freightUom,
+        freightGstRate: Number((shop as any)?.freightGstRate ?? DEFAULT_FREIGHT_CONFIG.freightGstRate),
+      };
+      const freightAlloc = calculateFreightAllocation({
+        freightAmount: freightAmt,
+        config: freightConfig,
+        isInterstate: interState,
+        lines: processedLines.map((pl) => ({
+          hsnSac: pl.hsnSacCodeSnapshot || '',
+          gstRate: pl.taxRateSnapshot || 0,
+          taxableAmount: pl.taxableAmount,
+          cgstAmount: pl.cgstAmount,
+          sgstAmount: pl.sgstAmount,
+          igstAmount: pl.igstAmount,
+          cessAmount: pl.cessAmount,
+        })),
+      });
+      const freightPaise = Math.round(freightAlloc.freightAmount * 100);
+      const freightCgstPaise = Math.round(freightAlloc.freightCgstAmount * 100);
+      const freightSgstPaise = Math.round(freightAlloc.freightSgstAmount * 100);
+      const freightIgstPaise = Math.round(freightAlloc.freightIgstAmount * 100);
+
+      cgstTotalPaise += freightCgstPaise;
+      sgstTotalPaise += freightSgstPaise;
+      igstTotalPaise += freightIgstPaise;
+
+      const grandTotalPaise = overallTaxableAmountPaise + freightPaise + cgstTotalPaise + sgstTotalPaise + igstTotalPaise + cessTotalPaise;
       const grandTotalRounded = Math.round(grandTotalPaise / 100);
       const roundOffPaise = (grandTotalRounded * 100) - grandTotalPaise;
 
@@ -1586,6 +1712,15 @@ export class SalesService {
       invoice.sgstTotal = sgstTotalPaise / 100;
       invoice.igstTotal = igstTotalPaise / 100;
       invoice.cessTotal = cessTotalPaise / 100;
+      invoice.freightAmount = freightAlloc.freightAmount;
+      invoice.freightTaxTreatment = freightAlloc.freightTaxTreatment;
+      invoice.freightSacCode = freightAlloc.freightSacCode;
+      invoice.freightUom = freightAlloc.freightUom;
+      invoice.freightGstRate = freightAlloc.freightGstRate;
+      invoice.freightCgstAmount = freightAlloc.freightCgstAmount;
+      invoice.freightSgstAmount = freightAlloc.freightSgstAmount;
+      invoice.freightIgstAmount = freightAlloc.freightIgstAmount;
+      invoice.freightTaxAmount = freightAlloc.freightTaxAmount;
       invoice.roundOff = roundOffPaise / 100;
       invoice.grandTotal = grandTotalRounded;
       invoice.paidAmount = nonCreditPaidPaise / 100;
@@ -1703,7 +1838,9 @@ export class SalesService {
     customerId: string,
     linesInput: any[],
     invoiceDiscountType: 'NONE' | 'PERCENT' | 'AMOUNT',
-    invoiceDiscountValue: number
+    invoiceDiscountValue: number,
+    freightAmount = 0,
+    orderLines?: readonly SalesOrderInvoiceLine[],
   ): any {
     const customer = this.customerRepo.findById(customerId);
     if (!customer) throw new Error('Customer not found');
@@ -1715,7 +1852,8 @@ export class SalesService {
       customerId,
       invoiceDate: new Date().toISOString().slice(0, 10),
       invoiceDiscountType,
-      invoiceDiscountValue
+      invoiceDiscountValue,
+      freightAmount: Number(freightAmount || 0),
     };
 
     const lines: SalesInvoiceLine[] = linesInput.map((lineInput, index) => {
@@ -1800,7 +1938,8 @@ export class SalesService {
         updatedAt: new Date().toISOString(),
         transactionQuantity,
         conversionFactor,
-        baseQuantity
+        baseQuantity,
+        extraDiscountAmount: orderLines?.[index]?.extraDiscountAmount,
       };
     });
 
@@ -2028,6 +2167,8 @@ export class SalesService {
         throw new Error('SHOP_NOT_FOUND');
       }
 
+      const paidBeforeCancellation = invoice.paidAmount;
+
       // 4. Update SalesInvoice status to CANCELLED
       invoice.status = 'CANCELLED';
       invoice.cancelledAt = now;
@@ -2124,27 +2265,20 @@ export class SalesService {
           notes: `Reversal of Sales Invoice ${invoice.invoiceNumber}`
         });
 
-        // RECEIPT_REVERSAL Debit entries for all original receipts
-        const receipts = db.prepare(`
-          SELECT * FROM CustomerLedgerEntry
-          WHERE customerId = ? AND entryType = 'RECEIPT' AND referenceType = 'SALES_INVOICE' AND referenceId = ?
-        `).all(invoice.customerId, invoice.id) as any[];
-
-        for (const receipt of receipts) {
-          if (receipt.creditAmount > 0) {
-            this.customerLedgerRepo.create({
-              customerId: invoice.customerId,
-              shopId: invoice.shopId,
-              entryType: 'RECEIPT_REVERSAL',
-              referenceType: 'SALES_INVOICE',
-              referenceId: invoice.id,
-              referenceNumber: invoice.invoiceNumber,
-              debitAmount: receipt.creditAmount,
-              creditAmount: 0,
-              occurredAt: today,
-              notes: `Reversal of Receipt for invoice ${invoice.invoiceNumber}`
-            });
-          }
+        // Earlier bank reversals have already reduced the paid balance.
+        if (paidBeforeCancellation > 0) {
+          this.customerLedgerRepo.create({
+            customerId: invoice.customerId,
+            shopId: invoice.shopId,
+            entryType: 'RECEIPT_REVERSAL',
+            referenceType: 'SALES_INVOICE',
+            referenceId: invoice.id,
+            referenceNumber: invoice.invoiceNumber,
+            debitAmount: paidBeforeCancellation,
+            creditAmount: 0,
+            occurredAt: today,
+            notes: `Reversal of remaining receipts for invoice ${invoice.invoiceNumber}`,
+          });
         }
       }
 

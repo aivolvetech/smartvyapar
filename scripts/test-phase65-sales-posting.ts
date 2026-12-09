@@ -1,4 +1,5 @@
 import './mock-electron';
+import { computeIndianFyCode, NumberSeriesRepository } from '../electron/database/repositories/number-series.repository';
 import { throws } from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
@@ -68,6 +69,11 @@ async function runTests() {
     merchantUpiId: 'shop@ybl'
   });
   assert(!!shop && shop.merchantUpiId === 'shop@ybl', 'Shop profile created with UPI merchant ID');
+
+  const series = new NumberSeriesRepository();
+  series.save(shop.id, { prefix: 'DMS', separator: '/', includeFy: true, paddingLength: 5, nextNumber: 1 });
+  const expectedInvoiceNumber = (sequence: number, date: string) =>
+    `DMS/${computeIndianFyCode(date)}/${String(sequence).padStart(5, '0')}`;
 
   // Seed default walk-in customer
   customerService.ensureWalkInCustomer(shop.id);
@@ -251,7 +257,7 @@ async function runTests() {
   const detail1 = salesService.postSale(updatedDraft1.id, [{ paymentMode: 'CASH', amount: 236.00 }], updatedDraft1.version);
   assert(detail1.invoice.status === 'POSTED', 'Invoice status updated to POSTED');
   assert(detail1.invoice.paymentStatus === 'PAID', 'Payment status updated to PAID');
-  assert(detail1.invoice.invoiceNumber === 'INV-2026-000001', 'Official sequence drawn correctly: INV-2026-000001');
+  assert(detail1.invoice.invoiceNumber === expectedInvoiceNumber(1, detail1.invoice.invoiceDate), 'Configured invoice sequence assigns number 1');
 
   // Test 7A: Double post / idempotency check
   try {
@@ -307,7 +313,7 @@ async function runTests() {
   // Test 9: Posting to registered customer with CREDIT allocation
   const detail2 = salesService.postSale(correctedDraft2.id, [{ paymentMode: 'CREDIT', amount: 354.00 }], correctedDraft2.version);
   assert(detail2.invoice.status === 'POSTED', 'Second invoice posted');
-  assert(detail2.invoice.invoiceNumber === 'INV-2026-000002', 'Official sequence drawn correctly: INV-2026-000002');
+  assert(detail2.invoice.invoiceNumber === expectedInvoiceNumber(2, detail2.invoice.invoiceDate), 'Configured invoice sequence assigns number 2');
   assert(detail2.invoice.paymentStatus === 'UNPAID', 'Credit payment leads to paymentStatus UNPAID');
 
   // Verify registered customer ledger entry: DEBIT of 354
@@ -316,7 +322,7 @@ async function runTests() {
   assert(ledgers[0].entryType === 'SALE', 'Entry type is SALE');
   assert(ledgers[0].debitAmount === 354, 'Debited grand total 354');
   assert(ledgers[0].creditAmount === 0, 'No credit amount');
-  assert(ledgers[0].referenceNumber === 'INV-2026-000002', 'References INV-2026-000002');
+  assert(ledgers[0].referenceNumber === detail2.invoice.invoiceNumber, 'Ledger references the second configured invoice number');
 
   // Test 10: Mixed payment allocation and partial paid ledger checks
   const draft3 = salesService.createDraftForPOS(shop.id, customer.id);
@@ -346,7 +352,7 @@ async function runTests() {
   });
 
   assert(detail3.invoice.status === 'POSTED', 'Third invoice posted');
-  assert(detail3.invoice.invoiceNumber === 'INV-2026-000003', 'Official sequence drawn correctly: INV-2026-000003');
+  assert(detail3.invoice.invoiceNumber === expectedInvoiceNumber(3, detail3.invoice.invoiceDate), 'Configured invoice sequence assigns number 3');
   assert(detail3.invoice.paymentStatus === 'PARTIALLY_PAID', 'Mixed partial payment leads to paymentStatus PARTIALLY_PAID');
   assert(detail3.invoice.paidAmount === 30.00, 'Paid amount is 30.00 (Cash 10 + UPI 20)');
   assert(detail3.invoice.outstandingAmount === 29.00, 'Outstanding credit amount is 29.00');
@@ -354,7 +360,7 @@ async function runTests() {
   // Verify ledger postings:
   // 1. DEBIT: SALE for 59.
   // 2. CREDIT: RECEIPT for 30.
-  const allLedgers = db.prepare("SELECT * FROM CustomerLedgerEntry WHERE referenceNumber = 'INV-2026-000003' ORDER BY entryType ASC").all() as any[];
+  const allLedgers = db.prepare("SELECT * FROM CustomerLedgerEntry WHERE referenceNumber = ? ORDER BY entryType ASC").all(detail3.invoice.invoiceNumber) as any[];
   assert(allLedgers.length === 2, 'Two ledger entries for mixed payment');
   
   const receiptEntry = allLedgers.find(l => l.entryType === 'RECEIPT');
@@ -720,10 +726,12 @@ async function runTests() {
   assert(orders.advance(order.id, 'CONFIRMED').status === 'CONFIRMED' && stock() === beforeOrder, 'Confirming order does not move stock');
   const invoiced = orders.advance(order.id, 'INVOICED');
   assert(!!invoiced.invoiceId && stock() === beforeOrder - 1, 'Order uses POS posting and deducts stock once');
-  const dispatch = orders.advance(order.id, 'DISPATCHED');
-  assert(dispatch.status === 'DISPATCHED' && stock() === beforeOrder - 1, 'Dispatch does not deduct stock');
-  const closed = orders.advance(order.id, 'CLOSED');
-  assert(closed.history.length === 5 && closed.status === 'CLOSED', 'Order history records all lifecycle transitions');
+  throws(() => orders.advance(order.id, 'DISPATCHED'), /Invalid order status transition/);
+  throws(() => orders.advance(order.id, 'CLOSED'), /Invalid order status transition/);
+  const lockedOrder = orders.get(order.id);
+  assert(lockedOrder.status === 'INVOICED' && stock() === beforeOrder - 1, 'Invoicing locks the order and further transitions do not move stock');
+  assert(lockedOrder.history.map((event) => event.status).join(',') === 'DRAFT,CONFIRMED,INVOICED',
+    'Order history records every successful lifecycle transition');
   const csv = [
     'ExternalOrderReference,RetailerCode,OrderDate,ProductCode,UOM,Quantity,SellingRate',
     `CSV-01,${customer.customerCode},${orderDate},PROD-A,KG,1,100`,
@@ -736,12 +744,12 @@ async function runTests() {
   assert(csvOrders.run({ csv, mapping }).groups[0].duplicate, 'Repeated order reference is detected');
 
   const bank = new DmsBankingService();
-  const bankAccount = bank.run({ action: 'account', name: 'Demo Bank', kind: 'BANK' }, 'banking').accounts[0];
+  const bankAccount = bank.run({ action: 'account', name: 'Demo Bank', kind: 'BANK' }, 'banking').accounts.find(account => account.name === 'Demo Bank')!;
   const bankingInput = { action: 'payment' as const, invoiceId: invoiced.invoiceId!, accountId: bankAccount.id,
     mode: 'NEFT' as const, amount: 20, date: orderDate, reference: 'DEMO-NEFT-01' };
   const before = salesService.getDraft(invoiced.invoiceId!).invoice.outstandingAmount;
   const banking = bank.run(bankingInput, 'banking');
-  assert(banking.accounts[0].balancePaise === 2000 && banking.invoices.find(item => item.id === invoiced.invoiceId)?.outstandingAmount === before - 20,
+  assert(banking.accounts.find(account => account.id === bankAccount.id)?.balancePaise === 2000 && banking.invoices.find(item => item.id === invoiced.invoiceId)?.outstandingAmount === before - 20,
     'Manual banking payment is allocated against the invoice and recorded in the bank ledger');
   try {
     bank.run(bankingInput, 'banking');
@@ -753,13 +761,13 @@ async function runTests() {
     bank.run({ ...bankingInput, reference: 'DEMO-NEFT-02', amount: before + 1 }, 'banking');
     assert(false, 'Excess payment should be refused');
   } catch {
-    assert(bank.run({ action: 'list' }, 'banking').accounts[0].balancePaise === 2000, 'Over-allocation leaves bank ledger unchanged');
+    assert(bank.run({ action: 'list' }, 'banking').accounts.find(account => account.id === bankAccount.id)?.balancePaise === 2000, 'Over-allocation leaves bank ledger unchanged');
   }
-  const paymentMovement = banking.movements[0];
-  assert(!!bank.run({ action: 'reconcile', id: paymentMovement.id }, 'banking').movements[0].reconciledAt,
+  const paymentMovement = banking.movements.find(movement => movement.reference === bankingInput.reference)!;
+  assert(!!bank.run({ action: 'reconcile', id: paymentMovement.id }, 'banking').movements.find(movement => movement.id === paymentMovement.id)?.reconciledAt,
     'Manual reconciliation records a timestamp');
   const reversal = bank.run({ action: 'reverse', id: paymentMovement.id, reason: 'Incorrect bank reference' }, 'banking');
-  assert(reversal.accounts[0].balancePaise === 0 && reversal.invoices.find(item => item.id === invoiced.invoiceId)?.outstandingAmount === before,
+  assert(reversal.accounts.find(account => account.id === bankAccount.id)?.balancePaise === 0 && reversal.invoices.find(item => item.id === invoiced.invoiceId)?.outstandingAmount === before,
     'Payment reversal creates offsetting entries and restores outstanding');
 
   console.log('\n==================================================');
