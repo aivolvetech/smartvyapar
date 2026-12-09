@@ -1,16 +1,20 @@
 import { randomUUID } from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
+import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { DocumentSequenceRepository } from '../database/repositories/document-sequence.repository';
 import type { CommercialNote, CommercialNoteRequest } from '../../shared/models/commercial-note';
 
 export class CommercialNoteService {
+  constructor(private readonly scope?: InventoryBranchScope) {}
   run(shopId: string, actor: string, request: CommercialNoteRequest): CommercialNote[] {
     const db = getDatabaseConnection();
     const kind = request?.kind;
     if (kind !== 'CREDIT' && kind !== 'DEBIT') throw new Error('Select a note type.');
     return db.transaction(() => {
       const now = new Date().toISOString();
+      const branches = JSON.stringify(inventoryReadBranchIds(shopId, this.scope));
+      const branchId = request.action === 'list' ? null : inventoryWriteBranchId(shopId, this.scope);
       if (request.action === 'draft') {
         const reason = typeof request.reason === 'string' ? request.reason.trim() : '';
         if (!reason || reason.length > 500) throw new Error('Enter a reason of up to 500 characters.');
@@ -20,11 +24,11 @@ export class CommercialNoteService {
         if (typeof request.customerId !== 'string' ||
             !db.prepare('SELECT 1 FROM Customer WHERE id = ? AND shopId = ? AND isActive = 1 AND isWalkIn = 0')
               .get(request.customerId, shopId)) throw new Error('Select an active customer.');
-        db.prepare(`INSERT INTO CommercialNote (id, shopId, customerId, kind, amountPaise, reason, createdBy, createdAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), shopId, request.customerId, kind, request.amountPaise, reason, actor, now);
+        db.prepare(`INSERT INTO CommercialNote (id, shopId, customerId, kind, amountPaise, reason, createdBy, createdAt, branchId)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), shopId, request.customerId, kind, request.amountPaise, reason, actor, now, branchId);
       } else if (request.action === 'post' || request.action === 'reverse') {
         if (typeof request.id !== 'string') throw new Error('Select a note.');
-        const note = db.prepare('SELECT * FROM CommercialNote WHERE id = ? AND shopId = ? AND kind = ?').get(request.id, shopId, kind) as
+        const note = db.prepare('SELECT * FROM CommercialNote WHERE id = ? AND shopId = ? AND kind = ? AND branchId = ?').get(request.id, shopId, kind, branchId) as
           (CommercialNote & { customerId: string }) | undefined;
         if (!note) throw new Error('Note not found.');
         const reverse = request.action === 'reverse';
@@ -43,7 +47,7 @@ export class CommercialNoteService {
             .run(number, now, actor, note.id);
         }
         const isCredit = (kind === 'CREDIT') !== reverse;
-        new CustomerLedgerRepository().create({
+        new CustomerLedgerRepository(this.scope).create({
           shopId, customerId: note.customerId, entryType: reverse ? 'ADJUSTMENT' : isCredit ? 'CREDIT_NOTE' : 'DEBIT_NOTE',
           referenceType: reverse ? 'COMMERCIAL_NOTE_REVERSAL' : 'COMMERCIAL_NOTE', referenceId: note.id, referenceNumber: number,
           debitAmount: isCredit ? 0 : note.amountPaise / 100, creditAmount: isCredit ? note.amountPaise / 100 : 0,
@@ -53,7 +57,7 @@ export class CommercialNoteService {
         throw new Error('Unknown note action.');
       }
       return db.prepare(`SELECT n.*, c.name customerName FROM CommercialNote n JOIN Customer c ON c.id = n.customerId
-        WHERE n.shopId = ? AND n.kind = ? ORDER BY n.createdAt DESC, n.id`).all(shopId, kind) as CommercialNote[];
+        WHERE n.shopId = ? AND n.kind = ? AND n.branchId IN (SELECT value FROM json_each(?)) ORDER BY n.createdAt DESC, n.id`).all(shopId, kind, branches) as CommercialNote[];
     }).immediate();
   }
 }

@@ -1,5 +1,6 @@
 ﻿import { randomUUID } from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
+import { inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { DocumentSequenceRepository } from '../database/repositories/document-sequence.repository';
 import { SalesReturnRepository } from '../database/repositories/sales-return.repository';
@@ -15,11 +16,14 @@ const TOTALS = `subtotal = @subtotal, discountTotal = @discountTotal, taxableAmo
   roundOff = @roundOff, grandTotal = @grandTotal`;
 
 export class SalesReturnService {
-  readonly repository = new SalesReturnRepository();
+  readonly repository: SalesReturnRepository;
+  constructor(private readonly scope?: InventoryBranchScope) { this.repository = new SalesReturnRepository(scope); }
+  private branch(shopId: string): string { return inventoryWriteBranchId(shopId, this.scope); }
   private get db() { return getDatabaseConnection(); }
 
   saveDraft(shopId: string, actor: string, input: SalesReturnInput, id?: string): SalesReturn {
     return this.db.transaction(() => {
+      const branchId = this.branch(shopId);
       const now = new Date().toISOString();
       const existing = id ? this.requireState(shopId, id, 'DRAFT', input.version) : undefined;
       const data = this.validate(shopId, input);
@@ -31,13 +35,13 @@ export class SalesReturnService {
           ${TOTALS}, updatedAt = @now, version = version + 1 WHERE id = @id`)
           .run({ ...data.header, id: returnId, now });
       } else {
-        this.db.prepare(`INSERT INTO SalesReturn (id, shopId, salesInvoiceId, salesOrderId, customerId, returnDate,
+        this.db.prepare(`INSERT INTO SalesReturn (id, shopId, branchId, salesInvoiceId, salesOrderId, customerId, returnDate,
           reason, notes, refundMode, refundReference, bankAccountId, subtotal, discountTotal, taxableAmount,
           cgstTotal, sgstTotal, igstTotal, cessTotal, roundOff, grandTotal, createdBy, createdAt, updatedAt)
-          VALUES (@id, @shopId, @salesInvoiceId, @salesOrderId, @customerId, @returnDate, @reason, @notes,
+          VALUES (@id, @shopId, @branchId, @salesInvoiceId, @salesOrderId, @customerId, @returnDate, @reason, @notes,
           @refundMode, @refundReference, @bankAccountId, @subtotal, @discountTotal, @taxableAmount,
           @cgstTotal, @sgstTotal, @igstTotal, @cessTotal, @roundOff, @grandTotal, @actor, @now, @now)`)
-          .run({ ...data.header, id: returnId, shopId, actor, now });
+          .run({ ...data.header, id: returnId, shopId, branchId, actor, now });
       }
       this.replaceLines(returnId, data.lines);
       return this.repository.get(shopId, returnId);
@@ -46,6 +50,7 @@ export class SalesReturnService {
 
   deleteDraft(shopId: string, id: string, version: number): void {
     this.db.transaction(() => {
+      this.branch(shopId);
       if (!Number.isInteger(version)) throw new Error('Reopen this draft before deleting it.');
       this.requireState(shopId, id, 'DRAFT', version);
       this.db.prepare('DELETE FROM SalesReturn WHERE id = ?').run(id);
@@ -54,6 +59,7 @@ export class SalesReturnService {
 
   post(shopId: string, actor: string, id: string, version?: number): SalesReturn {
     return this.db.transaction(() => {
+      const branchId = this.branch(shopId);
       const draft = this.requireState(shopId, id, 'DRAFT', version);
       const { invoice, header, lines } = this.validate(shopId, draft);
       const now = new Date().toISOString();
@@ -67,9 +73,9 @@ export class SalesReturnService {
       if (header.refundMode !== 'ADJUST_OUTSTANDING' && amountPaise) {
         accountId ??= ensureDefaultBankAccount(this.db, shopId, header.refundMode === 'CASH' ? 'CASH' : 'BANK');
         this.db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate,
-          salesReturnId, recordedBy, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+          salesReturnId, recordedBy, reason, branchId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(randomUUID(), accountId, header.refundMode, -amountPaise, header.returnDate, id, actor,
-            header.refundReference ? `${header.reason} (${header.refundReference})` : header.reason);
+            header.refundReference ? `${header.reason} (${header.refundReference})` : header.reason, branchId);
       }
       this.replaceLines(id, lines);
       for (const line of lines) {
@@ -86,6 +92,7 @@ export class SalesReturnService {
 
   cancel(shopId: string, actor: string, id: string, reason: string, version: number): SalesReturn {
     return this.db.transaction(() => {
+      const branchId = this.branch(shopId);
       if (!Number.isInteger(version)) throw new Error('Reopen this sales return before cancelling it.');
       const note = this.requireState(shopId, id, 'POSTED', version);
       const cancellationReason = this.readText(reason, 500);
@@ -94,16 +101,16 @@ export class SalesReturnService {
       const now = new Date().toISOString();
       const stored = this.db.prepare('SELECT appliedPaise FROM SalesReturn WHERE id = ?').get(id) as { appliedPaise: number };
       if (stored.appliedPaise) this.updateBalance(invoice.id, toPaise(invoice.outstandingAmount) + stored.appliedPaise, now);
-      this.db.prepare(`INSERT INTO InventoryTransaction (id, shopId, productId, transactionType, quantity, unitCost,
+      this.db.prepare(`INSERT INTO InventoryTransaction (id, shopId, branchId, productId, transactionType, quantity, unitCost,
         totalCost, referenceType, referenceId, referenceNumber, reversalOfTransactionId, notes,
         occurredAt, postedAt, createdAt, updatedAt)
-        SELECT lower(hex(randomblob(16))), shopId, productId, 'REVERSAL', -quantity, unitCost, totalCost,
+        SELECT lower(hex(randomblob(16))), shopId, branchId, productId, 'REVERSAL', -quantity, unitCost, totalCost,
           'SALES_RETURN_REVERSAL', referenceId, referenceNumber, id, ?, ?, ?, ?, ?
-        FROM InventoryTransaction WHERE id IN (SELECT inventoryTransactionId FROM SalesReturnLine WHERE salesReturnId = ?)`)
-        .run(cancellationReason, now, now, now, now, id);
-      this.db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reversalOf, recordedBy, reason)
-        SELECT ?, accountId, mode, -amountPaise, ?, id, ?, ? FROM BankMovement WHERE salesReturnId = ?`)
-        .run(randomUUID(), now.slice(0, 10), actor, cancellationReason, id);
+        FROM InventoryTransaction WHERE shopId=? AND branchId=? AND id IN (SELECT inventoryTransactionId FROM SalesReturnLine WHERE salesReturnId = ?)`)
+        .run(cancellationReason, now, now, now, now, shopId, branchId, id);
+      this.db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reversalOf, recordedBy, reason, branchId)
+        SELECT ?, accountId, mode, -amountPaise, ?, id, ?, ?, branchId FROM BankMovement WHERE salesReturnId = ? AND branchId=?`)
+        .run(randomUUID(), now.slice(0, 10), actor, cancellationReason, id, branchId);
       if (!invoice.isWalkIn && toPaise(note.grandTotal)) {
         this.ledger(shopId, invoice.customerId, note, note.returnNumber!, now, note.grandTotal, cancellationReason);
       }
@@ -178,17 +185,17 @@ export class SalesReturnService {
 
   private restock(shopId: string, id: string, number: string, date: string, now: string, line: SalesReturnLine) {
     const transactionId = randomUUID();
-    const result = this.db.prepare(`INSERT INTO InventoryTransaction (id, shopId, productId, transactionType,
+    const result = this.db.prepare(`INSERT INTO InventoryTransaction (id, shopId, branchId, productId, transactionType,
       quantity, unitCost, totalCost, referenceType, referenceId, referenceNumber, sourceTransactionId,
       occurredAt, postedAt, createdAt, updatedAt)
-      SELECT @transactionId, @shopId, p.id, 'SALE_RETURN_IN',
+      SELECT @transactionId, @shopId, @branchId, p.id, 'SALE_RETURN_IN',
         @qty * COALESCE(ABS(t.quantity) / l.quantity, l.baseQuantity / l.quantity, l.conversionFactor, 1),
         COALESCE(t.unitCost, 0), ROUND(COALESCE(t.totalCost, 0) * @qty / l.quantity, 2),
         'SALES_RETURN', @id, @number, t.id, @date, @now, @now, @now
       FROM SalesInvoiceLine l JOIN Product p ON p.id = l.productId
-      LEFT JOIN InventoryTransaction t ON t.id = l.inventoryTransactionId
+      LEFT JOIN InventoryTransaction t ON t.id = l.inventoryTransactionId AND t.shopId=@shopId AND t.branchId=@branchId
       WHERE l.id = @lineId AND l.productTypeSnapshot = 'GOODS' AND p.trackInventory = 1`)
-      .run({ transactionId, shopId, qty: line.returnedQty, id, number, date: date + 'T00:00:00.000Z', now, lineId: line.salesInvoiceLineId });
+       .run({ transactionId, shopId, branchId: this.branch(shopId), qty: line.returnedQty, id, number, date: date + 'T00:00:00.000Z', now, lineId: line.salesInvoiceLineId });
     if (result.changes) this.db.prepare('UPDATE SalesReturnLine SET inventoryTransactionId = ? WHERE id = ?').run(transactionId, line.id);
   }
 
@@ -199,7 +206,7 @@ export class SalesReturnService {
   }
 
   private ledger(shopId: string, customerId: string, note: SalesReturn, number: string, now: string, amount: number, cancellation?: string) {
-    const repository = new CustomerLedgerRepository();
+    const repository = new CustomerLedgerRepository(this.scope);
     const referenceType = cancellation ? 'SALES_RETURN_REVERSAL' : 'SALES_RETURN';
     const occurredAt = cancellation ? now : note.returnDate + 'T00:00:00.000Z';
     const common = { shopId, customerId, referenceType, referenceId: note.id, referenceNumber: number, occurredAt };
