@@ -340,6 +340,10 @@ export class BranchRepository {
       }
 
       if (!isActive) {
+        if (this.db.prepare(`SELECT 1 FROM InventoryTransaction WHERE shopId = ? AND branchId = ?
+          GROUP BY productId HAVING ABS(SUM(quantity)) > 0.000001 LIMIT 1`).get(shopId, id)) {
+          throw new Error('A branch with remaining stock cannot be deactivated.');
+        }
         if (existing.isDefault) {
           throw new Error('Default branch cannot be deactivated. Assign another default branch first.');
         }

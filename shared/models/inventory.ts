@@ -25,6 +25,7 @@ export type InventoryStockStatus =
 export interface InventoryTransaction {
   id: string;
   shopId: string;
+  branchId?: string;
   productId: string;
   transactionType: InventoryTransactionType;
   quantity: number;
@@ -66,6 +67,8 @@ export interface InventoryStockSummary {
 
 export interface InventoryMovementListItem {
   id: string;
+  branchId?: string;
+  branchName?: string;
   productId: string;
   productCode: string;
   productName: string;

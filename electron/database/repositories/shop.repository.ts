@@ -4,6 +4,7 @@ import { getDatabaseConnection } from '../database-connection';
 import { Shop, CreateShopInput, UpdateShopInput } from '../../../shared/models/shop';
 import { mapRowToShop } from './row-mappers/shop.mapper';
 import { RepositoryError } from './repository-errors';
+import { BranchRepository } from './branch.repository';
 
 export class ShopRepository {
   constructor(private readonly database?: Database.Database) {}
@@ -38,26 +39,29 @@ export class ShopRepository {
       const nowStr = new Date().toISOString();
 
       const billingAddress = input.billingAddress !== undefined ? input.billingAddress : input.address;
-      db.prepare(`
-        INSERT INTO Shop (id, name, phone, address, billingAddress, shippingAddress, gstNumber, merchantUpiId, allowNegativeStockGlobally, createdAt, updatedAt, companyProfile)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        id,
-        input.name,
-        input.phone || null,
-        billingAddress || null,
-        billingAddress || null,
-        input.shippingAddress || null,
-        input.gstNumber || null,
-        input.merchantUpiId || null,
-        input.allowNegativeStockGlobally ? 1 : 0,
-        nowStr,
-        nowStr,
-        input.companyProfile ? JSON.stringify(input.companyProfile) : null
-      );
+      return db.transaction(() => {
+        db.prepare(`
+          INSERT INTO Shop (id, name, phone, address, billingAddress, shippingAddress, gstNumber, merchantUpiId, allowNegativeStockGlobally, createdAt, updatedAt, companyProfile)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          input.name,
+          input.phone || null,
+          billingAddress || null,
+          billingAddress || null,
+          input.shippingAddress || null,
+          input.gstNumber || null,
+          input.merchantUpiId || null,
+          input.allowNegativeStockGlobally ? 1 : 0,
+          nowStr,
+          nowStr,
+          input.companyProfile ? JSON.stringify(input.companyProfile) : null
+        );
 
-      const row = db.prepare('SELECT * FROM Shop WHERE id = ?').get(id);
-      return mapRowToShop(row);
+        new BranchRepository(db).ensureMainBranchForShop(id);
+        const row = db.prepare('SELECT * FROM Shop WHERE id = ?').get(id);
+        return mapRowToShop(row);
+      })();
     } catch (err: any) {
       throw new RepositoryError(`Failed to create shop: ${err.message || String(err)}`);
     }

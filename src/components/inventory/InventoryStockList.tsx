@@ -66,7 +66,7 @@ export default function InventoryStockList({ onViewProduct, onImportOpening }: P
           <option value="OVER_STOCK">Over stock</option>
         </select>
         <button className="app-btn btn-primary" onClick={() => { setPage(1); load(); }}>Search</button>
-        <button className="app-btn" onClick={onImportOpening} style={{ marginLeft: 'auto' }}>📥 Import Opening Stock</button>
+        {onImportOpening && <button className="app-btn" onClick={onImportOpening} style={{ marginLeft: 'auto' }}>Import Opening Stock</button>}
       </div>
 
       {error && <div className="form-error-msg" role="alert">{error}</div>}

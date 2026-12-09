@@ -7,9 +7,18 @@ import {
   IPCResponse,
 } from '../../shared/types/ipc';
 import { InventoryService } from '../services/inventory.service';
+import { branchContextService } from '../services/branch-context.service';
 import { logError, logInfo } from '../utils/logger';
 
-const inventoryService = new InventoryService();
+const inventoryService = new InventoryService(); // Main-only shared reorder settings
+
+function scopedInventory(senderId: number, write = false, payload?: unknown): InventoryService {
+  const scope = branchContextService.requireInventoryScope(senderId, write);
+  if (write && payload && typeof payload === 'object' && 'branchId' in payload && payload.branchId !== scope.writeBranchId) {
+    throw new Error('Requested branch does not match the active branch.');
+  }
+  return new InventoryService(scope);
+}
 const summarySort = ['productCode', 'productName', 'quantityOnHand', 'lastMovementAt'];
 const movementSort = ['occurredAt', 'postedAt', 'productCode', 'transactionType', 'quantity'];
 const movementTypes = ['OPENING', 'ADJUSTMENT_IN', 'ADJUSTMENT_OUT', 'DAMAGE_OUT', 'EXPIRY_OUT', 'LOSS_OUT', 'PURCHASE_IN', 'SALE_OUT', 'SALE_RETURN_IN', 'PURCHASE_RETURN_OUT', 'TRANSFER_IN', 'TRANSFER_OUT', 'REVERSAL'];
@@ -37,7 +46,7 @@ export function registerInventoryIpc() {
         sortBy: summarySort.includes(payload?.sortBy) ? payload.sortBy : 'productCode',
         sortDirection: payload?.sortDirection === 'DESC' ? 'DESC' : 'ASC',
       };
-      return { success: true, data: inventoryService.getInventorySummary(filter) };
+      return { success: true, data: scopedInventory(event.sender.id).getInventorySummary(filter) };
     } catch (err: any) {
       logError('IPC inventory:summary failed', err);
       return { success: false, error: err.message || 'Failed to load inventory summary.' };
@@ -48,7 +57,7 @@ export function registerInventoryIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (typeof payload !== 'string' || !payload.trim()) return { success: false, error: 'Product ID is required.' };
-      return { success: true, data: inventoryService.getProductStock(payload) };
+      return { success: true, data: scopedInventory(event.sender.id).getProductStock(payload) };
     } catch (err: any) {
       logError('IPC inventory:productStock failed', err);
       return { success: false, error: err.message || 'Failed to load product stock.' };
@@ -71,7 +80,7 @@ export function registerInventoryIpc() {
         sortBy: movementSort.includes(payload?.sortBy) ? payload.sortBy : 'occurredAt',
         sortDirection: payload?.sortDirection === 'ASC' ? 'ASC' : 'DESC',
       };
-      return { success: true, data: inventoryService.getInventoryMovements(filter) };
+      return { success: true, data: scopedInventory(event.sender.id).getInventoryMovements(filter) };
     } catch (err: any) {
       logError('IPC inventory:movements failed', err);
       return { success: false, error: err.message || 'Failed to load inventory movements.' };
@@ -82,7 +91,7 @@ export function registerInventoryIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       logInfo('IPC Invoked: inventory:postOpening');
-      return { success: true, data: inventoryService.postOpeningStock(payload) };
+      return { success: true, data: scopedInventory(event.sender.id, true, payload).postOpeningStock(payload) };
     } catch (err: any) {
       logError('IPC inventory:postOpening failed', err);
       return { success: false, error: err.message || 'Failed to post opening stock.' };
@@ -97,7 +106,7 @@ export function registerInventoryIpc() {
       }
       const input: CreateInventoryAdjustmentInput = payload;
       logInfo(`IPC Invoked: inventory:postAdjustment ${input.adjustmentType}`);
-      return { success: true, data: inventoryService.postAdjustment(input) };
+      return { success: true, data: scopedInventory(event.sender.id, true, payload).postAdjustment(input) };
     } catch (err: any) {
       logError('IPC inventory:postAdjustment failed', err);
       return { success: false, error: err.message || 'Failed to post stock adjustment.' };
@@ -108,7 +117,7 @@ export function registerInventoryIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       logInfo('IPC Invoked: inventory:postDamage');
-      return { success: true, data: inventoryService.postDamage(payload) };
+      return { success: true, data: scopedInventory(event.sender.id, true, payload).postDamage(payload) };
     } catch (err: any) {
       logError('IPC inventory:postDamage failed', err);
       return { success: false, error: err.message || 'Failed to post damaged stock.' };
@@ -119,7 +128,7 @@ export function registerInventoryIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       logInfo('IPC Invoked: inventory:postExpiry');
-      return { success: true, data: inventoryService.postExpiry(payload) };
+      return { success: true, data: scopedInventory(event.sender.id, true, payload).postExpiry(payload) };
     } catch (err: any) {
       logError('IPC inventory:postExpiry failed', err);
       return { success: false, error: err.message || 'Failed to post expired stock.' };
@@ -130,7 +139,7 @@ export function registerInventoryIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       logInfo('IPC Invoked: inventory:postLoss');
-      return { success: true, data: inventoryService.postLoss(payload) };
+      return { success: true, data: scopedInventory(event.sender.id, true, payload).postLoss(payload) };
     } catch (err: any) {
       logError('IPC inventory:postLoss failed', err);
       return { success: false, error: err.message || 'Failed to post lost stock.' };
@@ -141,7 +150,7 @@ export function registerInventoryIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       logInfo('IPC Invoked: inventory:reverse');
-      return { success: true, data: inventoryService.reverseTransaction(payload) };
+      return { success: true, data: scopedInventory(event.sender.id, true, payload).reverseTransaction(payload, true) };
     } catch (err: any) {
       logError('IPC inventory:reverse failed', err);
       return { success: false, error: err.message || 'Failed to reverse inventory transaction.' };
@@ -151,7 +160,7 @@ export function registerInventoryIpc() {
   handleBusinessIpc(IPC_CHANNELS.INVENTORY_DASHBOARD, async (event): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: inventoryService.getInventoryDashboardSummary() };
+      return { success: true, data: scopedInventory(event.sender.id).getInventoryDashboardSummary() };
     } catch (err: any) {
       logError('IPC inventory:dashboard failed', err);
       return { success: false, error: err.message || 'Failed to load inventory dashboard.' };

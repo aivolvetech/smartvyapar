@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { InventoryDashboardSummary, IPCResponse } from '../../../shared/types/ipc';
 
 interface Props {
+  canAdjust?: boolean;
+  canReorder?: boolean;
   onAction: (page: 'STOCK_LIST' | 'MOVEMENTS' | 'ADJUSTMENT' | 'DAMAGE' | 'EXPIRY' | 'LOSS' | 'SMART_REORDER') => void;
 }
 
@@ -18,7 +20,7 @@ const emptySummary: InventoryDashboardSummary = {
   expiryPostedToday: 0,
 };
 
-export default function InventoryOverview({ onAction }: Props) {
+export default function InventoryOverview({ onAction, canAdjust = true, canReorder = true }: Props) {
   const [summary, setSummary] = useState<InventoryDashboardSummary>(emptySummary);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,11 +64,13 @@ export default function InventoryOverview({ onAction }: Props) {
       <div className="card-surface">
         <h3 style={{ margin: '0 0 1rem 0', fontSize: '1.05rem' }}>Inventory Actions</h3>
         <div className="action-grid">
-          <button className="app-btn btn-primary" onClick={() => onAction('SMART_REORDER')}>⚡ Smart Reorder</button>
+          {canReorder && <button className="app-btn btn-primary" onClick={() => onAction('SMART_REORDER')}>Smart Reorder</button>}
+          {canAdjust && <>
           <button className="app-btn btn-secondary" onClick={() => onAction('ADJUSTMENT')}>Stock Adjustment</button>
           <button className="app-btn btn-secondary" onClick={() => onAction('DAMAGE')}>Record Damage</button>
           <button className="app-btn btn-secondary" onClick={() => onAction('EXPIRY')}>Record Expiry</button>
           <button className="app-btn btn-secondary" onClick={() => onAction('LOSS')}>Record Loss</button>
+          </>}
           <button className="app-btn btn-secondary" onClick={() => onAction('MOVEMENTS')}>View Movements</button>
           <button className="app-btn btn-secondary" onClick={() => onAction('STOCK_LIST')}>Stock List</button>
         </div>

@@ -366,6 +366,8 @@ export class DataExportService {
         FROM Product p
         JOIN UnitOfMeasure u      ON p.primaryUnitId = u.id
         LEFT JOIN InventoryTransaction it ON p.id = it.productId
+          AND it.shopId = (SELECT id FROM Shop LIMIT 1)
+          AND it.branchId = (SELECT legacyBranchId FROM Shop LIMIT 1)
         GROUP BY p.id, p.productCode, p.name, u.shortName, p.minimumStockLevel, p.reorderLevel
         ORDER BY p.productCode
       `));
@@ -387,6 +389,7 @@ export class DataExportService {
         JOIN InventoryAdjustment ia   ON ial.adjustmentId = ia.id
         JOIN Product p                ON ial.productId             = p.id
         LEFT JOIN UnitOfMeasure u     ON ial.transactionUomId      = u.id
+        WHERE ia.branchId = (SELECT legacyBranchId FROM Shop LIMIT 1)
         ORDER BY ia.occurredAt DESC, p.productCode
       `));
     }
@@ -557,6 +560,8 @@ export class DataExportService {
         FROM InventoryTransaction it
         JOIN Product p           ON it.productId      = p.id
         LEFT JOIN UnitOfMeasure u ON p.primaryUnitId  = u.id
+        WHERE it.shopId = (SELECT id FROM Shop LIMIT 1)
+          AND it.branchId = (SELECT legacyBranchId FROM Shop LIMIT 1)
         ORDER BY it.occurredAt DESC, p.productCode
       `));
     }

@@ -5,6 +5,7 @@ import { resolveEffectiveNegativeStock } from './stock-policy';
 import { InventoryAdjustmentRepository } from '../database/repositories/inventory-adjustment.repository';
 import { InventoryReportRepository } from '../database/repositories/inventory-report.repository';
 import { InventoryTransactionRepository } from '../database/repositories/inventory-transaction.repository';
+import { inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import {
   CreateInventoryAdjustmentInput,
   InventoryDashboardSummary,
@@ -28,9 +29,14 @@ type OutboundType = 'ADJUSTMENT_OUT' | 'DAMAGE_OUT' | 'EXPIRY_OUT' | 'LOSS_OUT';
 export class InventoryService {
   private productRepo = new ProductRepository();
   private shopRepo = new ShopRepository();
-  private transactionRepo = new InventoryTransactionRepository();
+  private readonly transactionRepo: InventoryTransactionRepository;
   private adjustmentRepo = new InventoryAdjustmentRepository();
-  private reportRepo = new InventoryReportRepository();
+  private readonly reportRepo: InventoryReportRepository;
+
+  constructor(private readonly scope?: InventoryBranchScope) {
+    this.transactionRepo = new InventoryTransactionRepository(scope);
+    this.reportRepo = new InventoryReportRepository(scope);
+  }
 
   public getProductStock(productId: string): InventoryStockSummary {
     const shop = this.requireShop();
@@ -68,6 +74,7 @@ export class InventoryService {
   }
 
   public postAdjustment(input: CreateInventoryAdjustmentInput): InventoryTransaction {
+    if (!Number.isFinite(input.quantity) || input.quantity <= 0) throw new Error('Quantity must be greater than zero.');
     if (input.adjustmentType === 'ADJUSTMENT_IN') {
       return this.postAdjustmentTransaction(input, Math.abs(input.quantity), input.unitCost ?? 0);
     }
@@ -130,19 +137,23 @@ export class InventoryService {
     });
   }
 
-  public reverseTransaction(input: ReverseInventoryTransactionInput): InventoryTransaction {
+  public reverseTransaction(input: ReverseInventoryTransactionInput, manualOnly = false): InventoryTransaction {
     if (!input.transactionId?.trim()) throw new Error('Transaction ID is required.');
     if (!input.reason?.trim()) throw new Error('Reversal reason is required.');
 
     const db = getDatabaseConnection();
     return db.transaction(() => {
-      const original = this.transactionRepo.findById(input.transactionId);
-      if (!original) throw new Error('Inventory transaction not found.');
+      const shop = this.requireShop();
+      inventoryWriteBranchId(shop.id, this.scope);
+      const original = this.transactionRepo.findById(input.transactionId, shop.id);
+      if (!original) throw new Error('Inventory transaction not found in the active branch.');
+      if (manualOnly && !['OPENING', 'ADJUSTMENT_IN', 'ADJUSTMENT_OUT', 'DAMAGE_OUT', 'EXPIRY_OUT', 'LOSS_OUT'].includes(original.transactionType)) {
+        throw new Error('Reverse linked purchase or sales stock through the original document.');
+      }
       if (original.reversalOfTransactionId) throw new Error('A reversal transaction cannot be reversed again.');
-      if (this.transactionRepo.hasReversal(original.id)) throw new Error('Inventory transaction has already been reversed.');
+      if (this.transactionRepo.hasReversal(original.id, shop.id)) throw new Error('Inventory transaction has already been reversed.');
 
       const product = this.requireInventoryProduct(original.productId);
-      const shop = this.requireShop();
       const reversalQuantity = -original.quantity;
       if (reversalQuantity < 0) {
         this.ensureNegativeStockAllowed(shop.id, product.id, Math.abs(reversalQuantity));
@@ -177,6 +188,7 @@ export class InventoryService {
       }
       const unitCost = this.resolveUnitCost(shop.id, product.id, signedQuantity, suppliedUnitCost);
       const adjustment = this.adjustmentRepo.createPosted({
+        branchId: inventoryWriteBranchId(shop.id, this.scope),
         adjustmentType: input.adjustmentType,
         reasonCode: input.reason.trim(),
         notes: input.notes ?? null,
@@ -258,6 +270,7 @@ export class InventoryService {
       this.ensureNegativeStockAllowed(shop.id, product.id, Math.abs(input.quantity));
       const unitCost = this.resolveUnitCost(shop.id, product.id, -Math.abs(input.quantity));
       const adjustment = this.adjustmentRepo.createPosted({
+        branchId: inventoryWriteBranchId(shop.id, this.scope),
         adjustmentType: input.transactionType,
         reasonCode: input.reasonCode.trim(),
         notes: input.notes,

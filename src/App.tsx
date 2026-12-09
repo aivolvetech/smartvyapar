@@ -1075,7 +1075,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       setToast({
         type: 'success',
         message: res.data.isAllBranches
-          ? 'Switched to All Branches (Consolidated Preview).'
+          ? 'Switched to All Branches (consolidated inventory only).'
           : `Active branch switched to ${res.data.activeBranch?.name || 'Main Branch'}.`,
       });
     } catch (err) {
@@ -1526,8 +1526,21 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
   if (onLogout) {
     const feature = routeFeature(dmsRoute);
     const companyFeature = ['companyProfile', 'companyWorkspace', 'branches', 'users', 'documents'].includes(feature);
+    const inventoryRoute = ['inventory-summary', 'inventory-add', 'inventory-transactions', 'inventory-adjustment'].includes(dmsRoute);
+    const inventoryReadOnly = branchContext?.isAllBranches === true;
+    const inventoryRouteAvailable = inventoryRoute && Boolean(branchContext) &&
+      has('inventory.view') && has('inventory.viewValuation') &&
+      (!inventoryReadOnly || dmsRoute === 'inventory-summary' || dmsRoute === 'inventory-transactions');
+    const inventoryModuleProps = {
+      readOnly: inventoryReadOnly,
+      canAdjust: has('stockAdjustments.post'),
+      allowLegacyActions: branchContext?.supportsLegacyOperations === true,
+      canReorder: has('inventory.editDraft'),
+      scopeLabel: inventoryReadOnly ? 'All Branches' : branchContext?.activeBranch?.name,
+      onNavigateToImport: canOpenRoute('settings-import') ? () => navigateDms('settings-import') : undefined,
+    };
     const routeAvailable = canOpenRoute(dmsRoute) && !disabledFeatures.includes(feature) &&
-      (branchContext?.supportsLegacyOperations !== false || companyFeature);
+      (inventoryRoute ? inventoryRouteAvailable : (branchContext?.supportsLegacyOperations !== false || companyFeature));
     const routeMeta = DMS_ROUTE_META[dmsRoute];
     const selfHeaderRoutes: DmsRouteId[] = [
       'dashboard',
@@ -1623,10 +1636,13 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           }
         >
           <div key={branchSwitchKey}>
-          {!routeAvailable ? <PageHeader title="Workspace view unavailable"
+          {branchBusy ? <PageHeader title="Switching business location" description="Please select transactions only after the new location has loaded." /> : !routeAvailable ? <PageHeader title="Workspace view unavailable"
             description={disabledFeatures.includes(feature) ? 'This feature is disabled for the company.'
               : !canOpenRoute(dmsRoute) ? 'This feature is outside your authorized workspace.'
-              : 'Switch to the Main Branch to view or change existing transactions.'} /> : <>
+              : inventoryRoute && inventoryReadOnly ? 'Select an individual branch before posting stock.'
+              : inventoryRoute && !branchContext ? 'Select an authorized branch to view stock.'
+              : inventoryRoute ? 'Inventory and valuation access are required.'
+              : 'This module is still Main Branch only. Select Main Branch to operate it.'} /> : <>
           {!hasOwnHeader && (
             <PageHeader
               group={routeMeta.group === 'Overview' ? undefined : routeMeta.group}
@@ -1713,16 +1729,16 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Inventory Routes */}
           {dmsRoute === 'inventory-summary' && (
-            <InventoryModule initialPage="OVERVIEW" onNavigateToImport={() => navigateDms('settings-import')} />
+            <InventoryModule initialPage="OVERVIEW" {...inventoryModuleProps} />
           )}
           {dmsRoute === 'inventory-add' && (
-            <InventoryModule initialPage="STOCK_LIST" onNavigateToImport={() => navigateDms('settings-import')} />
+            <InventoryModule initialPage="STOCK_LIST" {...inventoryModuleProps} />
           )}
           {dmsRoute === 'inventory-transactions' && (
-            <InventoryModule initialPage="MOVEMENTS" onNavigateToImport={() => navigateDms('settings-import')} />
+            <InventoryModule initialPage="MOVEMENTS" {...inventoryModuleProps} />
           )}
           {dmsRoute === 'inventory-adjustment' && (
-            <InventoryModule initialPage="ADJUSTMENT" onNavigateToImport={() => navigateDms('settings-import')} />
+            <InventoryModule initialPage="ADJUSTMENT" {...inventoryModuleProps} />
           )}
           {(dmsRoute === 'inventory-transfer' || dmsRoute === 'inventory-locations') && (
             <PendingModuleView title={routeMeta.label} description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />

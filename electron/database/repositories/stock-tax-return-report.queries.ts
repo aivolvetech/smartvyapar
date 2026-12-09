@@ -7,13 +7,14 @@ export function stockReport(view: string): ReportQuery {
   if (view === 'movement') return {
     sql: `WITH movement AS (
       SELECT t.*, SUM(t.quantity) OVER (PARTITION BY t.productId ORDER BY t.occurredAt,t.rowid) closing
-      FROM InventoryTransaction t WHERE t.shopId = @shop AND (@productId IS NULL OR t.productId = @productId)
+      FROM InventoryTransaction t WHERE t.shopId = @shop
+      AND t.branchId = (SELECT legacyBranchId FROM Shop WHERE id = @shop) AND (@productId IS NULL OR t.productId = @productId)
     )
     SELECT COALESCE(t.referenceNumber, t.id) document, t.id docId, 'movement' docKind,
-      substr(t.occurredAt,1,10) date, p.productCode sku, p.name product, u.shortName unit, shop.name location,
+      substr(t.occurredAt,1,10) date, p.productCode sku, p.name product, u.shortName unit, branch.name location,
       t.transactionType type, t.reasonCode reason, t.closing - t.quantity opening, MAX(0,t.quantity) stockIn,
       MAX(0,-t.quantity) stockOut, t.closing, t.unitCost cost, COALESCE(t.totalCost, ABS(t.quantity)*t.unitCost) movementValue
-    FROM movement t JOIN Product p ON p.id = t.productId JOIN Shop shop ON shop.id = t.shopId
+    FROM movement t JOIN Product p ON p.id = t.productId JOIN Branch branch ON branch.id = t.branchId AND branch.shopId = t.shopId
     LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
     WHERE ${dateRange('t.occurredAt')} AND ${search('p.productCode', 'p.name', 't.referenceNumber', 't.reasonCode', 't.transactionType')}`,
     columns: [document('Reference'), column('date', 'Date'), ...stockIdentity, column('type', 'Movement'),
@@ -25,6 +26,7 @@ export function stockReport(view: string): ReportQuery {
     SELECT t.*, EXISTS (SELECT 1 FROM InventoryTransaction r WHERE r.reversalOfTransactionId = t.id
       AND r.shopId = t.shopId AND (@dateTo IS NULL OR r.occurredAt < date(@dateTo, '+1 day'))) AS reversed
     FROM InventoryTransaction t WHERE t.shopId = @shop
+      AND t.branchId = (SELECT legacyBranchId FROM Shop WHERE id = @shop)
       AND (@productId IS NULL OR t.productId = @productId) AND (@dateTo IS NULL OR t.occurredAt < date(@dateTo, '+1 day'))
   ), balances AS (
     SELECT productId,
@@ -36,11 +38,12 @@ export function stockReport(view: string): ReportQuery {
       NULLIF(SUM(CASE WHEN quantity > 0 AND NOT reversed AND reversalOfTransactionId IS NULL THEN quantity ELSE 0 END), 0) averageCost
     FROM transactions GROUP BY productId
   )
-  SELECT p.productCode sku, p.name product, u.shortName unit, shop.name location, COALESCE(b.opening,0) opening,
+  SELECT p.productCode sku, p.name product, u.shortName unit, branch.name location, COALESCE(b.opening,0) opening,
     COALESCE(b.stockIn,0) stockIn, COALESCE(b.stockOut,0) stockOut, COALESCE(b.closing,0) closing,
     COALESCE(b.closing,0) available, b.averageCost cost,
     CASE WHEN COALESCE(b.closing,0) = 0 THEN 0 ELSE ROUND(b.closing*b.averageCost,2) END value
-  FROM Product p JOIN Shop shop ON shop.id = @shop LEFT JOIN balances b ON b.productId = p.id
+  FROM Product p JOIN Shop shop ON shop.id = @shop JOIN Branch branch ON branch.id = shop.legacyBranchId
+  LEFT JOIN balances b ON b.productId = p.id
   LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
   WHERE p.productType = 'GOODS' AND (p.trackInventory = 1 OR b.productId IS NOT NULL)
     AND (@productId IS NULL OR p.id = @productId) AND ${search('p.productCode', 'p.name')}`;
@@ -57,7 +60,7 @@ export function stockReport(view: string): ReportQuery {
 
 export function adjustmentReport(): ReportQuery {
   const sql = `SELECT DISTINCT a.id docId, 'adjustment' docKind, a.adjustmentNumber document, substr(a.occurredAt,1,10) date,
-    p.productCode sku, p.name product, shop.name location, a.reasonCode reason, l.systemQuantity previousQty,
+    p.productCode sku, p.name product, branch.name location, a.reasonCode reason, l.systemQuantity previousQty,
     l.differenceQuantity adjustmentQty, l.systemQuantity + l.differenceQuantity newQty,
     ROUND(l.differenceQuantity*l.unitCost,2) value, NULL actor,
     CASE WHEN a.status = 'REVERSED' OR EXISTS (SELECT 1 FROM InventoryTransaction r WHERE r.reversalOfTransactionId = t.id)
@@ -65,8 +68,9 @@ export function adjustmentReport(): ReportQuery {
   FROM InventoryAdjustment a JOIN InventoryAdjustmentLine l ON l.adjustmentId = a.id
   JOIN Product p ON p.id = l.productId JOIN InventoryTransaction t ON t.referenceType = 'INVENTORY_ADJUSTMENT'
     AND t.referenceId = a.id AND t.productId = l.productId
-  JOIN Shop shop ON shop.id = t.shopId
-  WHERE t.shopId = @shop AND a.status IN ('POSTED','REVERSED') AND ${dateRange('a.occurredAt')}
+  JOIN Branch branch ON branch.id = t.branchId AND branch.shopId = t.shopId
+  WHERE t.shopId = @shop AND t.branchId = (SELECT legacyBranchId FROM Shop WHERE id = @shop)
+    AND a.branchId = t.branchId AND a.status IN ('POSTED','REVERSED') AND ${dateRange('a.occurredAt')}
     AND (@productId IS NULL OR p.id = @productId) AND ${search('a.adjustmentNumber', 'p.name', 'p.productCode', 'a.reasonCode')}`;
   return { sql, columns: [document('Adjustment No.'), column('date','Date'), column('product','Product'),
     column('location','Stock Scope'), column('reason','Reason'), qty('previousQty','Previous Qty'),

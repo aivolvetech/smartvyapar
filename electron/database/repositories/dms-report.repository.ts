@@ -238,7 +238,7 @@ export class DmsReportRepository {
         `SELECT COALESCE(SUM(stock * COALESCE(cachedPurchasePrice, 0)), 0) AS value FROM (
            SELECT SUM(t.quantity) stock, p.cachedPurchasePrice
            FROM InventoryTransaction t JOIN Product p ON p.id = t.productId
-           WHERE t.shopId = ? GROUP BY p.id
+           WHERE t.shopId = ? AND t.branchId = (SELECT legacyBranchId FROM Shop WHERE id = t.shopId) GROUP BY p.id
          )`,
         shopId,
       ),

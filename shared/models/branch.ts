@@ -77,7 +77,7 @@ export interface BranchContextState {
   activeBranchId: string;
   isAllBranches: boolean;
   activeBranch: Branch | null;
-  operationalBranchId: string;
+  operationalBranchId: string | null;
   branches: Branch[];
   locations: StockLocation[];
   canSelectAllBranches: boolean;

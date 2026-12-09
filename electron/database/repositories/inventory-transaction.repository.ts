@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../database-connection';
 import { RepositoryError } from './repository-errors';
+import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from './inventory-branch-scope';
 import {
   InventoryDashboardSummary,
   InventoryMovementFilter,
@@ -48,6 +49,7 @@ function mapTransaction(row: any): InventoryTransaction {
   return {
     id: row.id,
     shopId: row.shopId,
+    branchId: row.branchId,
     productId: row.productId,
     transactionType: row.transactionType,
     quantity: row.quantity ?? 0,
@@ -85,6 +87,18 @@ export interface CreateInventoryTransactionRow {
 }
 
 export class InventoryTransactionRepository {
+  constructor(private readonly scope?: InventoryBranchScope) {}
+
+  private branchBindings(shopId: string): string {
+    return JSON.stringify(inventoryReadBranchIds(shopId, this.scope));
+  }
+
+  private activeCompanyId(): string {
+    const row = getDatabaseConnection().prepare('SELECT id FROM Shop LIMIT 1').get() as { id: string } | undefined;
+    if (!row) throw new Error('Company profile is required.');
+    return row.id;
+  }
+
   public create(input: CreateInventoryTransactionRow): InventoryTransaction {
     try {
       const db = getDatabaseConnection();
@@ -92,17 +106,19 @@ export class InventoryTransactionRepository {
       const now = new Date().toISOString();
       const occurredAt = input.occurredAt ?? now;
       const totalCost = Math.abs(input.quantity) * input.unitCost;
+      const branchId = inventoryWriteBranchId(input.shopId, this.scope);
 
       db.prepare(`
         INSERT INTO InventoryTransaction (
-          id, shopId, productId, transactionType, quantity, unitCost, totalCost,
+          id, shopId, branchId, productId, transactionType, quantity, unitCost, totalCost,
           referenceType, referenceId, referenceNumber, sourceTransactionId,
           reversalOfTransactionId, reasonCode, notes, occurredAt, postedAt,
           createdAt, updatedAt, version
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
       `).run(
         id,
         input.shopId,
+        branchId,
         input.productId,
         input.transactionType,
         input.quantity,
@@ -120,26 +136,32 @@ export class InventoryTransactionRepository {
         now,
         now
       );
-      return this.findById(id)!;
+      return this.findById(id, input.shopId)!;
     } catch (err: any) {
       throw new RepositoryError(`Failed to create inventory transaction: ${err.message}`);
     }
   }
 
-  public findById(id: string): InventoryTransaction | null {
+  public findById(id: string, shopId = this.activeCompanyId()): InventoryTransaction | null {
     try {
       const db = getDatabaseConnection();
-      const row = db.prepare('SELECT * FROM InventoryTransaction WHERE id = ?').get(id);
+      const row = db.prepare(`SELECT id, shopId, branchId, productId, transactionType, quantity, unitCost, totalCost,
+        referenceType, referenceId, referenceNumber, sourceTransactionId, reversalOfTransactionId, reasonCode, notes,
+        occurredAt, postedAt, createdAt, updatedAt, version FROM InventoryTransaction
+        WHERE id = ? AND shopId = ? AND branchId IN (SELECT value FROM json_each(?))`)
+        .get(id, shopId, this.branchBindings(shopId));
       return row ? mapTransaction(row) : null;
     } catch (err: any) {
       throw new RepositoryError(`Failed to find inventory transaction: ${err.message}`);
     }
   }
 
-  public hasReversal(transactionId: string): boolean {
+  public hasReversal(transactionId: string, shopId = this.activeCompanyId()): boolean {
     try {
       const db = getDatabaseConnection();
-      const row = db.prepare('SELECT count(*) as count FROM InventoryTransaction WHERE reversalOfTransactionId = ?').get(transactionId) as { count: number };
+      const row = db.prepare(`SELECT count(*) as count FROM InventoryTransaction WHERE reversalOfTransactionId = ?
+        AND shopId = ? AND branchId IN (SELECT value FROM json_each(?))`)
+        .get(transactionId, shopId, this.branchBindings(shopId)) as { count: number };
       return row.count > 0;
     } catch (err: any) {
       throw new RepositoryError(`Failed to check reversal: ${err.message}`);
@@ -152,8 +174,8 @@ export class InventoryTransactionRepository {
       const row = db.prepare(`
         SELECT COALESCE(SUM(quantity), 0) as quantityOnHand
         FROM InventoryTransaction
-        WHERE shopId = ? AND productId = ?
-      `).get(shopId, productId) as { quantityOnHand: number };
+        WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?)) AND productId = ?
+      `).get(shopId, this.branchBindings(shopId), productId) as { quantityOnHand: number };
       return row.quantityOnHand ?? 0;
     } catch (err: any) {
       throw new RepositoryError(`Failed to calculate current stock: ${err.message}`);
@@ -168,8 +190,8 @@ export class InventoryTransactionRepository {
           SUM(CASE WHEN quantity > 0 THEN quantity * unitCost ELSE 0 END) as totalInCost,
           SUM(CASE WHEN quantity > 0 THEN quantity ELSE 0 END) as totalInQty
         FROM InventoryTransaction
-        WHERE shopId = ? AND productId = ?
-      `).get(shopId, productId) as { totalInCost: number | null; totalInQty: number | null };
+        WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?)) AND productId = ?
+      `).get(shopId, this.branchBindings(shopId), productId) as { totalInCost: number | null; totalInQty: number | null };
       if (!row.totalInQty) return null;
       return row.totalInCost! / row.totalInQty;
     } catch (err: any) {
@@ -192,7 +214,7 @@ export class InventoryTransactionRepository {
               ELSE NULL
             END AS averageCost
           FROM InventoryTransaction
-          WHERE shopId = ? AND productId = ?
+          WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?)) AND productId = ?
           GROUP BY productId
         )
         SELECT
@@ -218,7 +240,7 @@ export class InventoryTransactionRepository {
         LEFT JOIN ProductCategory c ON c.id = p.categoryId
         LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
         WHERE p.id = ?
-      `).get(shopId, productId, productId);
+      `).get(shopId, this.branchBindings(shopId), productId, productId);
       return row ? this.mapStock(row) : null;
     } catch (err: any) {
       throw new RepositoryError(`Failed to load product stock: ${err.message}`);
@@ -270,7 +292,7 @@ export class InventoryTransactionRepository {
               ELSE NULL
             END AS averageCost
           FROM InventoryTransaction
-          WHERE shopId = ?
+          WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?))
           GROUP BY productId
         ),
         stock_rows AS (
@@ -301,7 +323,7 @@ export class InventoryTransactionRepository {
       `;
 
       const count = db.prepare(`${fromSql} SELECT count(*) as total FROM stock_rows ${statusFilter}`)
-        .get(shopId, ...params, ...statusParams) as { total: number };
+        .get(shopId, this.branchBindings(shopId), ...params, ...statusParams) as { total: number };
 
       const rows = db.prepare(`
         ${fromSql}
@@ -309,7 +331,7 @@ export class InventoryTransactionRepository {
         ${statusFilter}
         ORDER BY ${sortColumn} ${direction}, productId ASC
         LIMIT ? OFFSET ?
-      `).all(shopId, ...params, ...statusParams, pageSize, offset) as any[];
+      `).all(shopId, this.branchBindings(shopId), ...params, ...statusParams, pageSize, offset) as any[];
 
       return {
         items: rows.map(row => this.mapStock(row)),
@@ -328,8 +350,8 @@ export class InventoryTransactionRepository {
   public listMovements(shopId: string, filter: InventoryMovementFilter): InventoryMovementResult {
     try {
       const db = getDatabaseConnection();
-      const conditions = ['it.shopId = ?'];
-      const params: any[] = [shopId];
+      const conditions = ['it.shopId = ?', 'it.branchId IN (SELECT value FROM json_each(?))'];
+      const params: unknown[] = [shopId, this.branchBindings(shopId)];
       if (filter.productId) {
         conditions.push('it.productId = ?');
         params.push(filter.productId);
@@ -377,11 +399,12 @@ export class InventoryTransactionRepository {
 
       const rows = db.prepare(`
         SELECT
-          it.*,
+          it.*, b.name AS branchName,
           p.productCode,
           p.name AS productName,
           rev.id AS reversalTransactionId
         FROM InventoryTransaction it
+        INNER JOIN Branch b ON b.id = it.branchId AND b.shopId = it.shopId
         INNER JOIN Product p ON p.id = it.productId
         LEFT JOIN InventoryTransaction rev ON rev.reversalOfTransactionId = it.id
         ${where}
@@ -392,6 +415,8 @@ export class InventoryTransactionRepository {
       return {
         items: rows.map(row => ({
           id: row.id,
+          branchId: row.branchId,
+          branchName: row.branchName,
           productId: row.productId,
           productCode: row.productCode,
           productName: row.productName,
@@ -430,7 +455,7 @@ export class InventoryTransactionRepository {
         WITH stock AS (
           SELECT productId, COALESCE(SUM(quantity), 0) AS quantityOnHand
           FROM InventoryTransaction
-          WHERE shopId = ?
+          WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?))
           GROUP BY productId
         ),
         tracked AS (
@@ -449,7 +474,7 @@ export class InventoryTransactionRepository {
           SUM(CASE WHEN quantityOnHand < 0 THEN 1 ELSE 0 END) AS negativeStockProducts,
           SUM(CASE WHEN maximumStockLevel IS NOT NULL AND quantityOnHand > maximumStockLevel THEN 1 ELSE 0 END) AS overStockProducts
         FROM tracked
-      `).get(shopId) as any;
+      `).get(shopId, this.branchBindings(shopId)) as any;
 
       const today = new Date().toISOString().slice(0, 10);
       const daily = db.prepare(`
@@ -457,8 +482,8 @@ export class InventoryTransactionRepository {
           COALESCE(SUM(CASE WHEN transactionType = 'DAMAGE_OUT' THEN ABS(quantity) ELSE 0 END), 0) AS damagePostedToday,
           COALESCE(SUM(CASE WHEN transactionType = 'EXPIRY_OUT' THEN ABS(quantity) ELSE 0 END), 0) AS expiryPostedToday
         FROM InventoryTransaction
-        WHERE shopId = ? AND substr(postedAt, 1, 10) = ?
-      `).get(shopId, today) as any;
+        WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?)) AND substr(postedAt, 1, 10) = ?
+      `).get(shopId, this.branchBindings(shopId), today) as any;
 
       return {
         totalTrackedProducts: row.totalTrackedProducts ?? 0,
@@ -527,13 +552,13 @@ export class InventoryTransactionRepository {
         LEFT JOIN (
           SELECT productId, COALESCE(SUM(quantity), 0) AS quantityOnHand
           FROM InventoryTransaction
-          WHERE shopId = ?
+          WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?))
           GROUP BY productId
         ) stk ON stk.productId = p.id
         LEFT JOIN (
           SELECT productId, COALESCE(SUM(abs(quantity)), 0) AS totalSold
           FROM InventoryTransaction
-          WHERE shopId = ?
+          WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?))
             AND transactionType = 'SALE_OUT'
             AND occurredAt >= ?
           GROUP BY productId
@@ -542,7 +567,7 @@ export class InventoryTransactionRepository {
         LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
         WHERE p.isActive = 1 AND p.trackInventory = 1
         ORDER BY p.name ASC
-      `).all(shopId, shopId, cutoffDate) as any[];
+      `).all(shopId, this.branchBindings(shopId), shopId, this.branchBindings(shopId), cutoffDate) as any[];
 
       const results: SuggestiveStockItem[] = [];
 

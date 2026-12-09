@@ -102,6 +102,7 @@ export class POSProductSearchService {
       SELECT productId, COALESCE(SUM(quantity), 0) AS quantityOnHand
       FROM InventoryTransaction
       WHERE shopId = ? AND productId IN (${placeholders})
+        AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = InventoryTransaction.shopId)
       GROUP BY productId
     `).all(input.shopId, ...productIds) as any[];
 

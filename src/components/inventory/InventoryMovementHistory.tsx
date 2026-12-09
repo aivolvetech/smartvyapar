@@ -64,6 +64,7 @@ export default function InventoryMovementHistory({ productId }: { productId?: st
             <thead>
               <tr>
                 <th>Date</th>
+                <th>Branch</th>
                 <th>Product</th>
                 <th>Type</th>
                 <th>In</th>
@@ -79,6 +80,7 @@ export default function InventoryMovementHistory({ productId }: { productId?: st
               {items.map(item => (
                 <tr key={item.id}>
                   <td>{formatDateTimeDisplay(item.occurredAt)}</td>
+                  <td>{item.branchName || '—'}</td>
                   <td>{item.productCode} - {item.productName}</td>
                   <td>{item.transactionType}</td>
                   <td>{item.quantityIn ?? '-'}</td>

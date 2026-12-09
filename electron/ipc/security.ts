@@ -53,6 +53,17 @@ const companyContextChannels = new Set<string>([
   IPC_CHANNELS.NUMBER_SERIES_GET, IPC_CHANNELS.NUMBER_SERIES_SAVE,
 ]);
 
+// Only operations whose service and queries have been migrated may bypass the Main-only gate.
+const branchInventoryReads = new Set<string>([
+  IPC_CHANNELS.INVENTORY_SUMMARY, IPC_CHANNELS.INVENTORY_PRODUCT_STOCK,
+  IPC_CHANNELS.INVENTORY_MOVEMENTS, IPC_CHANNELS.INVENTORY_DASHBOARD,
+]);
+const branchInventoryWrites = new Set<string>([
+  IPC_CHANNELS.INVENTORY_POST_OPENING, IPC_CHANNELS.INVENTORY_POST_ADJUSTMENT,
+  IPC_CHANNELS.INVENTORY_POST_DAMAGE, IPC_CHANNELS.INVENTORY_POST_EXPIRY,
+  IPC_CHANNELS.INVENTORY_POST_LOSS, IPC_CHANNELS.INVENTORY_REVERSE,
+]);
+
 export function handleBusinessIpc(
   channel: string,
   listener: Parameters<typeof ipcMain.handle>[1],
@@ -82,7 +93,17 @@ export function handleBusinessIpc(
     } catch {
       return { success: false, error: 'Company authorization is unavailable.' };
     }
-    if (!companyContextChannels.has(channel)) {
+    if (branchInventoryReads.has(channel) || branchInventoryWrites.has(channel)) {
+      try {
+        if (!session.user || !featureAccessAllowed(session.user, 'inventory.view') ||
+            (role !== 'ADMIN' && !featureAccessAllowed(session.user, 'inventory.viewValuation'))) {
+          return { success: false, error: 'Inventory and stock valuation access are required.' };
+        }
+        branchContextService.requireInventoryScope(event.sender.id, branchInventoryWrites.has(channel));
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : 'Inventory branch authorization is unavailable.' };
+      }
+    } else if (!companyContextChannels.has(channel)) {
       try {
         branchContextService.assertLegacyOperations(event.sender.id);
       } catch {

@@ -91,7 +91,7 @@ export class SalesBarcodeResolutionService {
     });
 
     // 9. Load current stock summary (in base UOM)
-    const stockRow = db.prepare('SELECT COALESCE(SUM(quantity), 0) AS quantityOnHand FROM InventoryTransaction WHERE shopId = ? AND productId = ?').get(input.shopId, product.id) as { quantityOnHand: number } | undefined;
+    const stockRow = db.prepare('SELECT COALESCE(SUM(quantity), 0) AS quantityOnHand FROM InventoryTransaction WHERE shopId = ? AND productId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = InventoryTransaction.shopId)').get(input.shopId, product.id) as { quantityOnHand: number } | undefined;
     const currentStock = stockRow ? stockRow.quantityOnHand : 0;
 
     // Build allowedUoms DTO list

@@ -201,6 +201,7 @@ export class SalesService {
         SELECT COALESCE(SUM(quantity), 0) AS q
         FROM InventoryTransaction
         WHERE shopId = ? AND productId = ?
+          AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = InventoryTransaction.shopId)
       `).get(invoice.shopId, line.productId) as { q: number } | undefined;
       const advisoryStock = stockRow ? stockRow.q : 0;
 
@@ -1631,6 +1632,7 @@ export class SalesService {
               SELECT COALESCE(SUM(quantity), 0) AS q
               FROM InventoryTransaction
               WHERE shopId = ? AND productId = ?
+          AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = InventoryTransaction.shopId)
             `).get(invoice.shopId, line.productId) as { q: number } | undefined;
             const currentStock = stockRow ? stockRow.q : 0;
 
