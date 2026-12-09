@@ -98,7 +98,8 @@ async function main() {
     assert.equal(new InventoryService({branchIds:[remote.id],writeBranchId:null}).getProductStock(product.id).quantityOnHand,150);
     console.log('PASS: historical migration, branch inventory isolation, negative stock, cross-branch reversal, owner consolidated reads, assigned branch restrictions, restart persistence.');
   } finally {
-    await closeDatabaseConnection(); process.chdir(original); fs.rmSync(workspace,{recursive:true,force:true});
+    try { await closeDatabaseConnection(); } finally { process.chdir(original); }
+    fs.rmSync(workspace,{recursive:true,force:true,maxRetries:8,retryDelay:250});
   }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
