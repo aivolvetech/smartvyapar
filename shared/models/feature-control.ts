@@ -161,3 +161,51 @@ export const FEATURE_CAPABILITIES: Partial<Record<FeatureId, Capability[]>> = {
 export const DELEGATABLE_CAPABILITIES: Capability[] = Array.from(
   new Set(Object.values(FEATURE_CAPABILITIES).flat() as Capability[]),
 );
+
+// Display-only registry for protected operations that are not delegatable.
+// This registry is never used to grant permissions or authorize IPC.
+export const ADMIN_MATRIX_CAPABILITIES: Capability[] = [
+  'branches.create', 'branches.editDraft', 'branches.activate',
+  'companyWorkspace.create', 'companyProfile.create', 'users.manageSettings',
+  'creditNotes.create', 'creditNotes.post', 'creditNotes.reverse',
+  'debitNotes.create', 'debitNotes.post', 'debitNotes.reverse',
+];
+
+export const MATRIX_CAPABILITIES: Capability[] = [
+  ...new Set([...DELEGATABLE_CAPABILITIES, ...ADMIN_MATRIX_CAPABILITIES]),
+];
+
+export type PermissionMatrixCell = {
+  state: 'NOT_APPLICABLE' | 'UNAVAILABLE' | 'COMPANY_DISABLED' | 'PROTECTED' |
+    'NOT_GRANTED' | 'INHERITED_DENY' | 'EXPLICIT_DENY' | 'ALLOWED';
+  checked: boolean;
+  editable: boolean;
+  reason: string;
+};
+
+/** Preview template policy only; user assignments and record/field scopes apply separately. */
+export function permissionMatrixCell(
+  role: RoleTemplateId,
+  capability: Capability,
+  policy: Pick<FeatureControlState, 'implemented' | 'disabled' | 'roleDenied' | 'templateDenied'>,
+): PermissionMatrixCell {
+  const cell = (state: PermissionMatrixCell['state'], checked: boolean, editable: boolean, reason: string): PermissionMatrixCell =>
+    ({ state, checked, editable, reason });
+  const feature = capability.split('.')[0] as FeatureId;
+  const base = ROLE_TEMPLATES[role].baseRole;
+  if (!policy.implemented.includes(feature)) return cell('UNAVAILABLE', false, false, 'Module unavailable');
+  if (!MATRIX_CAPABILITIES.includes(capability)) return cell('NOT_APPLICABLE', false, false, 'Action is not registered in this matrix');
+  if (policy.disabled.includes(feature)) {
+    // Match the existing backend's historical read exceptions for administrators.
+    const historicalRead = base === 'ADMIN' && ['salesInvoices.view', 'salesReturns.view', 'purchase.view'].includes(capability);
+    return cell('COMPANY_DISABLED', historicalRead, false, historicalRead ? 'Administrator historical read retained' : 'Disabled at company level');
+  }
+  if (base === 'ADMIN') return cell('PROTECTED', true, false, 'Existing administrator access; read-only preview');
+  if (ADMIN_MATRIX_CAPABILITIES.includes(capability)) return cell('PROTECTED', false, false, 'Administrator-only action');
+  if (role !== base && policy.roleDenied[base]?.includes(capability)) return cell('INHERITED_DENY', false, false, 'Blocked by base role');
+  const denied = role === 'BANKING' || role === 'ORDER_CREATION' ? policy.roleDenied[role] : policy.templateDenied[role];
+  if (denied?.includes(capability)) return cell('EXPLICIT_DENY', false, true, 'Explicitly denied');
+  if (!templateCapabilities(role).includes(capability)) return cell('NOT_GRANTED', false, false, 'Not granted by this template; use a custom role for supported additional actions');
+  if (capability === 'branches.view') return cell('PROTECTED', true, false, 'Required workspace capability');
+  return cell('ALLOWED', true, true, 'Allowed by template policy');
+}

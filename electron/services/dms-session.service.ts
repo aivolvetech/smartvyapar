@@ -117,9 +117,10 @@ export function loginCompany(senderId: number, username: unknown, password: unkn
   const defaultVisibility = roleTemplate === 'SALESPERSON' ? 'OWN' : roleTemplate === 'SALES_MANAGER' ? 'TEAM' : 'COMPANY';
   sessions.set(senderId, { database: getDatabaseConnection(), user: {
     username: row.username, userId: row.userId, roleTemplate, customRoleId: row.customRoleId, role: row.role,
-    assignedBankAccountsOnly: row.role === 'BANKING' && profile.assignedBankAccountsOnly === true,
+    assignedBankAccountsOnly: row.role !== 'ADMIN' && profile.assignedBankAccountsOnly === true,
     assignedStockLocationsOnly: row.role !== 'ADMIN' && profile.assignedStockLocationsOnly === true,
-    salesOrderVisibility: row.role === 'ORDER_CREATION' ? profile.salesOrderVisibility ?? (profile.ownSalesOrdersOnly ? 'OWN' : defaultVisibility) : undefined, mustChangePassword: Boolean(row.mustChangePassword),
+    salesOrderVisibility: row.role === 'ORDER_CREATION' || (row.role === 'BANKING' && row.customRoleId)
+      ? profile.salesOrderVisibility ?? (profile.ownSalesOrdersOnly || row.role === 'BANKING' ? 'OWN' : defaultVisibility) : undefined, mustChangePassword: Boolean(row.mustChangePassword),
   } });
   attempts.delete(senderId);
   return getDmsSession(senderId);

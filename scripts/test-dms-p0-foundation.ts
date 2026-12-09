@@ -102,8 +102,8 @@ async function main() {
       permissions: ['salesOrders.view', 'salesOrders.editDraft'], isActive: true,
     });
     assert.throws(() => manageCustomRoles(admin, {
-      action: 'save', name: 'Escalation', baseRole: 'ORDER_CREATION', permissions: ['salesOrders.post'], isActive: true,
-    }), /within its base role/);
+      action: 'save', name: 'Escalation', baseRole: 'ORDER_CREATION', permissions: ['users.manageSettings'], isActive: true,
+    }), /supported delegatable actions/);
     manageDmsUsers(1, { action: 'update', username: 'entry', role: 'ORDER_CREATION', isActive: true,
       customRoleId: custom.id, branchIds: [remote.id], defaultBranchId: remote.id,
       managerId: admin.userId, deniedPermissions: ['salesOrders.editDraft'], profile: { ownSalesOrdersOnly: true } });
@@ -194,10 +194,45 @@ async function main() {
     assert.deepEqual(cashWorkspace.suppliers, []);
     assert.throws(() => banking.run({ action: 'reconcile', id: 'P0-BANK-MOVEMENT' }, cashier.username, cashScope), /unavailable/);
     assert.ok(banking.run({ action: 'reconcile', id: 'P0-CASH-MOVEMENT' }, cashier.username, cashScope).movements[0].reconciledAt);
+    const crossBankRole = manageCustomRoles(admin, {
+      action: 'save', name: 'Cross-module assigned banking', baseRole: 'ORDER_CREATION',
+      permissions: ['banking.view', 'banking.viewCashBalance', 'banking.viewBankBalance'],
+      isActive: true,
+    }).find(role => role.name === 'Cross-module assigned banking')!;
+    manageDmsUsers(1, { action: 'create', username: 'crossbank', role: 'ORDER_CREATION',
+      password: 'Crossbank-Password!', customRoleId: crossBankRole.id, branchIds: [mainBranch.id],
+      profile: { assignedBankAccountsOnly: true }, bankAccountIds: [cash.id] });
+    const crossBankUser = loginCompany(8, 'crossbank', 'Crossbank-Password!').user!;
+    assert.equal(crossBankUser.assignedBankAccountsOnly, true);
+    assert.deepEqual(resolveBankingScope(crossBankUser).accountIds, [cash.id]);
+    assert.equal(featureAccessAllowed(crossBankUser, 'banking.post'), false);
+    assert.deepEqual(banking.run({ action: 'list' }, crossBankUser.username, resolveBankingScope(crossBankUser))
+      .accounts.map(account => account.id), [cash.id]);
+
+    const crossSalesRole = manageCustomRoles(admin, {
+      action: 'save', name: 'Cross-module scoped sales', baseRole: 'BANKING',
+      permissions: ['salesOrders.view'], isActive: true,
+    }).find(role => role.name === 'Cross-module scoped sales')!;
+    manageDmsUsers(1, { action: 'create', username: 'crosssales', role: 'BANKING',
+      password: 'Crosssales-Password!', customRoleId: crossSalesRole.id, branchIds: [mainBranch.id],
+      profile: { salesOrderVisibility: 'CUSTOMERS' }, customerCodes: [customer.customerCode] });
+    const crossSalesUser = loginCompany(9, 'crosssales', 'Crosssales-Password!').user!;
+    assert.equal(crossSalesUser.salesOrderVisibility, 'CUSTOMERS');
+    assert.deepEqual(resolveSalesOrderScope(crossSalesUser).customerIds, [customer.id]);
+    const outsideCustomerOrder = orders.save({ ...orderInput, retailerCode: other.customerCode, reference: 'P0-CROSS-SCOPE-OTHER' });
+    assert.equal(orders.get(historical.id, resolveSalesOrderScope(crossSalesUser)).id, historical.id);
+    assert.throws(() => orders.get(outsideCustomerOrder.id, resolveSalesOrderScope(crossSalesUser)), /not found/);
+    manageDmsUsers(1, { action: 'update', username: 'crosssales', role: 'BANKING', isActive: true,
+      profile: {} });
+    assert.equal(getDmsSession(9).user, null);
+    const defaultCrossSales = loginCompany(9, 'crosssales', 'Crosssales-Password!').user!;
+    assert.equal(defaultCrossSales.salesOrderVisibility, 'OWN');
+    assert.deepEqual(resolveSalesOrderScope(defaultCrossSales).ownerUserIds, [defaultCrossSales.userId]);
+
     const mainLocation = repository.listLocationsByBranch(shop.id, mainBranch.id)[0];
     assert.ok(mainLocation);
     manageDmsUsers(1, { action: 'create', username: 'warehouse', role: 'ORDER_CREATION', password: 'Warehouse-Password!',
-      profile: { roleTemplate: 'INVENTORY' } });
+      profile: { roleTemplate: 'INVENTORY' }, branchIds: [mainBranch.id] });
     const warehouse = loginCompany(7, 'warehouse', 'Warehouse-Password!').user!;
     assert.equal(featureAccessAllowed(warehouse, 'inventory.view'), true);
     assert.equal(featureAccessAllowed(warehouse, 'purchase.view'), false);
@@ -219,6 +254,21 @@ async function main() {
     assert.equal(capabilityFor(IPC_CHANNELS.SALES_ORDER, { action: 'toString' }), undefined);
     assert.equal(capabilityFor('unknown:channel', {}), undefined);
     assert.ok(getDatabaseConnection().prepare("SELECT 1 FROM DmsSecurityEvent WHERE action = 'FEATURE_POLICY_UPDATED'").get());
+    const lookupService = new CustomerService();
+    for (let index = 1; index <= 205; index++) {
+      const sequence = String(index).padStart(3, '0');
+      lookupService.createCustomer({
+        customerCode: `P0-LOOKUP-${sequence}`, name: `P0 Lookup ${sequence}`,
+        city: 'Lookup City', customerType: 'RETAIL',
+      });
+    }
+    const lookupFilter = { search: 'Lookup City', excludeWalkIn: true, isActive: true,
+      page: 6, pageSize: 40, sortBy: 'customerCode' as const, sortDirection: 'ASC' as const };
+    const lastPage = lookupService.listCustomers(lookupFilter);
+    assert.equal(lastPage.pagination.totalItems, 205);
+    assert.equal(lastPage.items.length, 5);
+    assert.equal(lastPage.items[4].customerCode, 'P0-LOOKUP-205');
+    assert.equal(lookupService.listCustomers({ ...lookupFilter, search: 'LOOKUP-205', page: 1 }).items[0].customerCode, 'P0-LOOKUP-205');
     await closeDatabaseConnection();
     assert(await initializeDatabase());
     assert.equal(getDmsSession(3).user, null);

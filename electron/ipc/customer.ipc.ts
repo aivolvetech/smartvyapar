@@ -17,6 +17,7 @@ function customerFilter(payload: any): CustomerFilter {
       ? payload.customerType
       : undefined,
     isActive: typeof payload?.isActive === 'boolean' ? payload.isActive : undefined,
+    excludeWalkIn: payload?.excludeWalkIn === true,
     outstandingState: ['ALL', 'DUE', 'ADVANCE', 'ZERO'].includes(payload?.outstandingState)
       ? payload.outstandingState
       : 'ALL',

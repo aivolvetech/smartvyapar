@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BankingWorkspace } from '../../../shared/models/dms-banking';
+import type { CustomerListResult } from '../../../shared/models/customer';
 import type { Branch, StockLocation } from '../../../shared/models/branch';
 import {
   ACTION_LABELS,
@@ -99,7 +100,11 @@ export default function DmsUsersModule({
   const [branches, setBranches] = useState<Branch[]>([]);
   const [stockLocations, setStockLocations] = useState<StockLocation[]>([]);
   const [bankAccounts, setBankAccounts] = useState<BankingWorkspace['accounts']>([]);
-  const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [selectedCustomers, setSelectedCustomers] = useState<CustomerOption[]>([]);
+  const [customerPage, setCustomerPage] = useState(1);
+  const [customerResult, setCustomerResult] = useState<{
+    search: string; page: number; options: CustomerOption[]; totalPages: number; error?: string;
+  } | null>(null);
 
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
@@ -183,21 +188,37 @@ export default function DmsUsersModule({
     void window.smartVyapar.banking({ action: 'list' }).then((res) => {
       if (res.success) setBankAccounts(res.data?.accounts ?? []);
     }).catch(() => undefined);
-    void window.smartVyapar.getCustomers?.({ pageSize: 200, isActive: true }).then((res) => {
-      if (res?.success && res.data?.items) {
-        setCustomers(
-          res.data.items
-            .filter((c: any) => !c.isWalkIn)
-            .map((c: any) => ({
-              id: c.id,
-              customerCode: c.customerCode,
-              name: c.name,
-              city: c.city ?? null,
-            })),
-        );
-      }
-    }).catch(() => undefined);
+
   }, []);
+
+  useEffect(() => {
+    if (!formOpen || !customerSearch.trim()) return;
+    const search = customerSearch.trim();
+    const page = customerPage;
+    let active = true;
+    setCustomerResult(null);
+    const timer = window.setTimeout(() => {
+      void window.smartVyapar.getCustomers({ search, page, pageSize: 40, isActive: true, excludeWalkIn: true })
+        .then(res => {
+          if (!active) return;
+          if (!res.success || !res.data) throw new Error(res.error || 'Could not search customers.');
+          const result: CustomerListResult = res.data;
+          setCustomerResult({
+            search, page, totalPages: result.pagination.totalPages,
+            options: result.items.filter(c => !c.isWalkIn).map(c => ({
+              id: c.id, customerCode: c.customerCode, name: c.name, city: c.city,
+            })),
+          });
+        })
+        .catch(failure => {
+          if (active) setCustomerResult({
+            search, page, totalPages: 1, options: [],
+            error: failure instanceof Error ? failure.message : 'Could not search customers.',
+          });
+        });
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [formOpen, customerSearch, customerPage]);
 
   useEffect(() => {
     setActivity([]);
@@ -217,7 +238,7 @@ export default function DmsUsersModule({
   const branchNameMap = useMemo(() => new Map(branches.map((b) => [b.id, b.name])), [branches]);
   const locationMap = useMemo(() => new Map(stockLocations.map((l) => [l.id, l])), [stockLocations]);
   const accountMap = useMemo(() => new Map(bankAccounts.map((a) => [a.id, a])), [bankAccounts]);
-  const customerMap = useMemo(() => new Map(customers.map((c) => [c.customerCode, c])), [customers]);
+  const customerMap = useMemo(() => new Map(selectedCustomers.map(c => [c.customerCode, c])), [selectedCustomers]);
   const customRoleMap = useMemo(() => new Map(customRoles.map((r) => [r.id, r])), [customRoles]);
 
   const summary = useMemo(() => {
@@ -266,6 +287,9 @@ export default function DmsUsersModule({
     setFormOrderVisibility('COMPANY');
     setFormCustomerCodes([]);
     setCustomerSearch('');
+    setCustomerPage(1);
+    setCustomerResult(null);
+    setSelectedCustomers([]);
     setFormDeniedPermissions([]);
     setFormActive(true);
     setFormProfile({ fullName: '', employeeCode: '', email: '', mobile: '' });
@@ -293,10 +317,13 @@ export default function DmsUsersModule({
           ? 'OWN'
           : template === 'SALES_MANAGER'
             ? 'TEAM'
-            : 'COMPANY'),
+            : target.role === 'BANKING' && target.customRoleId ? 'OWN' : 'COMPANY'),
     );
     setFormCustomerCodes(target.customerCodes);
     setCustomerSearch('');
+    setCustomerPage(1);
+    setCustomerResult(null);
+    setSelectedCustomers([]);
     setFormDeniedPermissions(target.deniedPermissions);
     setFormActive(target.isActive);
     setFormProfile({
@@ -316,7 +343,7 @@ export default function DmsUsersModule({
       roleTemplate: formTemplate,
       ...(role !== 'ADMIN' ? { assignedStockLocationsOnly: formAssignedLocationsOnly } : {}),
       ...(role === 'BANKING' || formCustomRoleId ? { assignedBankAccountsOnly: formAssignedAccountsOnly } : {}),
-      ...(role === 'ORDER_CREATION' ? { salesOrderVisibility: formOrderVisibility } : {}),
+      ...(role === 'ORDER_CREATION' || formCustomRoleId ? { salesOrderVisibility: formOrderVisibility } : {}),
     };
 
     const validLocationIds = formStockLocationIds.filter((id) => {
@@ -360,7 +387,7 @@ export default function DmsUsersModule({
           `User "${formUsername.trim().toLowerCase()}" created.`,
         );
 
-    if (ok) setFormOpen(false);
+    if (ok) { setFormPassword(''); setFormOpen(false); }
   }
 
   async function handleResetSubmit(event: FormEvent<HTMLFormElement>) {
@@ -407,13 +434,37 @@ export default function DmsUsersModule({
     return templateCapabilities(formTemplate).filter((a) => a !== 'branches.view');
   }, [formBaseRole, formCustomRoleId, formTemplate, customRoleMap]);
 
-  const filteredCustomerOptions = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase();
-    return customers
-      .filter((c) => !formCustomerCodes.includes(c.customerCode))
-      .filter((c) => !q || `${c.name} ${c.customerCode} ${c.city ?? ''}`.toLowerCase().includes(q))
-      .slice(0, 40);
-  }, [customers, formCustomerCodes, customerSearch]);
+  const currentCustomerResult = customerResult?.search === customerSearch.trim() &&
+    customerResult.page === customerPage ? customerResult : null;
+  const filteredCustomerOptions = (currentCustomerResult?.options ?? [])
+    .filter(c => !formCustomerCodes.includes(c.customerCode));
+
+  // Include every persisted form field, not transient search or pagination state.
+  const formFingerprint = JSON.stringify([
+    formUsername, Boolean(formPassword), formProfile, formTemplate, formCustomRoleId, formManagerId,
+    formBranchIds, formDefaultBranchId, formStockLocationIds, formAssignedLocationsOnly,
+    formBankAccountIds, formAssignedAccountsOnly, formOrderVisibility, formCustomerCodes,
+    formDeniedPermissions, formActive,
+  ]);
+  const [initialFormFingerprint, setInitialFormFingerprint] = useState<string | null>(null);
+  useEffect(() => {
+    setInitialFormFingerprint(formOpen ? formFingerprint : null);
+    // Capture only the initial state of each newly opened form.
+  }, [formOpen]);
+  const formDirty = formOpen && initialFormFingerprint !== null && initialFormFingerprint !== formFingerprint;
+  useEffect(() => {
+    if (!formDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [formDirty]);
+
+  function closeUserForm() {
+    if (busy) return;
+    if (formDirty && !window.confirm('Discard unsaved user changes?')) return;
+    setFormPassword('');
+    setFormOpen(false);
+  }
 
   const availableLocationsForForm = useMemo(
     () => stockLocations.filter((l) => formBranchIds.includes(l.branchId)),
@@ -551,7 +602,7 @@ export default function DmsUsersModule({
       <>
         <Modal
           open={formOpen}
-          onClose={() => setFormOpen(false)}
+          onClose={closeUserForm}
           title={editingUser ? `Edit User · ${editingUser.username}` : 'Create New User'}
           maxWidth={820}
         >
@@ -755,7 +806,7 @@ export default function DmsUsersModule({
             {(formBaseRole === 'ORDER_CREATION' || formCustomRoleId) && (
               <FormSection title="Sales & Customer Visibility">
                 <FormGrid columns="auto">
-                  {formBaseRole === 'ORDER_CREATION' && (
+                  {(formBaseRole === 'ORDER_CREATION' || formCustomRoleId) && (
                     <FormField label="Sales Order Visibility Scope" htmlFor="modal-user-order-scope">
                       <Select
                         id="modal-user-order-scope"
@@ -809,23 +860,30 @@ export default function DmsUsersModule({
                       )}
                     </div>
                     <Input
-                      placeholder="Search customer by name, code, or city to assign..."
+                      placeholder="Search customer by name, code, city, phone or GSTIN..."
                       value={customerSearch}
                       disabled={busy}
-                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      onChange={(e) => { setCustomerSearch(e.target.value); setCustomerPage(1); setCustomerResult(null); }}
                     />
                     {customerSearch.trim() && (
                       <div style={{ marginTop: 6, maxHeight: 160, overflowY: 'auto', border: '1px solid #E2E8F0', borderRadius: 8, background: '#FFFFFF' }}>
-                        {filteredCustomerOptions.length === 0 ? (
-                          <div style={{ padding: '8px 12px', fontSize: 13, color: '#64748B' }}>No matching customers found.</div>
+                        {!currentCustomerResult ? (
+                          <div role="status" style={{ padding: '8px 12px', fontSize: 13 }}>Searching customers…</div>
+                        ) : currentCustomerResult.error ? (
+                          <ErrorState message={currentCustomerResult.error} />
+                        ) : filteredCustomerOptions.length === 0 ? (
+                          <div style={{ padding: '8px 12px', fontSize: 13, color: '#64748B' }}>No unassigned matching customers on this page.</div>
                         ) : (
                           filteredCustomerOptions.map((c) => (
                             <button
                               key={c.id}
                               type="button"
                               onClick={() => {
-                                setFormCustomerCodes((prev) => [...prev, c.customerCode]);
+                                setFormCustomerCodes(prev => prev.includes(c.customerCode) ? prev : [...prev, c.customerCode]);
+                                setSelectedCustomers(prev => [...prev.filter(item => item.customerCode !== c.customerCode), c]);
                                 setCustomerSearch('');
+                                setCustomerPage(1);
+                                setCustomerResult(null);
                               }}
                               style={{
                                 display: 'flex',
@@ -845,6 +903,16 @@ export default function DmsUsersModule({
                             </button>
                           ))
                         )}
+                      </div>
+                    )}
+                    {customerSearch.trim() && currentCustomerResult && !currentCustomerResult.error && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                        <Button type="button" size="sm" variant="secondary" disabled={busy || customerPage <= 1}
+                          onClick={() => setCustomerPage(page => page - 1)}>Previous</Button>
+                        <span aria-live="polite">Page {customerPage} of {currentCustomerResult.totalPages}</span>
+                        <Button type="button" size="sm" variant="secondary"
+                          disabled={busy || customerPage >= currentCustomerResult.totalPages}
+                          onClick={() => setCustomerPage(page => page + 1)}>Next</Button>
                       </div>
                     )}
                   </FormField>
@@ -913,7 +981,7 @@ export default function DmsUsersModule({
             )}
 
             <FormActionFooter>
-              <Button variant="secondary" onClick={() => setFormOpen(false)} disabled={busy}>Cancel</Button>
+              <Button variant="secondary" onClick={closeUserForm} disabled={busy}>Cancel</Button>
               <Button type="submit" variant="primary" disabled={busy}>
                 {busy ? 'Saving…' : editingUser ? 'Save Changes' : 'Create User'}
               </Button>

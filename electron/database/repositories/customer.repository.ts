@@ -224,6 +224,8 @@ export class CustomerRepository {
         params.push(filter.isActive ? 1 : 0);
       }
 
+      if (filter.excludeWalkIn) conditions.push('c.isWalkIn = 0');
+
       if (filter.customerType) {
         conditions.push('c.customerType = ?');
         params.push(filter.customerType);
@@ -232,12 +234,13 @@ export class CustomerRepository {
       if (filter.search) {
         const searchNorm = filter.search.trim().toLowerCase().replace(/\s+/g, ' ');
         conditions.push(`(
-          c.normalizedCustomerCode = ? OR
+          c.normalizedCustomerCode LIKE ? OR
           c.normalizedName LIKE ? OR
+          LOWER(COALESCE(c.city, '')) LIKE ? OR
           c.phone LIKE ? OR
           c.gstNumber LIKE ?
         )`);
-        params.push(searchNorm, `%${searchNorm}%`, `%${filter.search.trim()}%`, `%${filter.search.trim().toUpperCase()}%`);
+        params.push(`%${searchNorm}%`, `%${searchNorm}%`, `%${searchNorm}%`, `%${filter.search.trim()}%`, `%${filter.search.trim().toUpperCase()}%`);
       }
 
       // outstanding state filters

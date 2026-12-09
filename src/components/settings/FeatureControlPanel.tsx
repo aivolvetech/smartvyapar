@@ -17,6 +17,8 @@ import {
   DELEGATABLE_CAPABILITIES,
   FEATURE_CAPABILITIES,
   FEATURE_REGISTRY,
+  MATRIX_CAPABILITIES,
+  permissionMatrixCell,
   ROLE_TEMPLATES,
   templateCapabilities,
   type Capability,
@@ -165,6 +167,7 @@ export default function FeatureControlPanel({
   }
 
   function setDenied(denied: Capability[]) {
+    if (ROLE_TEMPLATES[role].baseRole === 'ADMIN') return;
     setState((current) => {
       if (!current) return current;
       return role === 'BANKING' || role === 'ORDER_CREATION'
@@ -210,10 +213,9 @@ export default function FeatureControlPanel({
 
   const roleActions = useMemo(() => templateCapabilities(role), [role]);
   const selectedBase = ROLE_TEMPLATES[role].baseRole;
+  const isAdminPreview = selectedBase === 'ADMIN';
   const selectedDenied =
     (role === 'BANKING' || role === 'ORDER_CREATION' ? state?.roleDenied[role] : state?.templateDenied[role]) ?? [];
-  const inheritedRestrictions =
-    selectedBase !== 'ADMIN' && role !== selectedBase ? state?.roleDenied[selectedBase] ?? [] : [];
 
   const assignedUsersCount = useMemo(
     () =>
@@ -226,15 +228,8 @@ export default function FeatureControlPanel({
 
   const effectiveRoleActionsCount = useMemo(() => {
     if (!state) return 0;
-    return roleActions.filter((cap) => {
-      const feat = cap.split('.')[0] as FeatureId;
-      return (
-        !state.disabled.includes(feat) &&
-        !selectedDenied.includes(cap) &&
-        !inheritedRestrictions.includes(cap)
-      );
-    }).length;
-  }, [state, roleActions, selectedDenied, inheritedRestrictions]);
+    return MATRIX_CAPABILITIES.filter(cap => permissionMatrixCell(role, cap, state).checked).length;
+  }, [state, role]);
 
   const filteredFeatures = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -245,15 +240,15 @@ export default function FeatureControlPanel({
   }, [search]);
 
   function openNewCrossModuleRole() {
-    if (selectedBase === 'ADMIN') return;
+    const template = isAdminPreview ? 'ORDER_CREATION' : role;
+    const base = ROLE_TEMPLATES[template].baseRole;
+    if (base === 'ADMIN') return;
     setCustom({
       id: '',
       name: '',
-      baseRole: selectedBase,
-      templateId: role,
-      permissions: roleActions.filter(
-        (action) => !selectedDenied.includes(action) && !inheritedRestrictions.includes(action),
-      ),
+      baseRole: base,
+      templateId: template,
+      permissions: state ? templateCapabilities(template).filter(action => permissionMatrixCell(template, action, state).checked) : [],
       isActive: true,
       assignedUsers: [],
     });
@@ -319,7 +314,7 @@ export default function FeatureControlPanel({
             icon={<Lock size={18} />}
           />
           <SummaryCard
-            label={`Effective Actions (${ROLE_TEMPLATES[role].label})`}
+            label={`Allowed Template Actions (${ROLE_TEMPLATES[role].label})`}
             value={effectiveRoleActionsCount}
             icon={<ShieldCheck size={18} />}
           />
@@ -391,7 +386,7 @@ export default function FeatureControlPanel({
       {/* 2. Role Permission Matrix */}
       <PageSection
         title="2. Role Permission Matrix"
-        description="Configure action-level restrictions per role template. Company-disabled modules and inherited base-role blocks are clearly distinguished."
+        description="Review registered actions and configure existing template restrictions. User-specific record, branch and sensitive-field scopes apply separately."
       >
         <FilterToolbar>
           <div style={{ minWidth: 230 }}>
@@ -402,7 +397,6 @@ export default function FeatureControlPanel({
                 onChange={(event) => handleRoleChange(event.target.value as RoleTemplateId)}
               >
                 {Object.entries(ROLE_TEMPLATES)
-                  .filter(([, item]) => item.baseRole !== 'ADMIN')
                   .map(([key, item]) => (
                     <option key={key} value={key}>
                       {item.label}
@@ -424,32 +418,38 @@ export default function FeatureControlPanel({
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDenied([])}>
+            <Button size="sm" variant="secondary" disabled={busy || isAdminPreview} onClick={() => setDenied([])}>
               <RotateCcw size={14} /> Reset Defaults
             </Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDenied([])}>
+            <Button size="sm" variant="secondary" disabled={busy || isAdminPreview} onClick={() => setDenied([])}>
               Select All
             </Button>
             <Button
               size="sm"
               variant="secondary"
-              disabled={busy}
+              disabled={busy || isAdminPreview}
               onClick={() => setDenied(roleActions.filter((action) => action !== 'branches.view'))}
             >
               Clear All
             </Button>
-            <Button size="sm" variant="primary" disabled={busy} onClick={openNewCrossModuleRole}>
+            <Button size="sm" variant="primary" disabled={busy || isAdminPreview} onClick={openNewCrossModuleRole}>
               <Copy size={14} /> Clone / Create Custom Role
             </Button>
           </div>
         </FilterToolbar>
 
+        {isAdminPreview && (
+          <p role="note" style={{ fontSize: 13, color: '#475569', margin: '0 0 12px' }}>
+            Company Owner and Company Admin currently share the administrator authorization model.
+            This is a read-only preview of registered actions; independent administrator policies are not implemented yet.
+          </p>
+        )}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginBottom: 12, fontSize: 12, color: '#475569' }}>
           <span>Legend:</span>
-          <span style={{ color: '#065F46', fontWeight: 600 }}>Checked = Effective Allowed</span>
-          <span style={{ color: '#991B1B', fontWeight: 600 }}>Unchecked = Explicitly Denied</span>
-          <span style={{ color: '#92400E', fontWeight: 600 }}>Locked = Inherited Base Restriction / Company Disabled</span>
-          <span style={{ color: '#94A3B8' }}>N/A = Not applicable to this role</span>
+          <span style={{ color: '#065F46', fontWeight: 600 }}>Checked = Allowed by Template</span>
+          <span style={{ color: '#991B1B', fontWeight: 600 }}>Unchecked = Not Granted or Denied</span>
+          <span style={{ color: '#92400E', fontWeight: 600 }}>Locked = Protected, Not Granted, Inherited Restriction or Company Disabled</span>
+          <span style={{ color: '#94A3B8' }}>N/A = Action not registered; — = Module unavailable</span>
         </div>
 
         <div className="sv-table-wrap">
@@ -467,7 +467,7 @@ export default function FeatureControlPanel({
           {filteredFeatures.map(([feature, label]) => {
             const implemented = state.implemented.includes(feature);
             const companyEnabled = !state.disabled.includes(feature);
-            const featureCaps = roleActions.filter((a) => a.startsWith(`${feature}.`));
+            const featureCaps = MATRIX_CAPABILITIES.filter((a) => a.startsWith(`${feature}.`));
             const extraCaps = featureCaps.filter(
               (a) => !PRIMARY_MATRIX_ACTIONS.includes(a.split('.')[1] as typeof PRIMARY_MATRIX_ACTIONS[number]),
             );
@@ -486,37 +486,26 @@ export default function FeatureControlPanel({
                 </td>
                 {PRIMARY_MATRIX_ACTIONS.map((actionKey) => {
                   const cap = `${feature}.${actionKey}` as Capability;
-                  const supported = featureCaps.includes(cap);
-                  if (!supported) {
+                  const cell = permissionMatrixCell(role, cap, state);
+                  if (cell.state === 'NOT_APPLICABLE' || cell.state === 'UNAVAILABLE') {
                     return (
-                      <td key={actionKey} style={{ textAlign: 'center', color: '#94A3B8', fontSize: 12 }}>
-                        N/A
+                      <td key={actionKey} title={cell.reason} style={{ textAlign: 'center', color: '#94A3B8', fontSize: 12 }}>
+                        {cell.state === 'UNAVAILABLE' ? '—' : 'N/A'}
                       </td>
                     );
                   }
                   const denied = selectedDenied.includes(cap);
-                  const inherited = inheritedRestrictions.includes(cap);
-                  const isLocked = busy || !companyEnabled || inherited || cap === 'branches.view';
-                  const isChecked = companyEnabled && !denied && !inherited;
+                  const isLocked = busy || !cell.editable;
+                  const isChecked = cell.checked;
 
                   return (
                     <td key={actionKey} style={{ textAlign: 'center' }}>
                       <input
                         type="checkbox"
-                        aria-label={`${label} ${ACTION_LABELS[actionKey]}`}
+                        aria-label={`${label} ${ACTION_LABELS[actionKey]}: ${cell.reason}`}
                         checked={isChecked}
                         disabled={isLocked}
-                        title={
-                          !companyEnabled
-                            ? 'Disabled at company level'
-                            : inherited
-                              ? 'Blocked by base role'
-                              : cap === 'branches.view'
-                                ? 'Required workspace capability'
-                                : isChecked
-                                  ? 'Allowed'
-                                  : 'Explicitly denied'
-                        }
+                        title={cell.reason}
                         onChange={() =>
                           setDenied(
                             denied ? selectedDenied.filter((item) => item !== cap) : [...selectedDenied, cap],
@@ -527,16 +516,16 @@ export default function FeatureControlPanel({
                   );
                 })}
                 <td>
-                  {extraCaps.length === 0 ? (
-                    <span style={{ color: '#94A3B8', fontSize: 12 }}>N/A</span>
+                  {!implemented || extraCaps.length === 0 ? (
+                    <span style={{ color: '#94A3B8', fontSize: 12 }}>{!implemented ? '—' : 'N/A'}</span>
                   ) : (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                       {extraCaps.map((cap) => {
                         const actionKey = cap.slice(feature.length + 1);
                         const denied = selectedDenied.includes(cap);
-                        const inherited = inheritedRestrictions.includes(cap);
-                        const isLocked = busy || !companyEnabled || inherited;
-                        const isChecked = companyEnabled && !denied && !inherited;
+                        const cell = permissionMatrixCell(role, cap, state);
+                        const isLocked = busy || !cell.editable;
+                        const isChecked = cell.checked;
                         return (
                           <label
                             key={cap}
@@ -545,7 +534,7 @@ export default function FeatureControlPanel({
                               alignItems: 'center',
                               gap: 5,
                               fontSize: 12,
-                              color: !companyEnabled ? '#92400E' : inherited ? '#64748B' : '#0F172A',
+                              color: !companyEnabled ? '#92400E' : !cell.editable ? '#64748B' : '#0F172A',
                               cursor: isLocked ? 'default' : 'pointer',
                             }}
                           >
@@ -553,6 +542,8 @@ export default function FeatureControlPanel({
                               type="checkbox"
                               checked={isChecked}
                               disabled={isLocked}
+                              title={cell.reason}
+                              aria-label={`${label} ${ACTION_LABELS[actionKey] ?? actionKey}: ${cell.reason}`}
                               onChange={() =>
                                 setDenied(
                                   denied ? selectedDenied.filter((item) => item !== cap) : [...selectedDenied, cap],

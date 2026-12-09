@@ -69,6 +69,7 @@ export interface CustomerFilter {
   search?: string;
   customerType?: CustomerType;
   isActive?: boolean;
+  excludeWalkIn?: boolean;
   outstandingState?: 'ALL' | 'DUE' | 'ADVANCE' | 'ZERO';
   page: number;
   pageSize: number;
