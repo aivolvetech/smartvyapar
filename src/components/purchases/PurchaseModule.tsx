@@ -30,7 +30,7 @@ export default function PurchaseModule({
           <PageHeader
             group="Purchase"
             title="Import Purchase CSV"
-            description="Upload, map, validate, and post supplier purchase invoices from CSV."
+            description="Upload, map, validate, and submit supplier purchase invoices from CSV."
             actions={<Button onClick={() => setRoute({ page: 'LIST' })}>Back to Purchases</Button>}
           />
           <TransactionCsvWizard kind="purchase" onOpen={(id) => setRoute({ page: 'VIEW', id })} />
@@ -53,7 +53,7 @@ export default function PurchaseModule({
           <PageHeader
             group="Purchase"
             title="New Purchase Bill"
-            description="Create a supplier purchase draft or post directly to stock and supplier ledger."
+            description="Create a supplier purchase draft or submit directly to stock and supplier ledger."
             actions={<Button onClick={() => setRoute({ page: 'LIST' })}>Back to Purchases</Button>}
           />
           <PurchaseForm canPost={can('purchase.post')} onSaved={(id) => setRoute({ page: 'VIEW', id })} onCancel={() => setRoute({ page: 'LIST' })} />
@@ -64,7 +64,7 @@ export default function PurchaseModule({
           <PageHeader
             group="Purchase"
             title="Edit Draft Purchase"
-            description="Update supplier invoice details and line items before posting."
+            description="Update supplier invoice details and line items before submission."
             actions={<Button onClick={() => setRoute({ page: 'LIST' })}>Back to Purchases</Button>}
           />
           <PurchaseForm purchaseId={route.id} canPost={can('purchase.post')} onSaved={(id) => setRoute({ page: 'VIEW', id })} onCancel={() => setRoute({ page: 'LIST' })} />
@@ -75,7 +75,7 @@ export default function PurchaseModule({
           <PageHeader
             group="Purchase"
             title="Purchase Details"
-            description="Review supplier purchase lines, tax breakdown, and posting status."
+            description="Review supplier purchase lines, tax breakdown, and submission status."
             actions={<Button onClick={() => setRoute({ page: 'LIST' })}>Back to Purchases</Button>}
           />
           <PurchaseView purchaseId={route.id} onBack={() => setRoute({ page: 'LIST' })}

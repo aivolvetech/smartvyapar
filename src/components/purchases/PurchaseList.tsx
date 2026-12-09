@@ -115,7 +115,7 @@ export default function PurchaseList({
     status === 'DRAFT'
       ? 'Draft Purchases'
       : status === 'POSTED'
-        ? 'Posted Purchases'
+        ? 'Submitted Purchases'
         : status === 'CANCELLED'
           ? 'Cancelled Purchases'
           : 'All Purchases';
@@ -151,7 +151,7 @@ export default function PurchaseList({
       <div className="sv-kpi-grid">
         <SummaryCard label="Page Purchase Value" value={rupees.format(kpis.totalVal)} />
         <SummaryCard label="Draft Bills" value={kpis.drafts} />
-        <SummaryCard label="Posted Bills" value={kpis.posted} />
+        <SummaryCard label="Submitted Bills" value={kpis.posted} />
         <SummaryCard label="Payables Outstanding" value={rupees.format(kpis.outstanding)} />
       </div>
 
@@ -162,7 +162,7 @@ export default function PurchaseList({
           items={[
             { key: '', label: 'All' },
             { key: 'DRAFT', label: 'Draft' },
-            { key: 'POSTED', label: 'Posted' },
+            { key: 'POSTED', label: 'Submitted' },
             { key: 'CANCELLED', label: 'Cancelled' },
           ]}
         />

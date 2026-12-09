@@ -70,7 +70,7 @@ export class PurchaseService {
   private assertLegacyFinancialWrite(): void {
     const shop = this.requireShop();
     if (inventoryWriteBranchId(shop.id, this.scope) !== legacyInventoryBranchId(shop.id)) {
-      throw new Error('Purchase posting is not enabled for this branch yet.');
+      throw new Error('Purchase submission is not enabled for this branch yet.');
     }
   }
 
@@ -146,7 +146,7 @@ export class PurchaseService {
     return db.transaction(() => {
       const detail = this.getPurchaseById(id);
       if (!detail) throw new Error('Purchase not found.');
-      if (detail.invoice.status !== 'DRAFT') throw new Error('Only draft purchases can be posted.');
+      if (detail.invoice.status !== 'DRAFT') throw new Error('Only draft purchases can be submitted.');
       if (detail.lines.length === 0) throw new Error('Purchase must have at least one line.');
 
       const { ConversionEngineService } = require('./conversion-engine.service');
@@ -227,7 +227,7 @@ export class PurchaseService {
     return db.transaction(() => {
       const detail = this.getPurchaseById(id);
       if (!detail) throw new Error('Purchase not found.');
-      if (detail.invoice.status !== 'POSTED') throw new Error('Only posted purchases can be cancelled.');
+      if (detail.invoice.status !== 'POSTED') throw new Error('Only submitted purchases can be cancelled.');
       for (const line of detail.lines) {
         if (line.inventoryTransactionId) {
           this.inventory.reverseTransaction({

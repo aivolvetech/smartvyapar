@@ -45,7 +45,7 @@ export class SupplierLedgerService {
       creditAmount: input.amount,
       debitAmount: 0,
       occurredAt: input.occurredAt,
-      notes: 'Purchase invoice posted.',
+      notes: 'Purchase invoice submitted.',
     });
   }
 

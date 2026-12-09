@@ -81,14 +81,14 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
       const res = await (window as any).smartVyapar.createPurchaseDraft(input());
       if (!res.success) { setError(res.error || 'Purchase save failed.'); return; }
       const posted = await (window as any).smartVyapar.postPurchase(res.data.invoice.id);
-      if (!posted.success) { setError(posted.error || 'Post failed.'); return; }
+      if (!posted.success) { setError(posted.error || 'Submission failed.'); return; }
       onSaved(posted.data.invoice.id);
       return;
     }
     const saveRes = await (window as any).smartVyapar.updatePurchaseDraft(id, input());
     if (!saveRes.success) { setError(saveRes.error || 'Purchase save failed.'); return; }
     const posted = await (window as any).smartVyapar.postPurchase(id);
-    if (!posted.success) { setError(posted.error || 'Post failed.'); return; }
+    if (!posted.success) { setError(posted.error || 'Submission failed.'); return; }
     onSaved(posted.data.invoice.id);
   };
 
@@ -137,7 +137,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
               left={<Button variant="outline" onClick={onCancel}>Cancel</Button>}
             >
               <Button variant="secondary" onClick={save}>Save Draft</Button>
-              {canPost && <Button variant="primary" onClick={() => setPostOpen(true)}>Post Purchase</Button>}
+              {canPost && <Button variant="primary" onClick={() => setPostOpen(true)}>Submit Purchase</Button>}
             </FormActionFooter>
           </div>
           <PurchasePostDialog open={postOpen} onConfirm={post} onCancel={() => setPostOpen(false)} />

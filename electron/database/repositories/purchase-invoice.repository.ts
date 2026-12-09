@@ -190,7 +190,7 @@ export class PurchaseInvoiceRepository {
       SET status='POSTED', postedAt=?, outstandingAmount=grandTotal-paidAmount, version=version+1, updatedAt=?
       WHERE id=? AND branchId=? AND status='DRAFT'
     `).run(now, now, id, this.writeId());
-    if (result.changes !== 1) throw new RepositoryError('Purchase could not be posted.');
+    if (result.changes !== 1) throw new RepositoryError('Purchase could not be submitted.');
     return this.findById(id)!;
   }
 

@@ -56,7 +56,7 @@ export default function PurchaseView({
 
   const post = async () => {
     const res = await (window as any).smartVyapar.postPurchase(purchaseId);
-    if (!res.success) setError(res.error || 'Post failed.');
+    if (!res.success) setError(res.error || 'Submission failed.');
     else setDetail(res.data);
   };
 
@@ -100,7 +100,7 @@ export default function PurchaseView({
     ...(p.postedAt
       ? [{
           id: 'posted',
-          action: 'Purchase Posted to Stock & Ledger',
+          action: 'Purchase Submitted to Stock & Ledger',
           status: 'POSTED',
           timestamp: p.postedAt,
           reference: p.supplierInvoiceNumber || p.purchaseNumber,
@@ -139,7 +139,7 @@ export default function PurchaseView({
               )}
               {p.status === 'DRAFT' && canPost && (
                 <Button variant="primary" onClick={post}>
-                  <Send size={14} /> Post Purchase
+                  <Send size={14} /> Submit Purchase
                 </Button>
               )}
               {p.status === 'POSTED' && canCancel && (
@@ -178,7 +178,7 @@ export default function PurchaseView({
             title="System & Audit Information"
             items={[
               { label: 'Created Date & Time', value: formatDateTimeDisplay(p.createdAt) },
-              { label: 'Posted Date & Time', value: formatDateTimeDisplay(p.postedAt) },
+              { label: 'Submission Date & Time', value: formatDateTimeDisplay(p.postedAt) },
               { label: 'Last Updated', value: formatDateTimeDisplay(p.updatedAt) },
               { label: 'Notes', value: p.notes || '—' },
               ...(p.cancellationReason ? [{ label: 'Cancellation Reason', value: p.cancellationReason }] : []),

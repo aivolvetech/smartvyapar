@@ -979,7 +979,7 @@ type Tab =
 
 const workspacePages: Partial<Record<Tab, [string | undefined, string, string]>> = {
   dashboard: [undefined, 'Dashboard', 'Track sales, purchases, stock and outstanding balances.'],
-  purchases: ['Purchase', 'Purchases', 'Review supplier invoices, import purchases and post stock.'],
+  purchases: ['Purchase', 'Purchases', 'Review supplier invoices, import purchases and submit stock movements.'],
   'sales-orders': ['Sales', 'Sales Orders', 'Create orders and track each order from draft through dispatch.'],
   sales: ['Sales', 'Sales Invoices', 'Review invoice details, payments and outstanding balances.'],
   billing: ['Sales', 'POS Billing', 'Find products, build a cart and record payment.'],
@@ -1639,7 +1639,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {branchBusy ? <PageHeader title="Switching business location" description="Please select transactions only after the new location has loaded." /> : !routeAvailable ? <PageHeader title="Workspace view unavailable"
             description={disabledFeatures.includes(feature) ? 'This feature is disabled for the company.'
               : !canOpenRoute(dmsRoute) ? 'This feature is outside your authorized workspace.'
-              : inventoryRoute && inventoryReadOnly ? 'Select an individual branch before posting stock.'
+              : inventoryRoute && inventoryReadOnly ? 'Select an individual branch before submitting stock movements.'
               : inventoryRoute && !branchContext ? 'Select an authorized branch to view stock.'
               : inventoryRoute ? 'Inventory and valuation access are required.'
               : 'This module is still Main Branch only. Select Main Branch to operate it.'} /> : <>

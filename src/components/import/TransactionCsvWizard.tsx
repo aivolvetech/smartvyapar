@@ -283,7 +283,7 @@ export default function TransactionCsvWizard({
               <CheckCircle2 size={18} />
               <span>
                 Import completed: {groups.filter((g) => g.draftId).length} drafts created.
-                {purchase ? ` ${groups.filter((g) => g.postedId).length} invoices posted.` : ''}
+                {purchase ? ` ${groups.filter((g) => g.postedId).length} invoices submitted.` : ''}
               </span>
             </div>
           )}
@@ -327,7 +327,7 @@ export default function TransactionCsvWizard({
                     disabled={busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
                     onClick={() => setConfirmPost(true)}
                   >
-                    Import and Post
+                    Import and Submit
                   </Button>
                 )}
               </div>
@@ -445,9 +445,9 @@ export default function TransactionCsvWizard({
 
       <ConfirmationDialog
         open={confirmPost}
-        title="Import and Post Purchase Invoices"
-        message={`Post ${readyGroups.length} purchase invoices for ₹${readyAmount.toFixed(2)}? This adds stock and updates supplier outstanding.`}
-        confirmLabel="Import & Post"
+        title="Import and Submit Purchase Invoices"
+        message={`Submit ${readyGroups.length} purchase invoices for ₹${readyAmount.toFixed(2)}? This adds stock and updates supplier outstanding.`}
+        confirmLabel="Import & Submit"
         busy={busy}
         onCancel={() => setConfirmPost(false)}
         onConfirm={() => {

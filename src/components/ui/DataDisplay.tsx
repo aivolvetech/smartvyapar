@@ -46,7 +46,7 @@ export function StatusBadge({
           : /CONFIRMED|INFO|SOON/.test(normalized)
             ? 'info'
             : 'neutral');
-  const label = status.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
+  const label = (normalized === 'POSTED' ? 'Submitted' : status).toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
   return <span className={`sv-badge sv-badge-${resolvedTone}`}>{label}</span>;
 }
 
