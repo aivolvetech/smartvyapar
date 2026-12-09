@@ -328,9 +328,12 @@ async function runTests() {
   try {
     purchaseService.cancelPurchase(postedDetail.invoice.id, { reason: 'Second cancel' });
   } catch (err: any) {
-    doubleCancelBlocked = err.message.includes('Only posted purchases can be cancelled');
+    doubleCancelBlocked = err.message.includes('Only submitted purchases can be cancelled');
   }
   assert(doubleCancelBlocked, 'Double cancellation is blocked');
+  assert(inventoryService.getProductStock(productA.id).quantityOnHand === 0, 'Double cancellation leaves stock unchanged');
+  assert(supplierRepo.findById(supplierA.id)?.outstanding === 1200, 'Double cancellation leaves supplier outstanding unchanged');
+  assert((db.prepare("SELECT COUNT(*) AS count FROM SupplierLedgerEntry WHERE supplierId = ? AND entryType = 'PURCHASE_CANCELLATION'").get(supplierA.id) as {count:number}).count === 1, 'Double cancellation creates no duplicate ledger reversal');
 
   // 9. Block deletion of referenced supplier
   let supplierDeleteBlocked = false;
