@@ -1,27 +1,30 @@
 import { getDatabaseConnection } from '../database-connection';
+import { inventoryReadBranchIds } from './inventory-branch-scope';
 import { SalesOrderDetail, SalesOrderInput, SalesOrderLine, SalesOrderStatus, SalesOrderSummary, SalesOrderScope } from '../../../shared/models/sales-order';
 
 const orderColumns = `
-  o.id, o.reference, o.orderDate, o.deliveryDate, o.salesperson, o.paymentTerms, o.notes,
+  o.id, o.branchId, o.reference, o.orderDate, o.deliveryDate, o.salesperson, o.paymentTerms, o.notes,
   o.status, o.invoiceId, o.totalPaise, o.createdAt, o.placeOfSupply, o.retailerDiscountPercent,
   o.freightAmount, o.freightTaxTreatment, o.freightTaxAmount, o.roundOff
 `;
 
 const summary = `
-  SELECT ${orderColumns}, c.customerCode AS retailerCode, c.name AS retailerName, i.invoiceNumber
+  SELECT ${orderColumns}, c.customerCode AS retailerCode, c.name AS retailerName, i.invoiceNumber,
+    (SELECT b.name FROM Branch b WHERE b.id=o.branchId AND b.shopId=o.shopId) AS branchName
   FROM SalesOrder o JOIN Customer c ON c.id = o.customerId
-  LEFT JOIN SalesInvoice i ON i.id = o.invoiceId
+  LEFT JOIN SalesInvoice i ON i.id = o.invoiceId AND i.shopId=o.shopId AND i.branchId=o.branchId
 `;
 
 const withinScope = `
-  (? IS NULL OR o.ownerUserId IN (SELECT value FROM json_each(?)))
+  o.branchId IN (SELECT value FROM json_each(?))
+  AND (? IS NULL OR o.ownerUserId IN (SELECT value FROM json_each(?)))
   AND (? IS NULL OR o.customerId IN (SELECT value FROM json_each(?)))
 `;
 
-function scopeBindings(scope: SalesOrderScope) {
+function scopeBindings(shopId: string, scope: SalesOrderScope) {
   const owners = scope.ownerUserIds === undefined ? null : JSON.stringify(scope.ownerUserIds);
   const customers = scope.customerIds === undefined ? null : JSON.stringify(scope.customerIds);
-  return [owners, owners, customers, customers];
+  return [JSON.stringify(inventoryReadBranchIds(shopId, scope.branchScope)), owners, owners, customers, customers];
 }
 
 export class SalesOrderRepository {
@@ -30,7 +33,7 @@ export class SalesOrderRepository {
       WHERE o.shopId = ? AND ${withinScope} AND (? = '' OR o.status = ?)
         AND (instr(lower(o.reference), ?) OR instr(lower(c.name), ?) OR instr(lower(c.customerCode), ?))
       ORDER BY o.createdAt DESC, o.rowid DESC LIMIT 25 OFFSET ?
-    `).all(shopId, ...scopeBindings(scope), status, status, search, search, search, (page - 1) * 25) as SalesOrderSummary[];
+    `).all(shopId, ...scopeBindings(shopId, scope), status, status, search, search, search, (page - 1) * 25) as SalesOrderSummary[];
   }
 
   get(shopId: string, id: string, scope: SalesOrderScope = {}): SalesOrderDetail {
@@ -49,7 +52,7 @@ export class SalesOrderRepository {
                CASE WHEN c.state IS NOT NULL AND TRIM(c.state) <> '' THEN ', ' || c.state ELSE '' END ||
                CASE WHEN c.postalCode IS NOT NULL AND TRIM(c.postalCode) <> '' THEN ' - ' || c.postalCode ELSE '' END), '') AS shippingAddress,
              pb.name AS priceBookName,
-             (SELECT b.name FROM Shop s JOIN Branch b ON b.id = s.legacyBranchId WHERE s.id = o.shopId) AS branchName,
+             (SELECT b.name FROM Branch b WHERE b.id=o.branchId AND b.shopId=o.shopId) AS branchName,
              i.invoiceNumber,
              i.subtotal AS invoiceSubtotal,
              (COALESCE(i.lineDiscountTotal, 0) + COALESCE(i.invoiceDiscountTotal, 0)) AS invoiceDiscountTotal,
@@ -63,9 +66,9 @@ export class SalesOrderRepository {
       FROM SalesOrder o
       JOIN Customer c ON c.id = o.customerId
       LEFT JOIN PriceBook pb ON pb.id = c.priceBookId
-      LEFT JOIN SalesInvoice i ON i.id = o.invoiceId
+      LEFT JOIN SalesInvoice i ON i.id = o.invoiceId AND i.shopId=o.shopId AND i.branchId=o.branchId
       WHERE o.shopId = ? AND o.id = ? AND ${withinScope}
-    `).get(shopId, id, ...scopeBindings(scope)) as SalesOrderDetail | undefined;
+    `).get(shopId, id, ...scopeBindings(shopId, scope)) as SalesOrderDetail | undefined;
     if (!order) throw new Error('Sales order was not found.');
     order.lines = db.prepare(`
       SELECT p.productCode, p.name AS productName, u.shortName AS uom, l.quantity,

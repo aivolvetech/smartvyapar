@@ -2,6 +2,7 @@ import { calculateLineWeight } from '../../shared/models/weight';
 import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import { randomUUID } from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
+import { inventoryWriteBranchId, legacyInventoryBranchId } from '../database/repositories/inventory-branch-scope';
 import { CustomerRepository } from '../database/repositories/customer.repository';
 import { ProductRepository } from '../database/repositories/product.repository';
 import { SalesOrderRepository } from '../database/repositories/sales-order.repository';
@@ -40,7 +41,6 @@ export class SalesOrderService {
   private readonly sales = new SalesService();
   private readonly pricing = new SalesPriceResolutionService();
   private readonly conversion = new ConversionEngineService();
-  private readonly inventory = new InventoryService();
   private readonly ledger = new CustomerLedgerService();
 
   list(search: string, page: number, status: string, scope?: SalesOrderScope) {
@@ -53,7 +53,9 @@ export class SalesOrderService {
 
   preview(input: SalesOrderInput, existingId?: string, pricingDate = input.orderDate, scope: SalesOrderScope = {}) {
     const shopId = this.shopId();
-    if (existingId && (scope.ownerUserIds || scope.customerIds)) this.orders.get(shopId, existingId, scope);
+    this.requireLegacyWrite(shopId, scope);
+    if (existingId) this.orders.get(shopId, existingId, scope);
+    const inventory = new InventoryService(scope.branchScope);
     const customer = this.customers.findByNormalizedCode(shopId, input.retailerCode.trim().toLowerCase());
     if (!customer?.isActive || customer.isWalkIn ||
         (scope.customerIds !== undefined && !scope.customerIds.includes(customer.id))) {
@@ -102,7 +104,7 @@ export class SalesOrderService {
         if (base <= 0) throw new Error('Quantity rounds to zero in the base unit.');
         const required = (baseByProduct.get(product.id) ?? 0) + base;
         baseByProduct.set(product.id, required);
-        const available = product.trackInventory ? this.inventory.getProductStock(product.id).quantityOnHand : 0;
+        const available = product.trackInventory ? inventory.getProductStock(product.id).quantityOnHand : 0;
         if (product.trackInventory && required - available > 1e-6) throw new Error(`Insufficient stock. Available base quantity: ${available}.`);
         const resolved = this.pricing.resolvePrice({ shopId, customerId: customer.id, productId: product.id,
           uomId: unit.id, draftDate: pricingDate });
@@ -199,12 +201,13 @@ export class SalesOrderService {
           roundOff: preview.roundOff,
         },
         preview.totalPaise, preview.lines, !!id, actorUserId, actor);
-      return this.get(orderId);
+      return this.get(orderId, scope);
     }).immediate();
   }
 
   advance(id: string, status: SalesOrderStatus, actor = 'Desktop', reason?: string, actorUserId?: string, scope: SalesOrderScope = {}) {
     return getDatabaseConnection().transaction(() => {
+      this.requireLegacyWrite(this.shopId(), scope);
       const order = this.get(id, scope);
       if (!transitions[order.status].includes(status)) throw new Error('Invalid order status transition.');
       const cancellationReason = status === 'CANCELLED' && typeof reason === 'string' ? reason.trim() : '';
@@ -236,8 +239,15 @@ export class SalesOrderService {
         throw new Error('Dispatch requires a posted invoice.');
       }
       this.orders.advance(id, status, invoiceId, actor, cancellationReason || null, actorUserId);
-      return this.get(id);
+      return this.get(id, scope);
     }).immediate();
+  }
+
+  // Until invoice, ledger and tax posting are branch-enabled, do not accept secondary writes.
+  private requireLegacyWrite(shopId: string, scope: SalesOrderScope): void {
+    if (inventoryWriteBranchId(shopId, scope.branchScope) !== legacyInventoryBranchId(shopId)) {
+      throw new Error('Sales posting is not yet enabled for this branch.');
+    }
   }
 
   private shopId(): string {
