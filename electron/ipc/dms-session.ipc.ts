@@ -78,7 +78,7 @@ export function registerDmsSessionIpc() {
       const shop = new ShopRepository().getShop();
       if (!shop) return { success: false, error: 'Distributor profile is required.' };
       const today = new Date().toISOString().slice(0, 10);
-      return { success: true, data: new DmsReportRepository().overview(shop.id, today, filter) };
+      return { success: true, data: new DmsReportRepository(branchContextService.requireInventoryScope(_event.sender.id)).overview(shop.id, today, filter) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Distributor report failed.' };
     }

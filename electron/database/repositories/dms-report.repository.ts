@@ -1,4 +1,5 @@
 import { getDatabaseConnection } from '../database-connection';
+import { inventoryReadBranchIds, type InventoryBranchScope } from './inventory-branch-scope';
 import { InventoryReportRepository } from './inventory-report.repository';
 import {
   DmsReport,
@@ -29,25 +30,47 @@ function resolvePeriod(today: string, filter?: DmsReportFilter): { from: string;
 }
 
 export class DmsReportRepository {
+  constructor(private readonly scope?: InventoryBranchScope) {}
   overview(shopId: string, today: string, filter?: DmsReportFilter): DmsReport {
     const db = getDatabaseConnection();
+    const branches = JSON.stringify(inventoryReadBranchIds(shopId, this.scope));
     const { from, to } = resolvePeriod(today, filter);
     const salesperson = filter?.salesperson?.trim() || '';
 
+    const scopedSql = (sql: string): string => {
+      const tables = ['SalesOrder','SalesInvoice','SalesReturn','PurchaseInvoice','CustomerLedgerEntry',
+        'SupplierLedgerEntry','InventoryTransaction','BankMovement'] as const;
+      const used = tables.filter(table => new RegExp('\\b' + table + '\\b').test(sql));
+      if (!used.length) return sql;
+      const scope = 'sv_dashboard_scope AS (SELECT value AS id FROM json_each(?))';
+      const definitions = used.map(table => table + ' AS (SELECT t.* FROM main.' + table +
+        ' t WHERE t.branchId IN (SELECT id FROM sv_dashboard_scope))');
+      return 'WITH ' + [scope, ...definitions].join(', ') + (sql.trimStart().startsWith('WITH ')
+        ? ', ' + sql.trimStart().slice(5) : ' ' + sql);
+    };
+    const prepare = (sql: string) => {
+      const scoped = scopedSql(sql);
+      const statement = db.prepare(scoped);
+      const bind = scoped === sql ? [] : [branches];
+      return {
+        get: (...args: (string | number)[]) => statement.get(...bind, ...args),
+        all: (...args: (string | number)[]) => statement.all(...bind, ...args),
+      };
+    };
+
     const scalar = (sql: string, ...args: (string | number)[]) =>
-      (db.prepare(sql).get(...args) as { value: number } | undefined)?.value ?? 0;
+      (prepare(sql).get(...args) as { value: number } | undefined)?.value ?? 0;
     const series = (sql: string, ...args: (string | number)[]) =>
-      db.prepare(sql).all(...args) as DmsReportValue[];
+      prepare(sql).all(...args) as DmsReportValue[];
 
     const chartStartDate = new Date(`${today}T00:00:00Z`);
     chartStartDate.setUTCDate(chartStartDate.getUTCDate() - 29);
     const chartFrom = from < chartStartDate.toISOString().slice(0, 10) ? from : chartStartDate.toISOString().slice(0, 10);
 
-    const inventory = new InventoryReportRepository().dashboardSummary(shopId);
+    const inventory = new InventoryReportRepository(this.scope).dashboardSummary(shopId);
 
     const salespersonList = (
-      db
-        .prepare(
+      prepare(
           `SELECT DISTINCT COALESCE(NULLIF(TRIM(salesperson), ''), 'Unassigned') AS name
            FROM SalesOrder WHERE shopId = ?
            UNION SELECT 'Unassigned' FROM SalesInvoice i WHERE i.shopId = ? AND i.status = 'POSTED'
@@ -58,7 +81,7 @@ export class DmsReportRepository {
     ).map((r) => r.name);
 
     const spFilterSql = salesperson
-      ? `AND COALESCE((SELECT NULLIF(TRIM(so.salesperson), '') FROM SalesOrder so WHERE so.invoiceId = i.id), 'Unassigned') = ?`
+      ? `AND COALESCE((SELECT NULLIF(TRIM(so.salesperson), '') FROM SalesOrder so WHERE so.invoiceId = i.id AND so.branchId=i.branchId AND so.shopId=i.shopId), 'Unassigned') = ?`
       : '';
     const spArgs = salesperson ? [salesperson] : [];
 
@@ -89,7 +112,7 @@ export class DmsReportRepository {
     const purchases = scalar(
       `SELECT COALESCE(SUM(grandTotal), 0) AS value
        FROM PurchaseInvoice
-       WHERE shopId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = PurchaseInvoice.shopId) AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
+       WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
       shopId,
       from,
       to,
@@ -98,7 +121,7 @@ export class DmsReportRepository {
     const purchaseCount = scalar(
       `SELECT COUNT(*) AS value
        FROM PurchaseInvoice
-       WHERE shopId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = PurchaseInvoice.shopId) AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
+       WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
       shopId,
       from,
       to,
@@ -132,8 +155,7 @@ export class DmsReportRepository {
     );
 
     // Sales vs Purchases daily series
-    const salesDailyRows = db
-      .prepare(
+    const salesDailyRows = prepare(
         `SELECT i.invoiceDate AS date, COALESCE(SUM(i.grandTotal), 0) AS value
          FROM SalesInvoice i
          WHERE i.shopId = ? AND i.status = 'POSTED' AND i.invoiceDate BETWEEN ? AND ? ${spFilterSql}
@@ -141,11 +163,10 @@ export class DmsReportRepository {
       )
       .all(shopId, chartFrom, to, ...spArgs) as { date: string; value: number }[];
 
-    const purchaseDailyRows = db
-      .prepare(
+    const purchaseDailyRows = prepare(
         `SELECT invoiceDate AS date, COALESCE(SUM(grandTotal), 0) AS value
          FROM PurchaseInvoice
-         WHERE shopId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = PurchaseInvoice.shopId) AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?
+         WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?
          GROUP BY invoiceDate ORDER BY invoiceDate ASC`,
       )
       .all(shopId, chartFrom, to) as { date: string; value: number }[];
@@ -169,20 +190,19 @@ export class DmsReportRepository {
         return { date, label, sales: vals.sales, purchases: vals.purchases };
       });
 
-    const postedReturns = `FROM SalesReturn r JOIN SalesInvoice i ON i.id = r.salesInvoiceId
-      LEFT JOIN SalesOrder o ON o.invoiceId = i.id
+    const postedReturns = `FROM SalesReturn r JOIN SalesInvoice i ON i.id = r.salesInvoiceId AND i.shopId=r.shopId AND i.branchId=r.branchId
+      LEFT JOIN SalesOrder o ON o.invoiceId = i.id AND o.shopId=i.shopId AND o.branchId=i.branchId
       WHERE r.shopId = ? AND r.status = 'POSTED' AND r.returnDate BETWEEN ? AND ? ${spFilterSql}`;
-    const { salesReturns, salesReturnCount } = db.prepare(`
+    const { salesReturns, salesReturnCount } = prepare(`
       SELECT COALESCE(SUM(ROUND(r.grandTotal * 100)), 0) / 100.0 AS salesReturns, COUNT(*) AS salesReturnCount
       ${postedReturns}`).get(shopId, from, to, ...spArgs) as { salesReturns: number; salesReturnCount: number };
 
     // Recognize posted invoices and credits on their respective document dates.
-    const rawSpPerf = db
-      .prepare(
+    const rawSpPerf = prepare(
         `WITH entries AS (
           SELECT COALESCE(NULLIF(TRIM(o.salesperson), ''), 'Unassigned') AS salesperson,
                  1 AS orders, ROUND(i.grandTotal * 100) AS paise
-          FROM SalesInvoice i LEFT JOIN SalesOrder o ON o.invoiceId = i.id
+          FROM SalesInvoice i LEFT JOIN SalesOrder o ON o.invoiceId = i.id AND o.shopId=i.shopId AND o.branchId=i.branchId
           WHERE i.shopId = ? AND i.status = 'POSTED' AND i.invoiceDate BETWEEN ? AND ? ${spFilterSql}
           UNION ALL
           SELECT COALESCE(NULLIF(TRIM(o.salesperson), ''), 'Unassigned'), 0, -ROUND(r.grandTotal * 100)
@@ -202,8 +222,7 @@ export class DmsReportRepository {
       achievementPct: null,
     }));
 
-    const recentOrders = db
-      .prepare(
+    const recentOrders = prepare(
         `SELECT o.id, o.reference, c.name AS customerName,
                 COALESCE(NULLIF(TRIM(o.salesperson), ''), 'Unassigned') AS salesperson,
                 o.totalPaise, o.status, o.orderDate
@@ -214,8 +233,7 @@ export class DmsReportRepository {
       )
       .all(shopId, ...spArgs) as RecentOrderRow[];
 
-    const overdueRow = db
-      .prepare(
+    const overdueRow = prepare(
         `SELECT COALESCE(SUM(outstandingAmount), 0) AS amount,
                 COUNT(DISTINCT customerId) AS customerCount
          FROM SalesInvoice
@@ -238,7 +256,7 @@ export class DmsReportRepository {
         `SELECT COALESCE(SUM(stock * COALESCE(cachedPurchasePrice, 0)), 0) AS value FROM (
            SELECT SUM(t.quantity) stock, p.cachedPurchasePrice
            FROM InventoryTransaction t JOIN Product p ON p.id = t.productId
-           WHERE t.shopId = ? AND t.branchId = (SELECT legacyBranchId FROM Shop WHERE id = t.shopId) GROUP BY p.id
+           WHERE t.shopId = ? GROUP BY p.id
          )`,
         shopId,
       ),
@@ -252,7 +270,7 @@ export class DmsReportRepository {
       ),
       payables: scalar(
         `SELECT COALESCE(SUM(balance), 0) AS value FROM (
-           SELECT SUM(creditAmount - debitAmount) balance FROM SupplierLedgerEntry WHERE shopId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = SupplierLedgerEntry.shopId)
+           SELECT SUM(creditAmount - debitAmount) balance FROM SupplierLedgerEntry WHERE shopId = ?
            GROUP BY supplierId HAVING balance > 0
          )`,
         shopId,
@@ -264,12 +282,12 @@ export class DmsReportRepository {
       pendingOrders: scalar("SELECT COUNT(*) AS value FROM SalesOrder WHERE shopId = ? AND status IN ('DRAFT', 'CONFIRMED')", shopId),
       cashBalance: scalar(
         `SELECT COALESCE(SUM(m.amountPaise), 0) / 100.0 AS value FROM BankMovement m
-         JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND m.branchId = (SELECT legacyBranchId FROM Shop WHERE id=a.shopId) AND a.kind = 'CASH'`,
+         JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND a.kind = 'CASH'`,
         shopId,
       ),
       bankBalance: scalar(
         `SELECT COALESCE(SUM(m.amountPaise), 0) / 100.0 AS value FROM BankMovement m
-         JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND m.branchId = (SELECT legacyBranchId FROM Shop WHERE id=a.shopId) AND a.kind = 'BANK'`,
+         JOIN BankAccount a ON a.id = m.accountId WHERE a.shopId = ? AND a.kind = 'BANK'`,
         shopId,
       ),
       lowStock: inventory.lowStockProducts,
@@ -284,7 +302,7 @@ export class DmsReportRepository {
       ),
       monthlyPurchases: series(
         `SELECT substr(invoiceDate,1,7) label, SUM(grandTotal) value FROM PurchaseInvoice
-         WHERE shopId = ? AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = PurchaseInvoice.shopId) AND status = 'POSTED' GROUP BY label ORDER BY label DESC LIMIT 12`,
+         WHERE shopId = ? AND status = 'POSTED' GROUP BY label ORDER BY label DESC LIMIT 12`,
         shopId,
       ),
       topProducts: series(
@@ -319,8 +337,7 @@ export class DmsReportRepository {
          GROUP BY COALESCE(s.id, 'UNTAGGED') ORDER BY value DESC LIMIT 25`,
         shopId,
       ),
-      supplierProductSales: db
-        .prepare(
+      supplierProductSales: prepare(
           `SELECT COALESCE(s.id, 'UNTAGGED') AS supplierId,
                   COALESCE(s.name, 'Untagged Supplier') AS supplierName,
                   p.id AS productId,
@@ -353,7 +370,7 @@ export class DmsReportRepository {
         `SELECT COALESCE(m.mode, p.paymentMode) label, SUM(p.amount) value
          FROM SalesPayment p
          JOIN SalesInvoice i ON i.id = p.salesInvoiceId
-         LEFT JOIN BankMovement m ON m.paymentId = p.id
+         LEFT JOIN BankMovement m ON m.paymentId = p.id AND m.branchId=i.branchId
          WHERE i.shopId = ? AND p.paymentDate BETWEEN ? AND ? AND p.status = 'CAPTURED' AND p.paymentMode <> 'CREDIT' ${spFilterSql}
          GROUP BY label ORDER BY value DESC`,
         shopId,
