@@ -41,18 +41,18 @@ export function salesSource(lines: boolean): string {
     SELECT * FROM (
       SELECT i.id AS docId, 'sale' AS docKind, i.invoiceNumber AS document, i.invoiceNumber AS original,
         i.invoiceDate AS date, c.id AS partyId, c.name AS party, ${salesperson} AS salesperson, ${invoicedItems}
-      FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId LEFT JOIN SalesOrder o ON o.invoiceId = i.id
+      FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId LEFT JOIN SalesOrder o ON o.invoiceId = i.id AND o.shopId=i.shopId AND o.branchId=i.branchId
       ${lines ? `JOIN SalesInvoiceLine l ON l.salesInvoiceId = i.id ${productJoin}` : ''}
-      WHERE i.shopId = @shop AND i.status = 'POSTED' AND (@documentId IS NULL OR i.id = @documentId)
+      WHERE i.shopId = @shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.status = 'POSTED' AND (@documentId IS NULL OR i.id = @documentId)
         AND ${dateRange('i.invoiceDate')}
 
       UNION ALL
       SELECT r.id, 'return', r.returnNumber, i.invoiceNumber, r.returnDate, c.id, c.name, ${salesperson}, ${returnedItems}
-      FROM SalesReturn r JOIN SalesInvoice i ON i.id = r.salesInvoiceId JOIN Customer c ON c.id = r.customerId
-      LEFT JOIN SalesOrder o ON o.invoiceId = i.id
+      FROM SalesReturn r JOIN SalesInvoice i ON i.id = r.salesInvoiceId AND i.shopId=r.shopId AND i.branchId=r.branchId JOIN Customer c ON c.id = r.customerId
+      LEFT JOIN SalesOrder o ON o.invoiceId = i.id AND o.shopId=i.shopId AND o.branchId=i.branchId
       ${lines ? `JOIN SalesReturnLine l ON l.salesReturnId = r.id
         JOIN SalesInvoiceLine il ON il.id = l.salesInvoiceLineId ${productJoin}` : ''}
-      WHERE r.shopId = @shop AND r.status = 'POSTED' AND (@documentId IS NULL OR r.id = @documentId)
+      WHERE r.shopId = @shop AND r.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND r.status = 'POSTED' AND (@documentId IS NULL OR r.id = @documentId)
         AND ${dateRange('r.returnDate')}
     ) WHERE (@productId IS NULL OR productId = @productId)
       AND ${matches('party','party')} AND ${matches('salesperson','salesperson')}

@@ -6,9 +6,9 @@ const stockIdentity = [column('sku', 'SKU'), column('product', 'Product'), colum
 export function stockReport(view: string): ReportQuery {
   if (view === 'movement') return {
     sql: `WITH movement AS (
-      SELECT t.*, SUM(t.quantity) OVER (PARTITION BY t.productId ORDER BY t.occurredAt,t.rowid) closing
+      SELECT t.*, SUM(t.quantity) OVER (PARTITION BY t.branchId,t.productId ORDER BY t.occurredAt,t.rowid) closing
       FROM InventoryTransaction t WHERE t.shopId = @shop
-      AND t.branchId = (SELECT legacyBranchId FROM Shop WHERE id = @shop) AND (@productId IS NULL OR t.productId = @productId)
+      AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND (@productId IS NULL OR t.productId = @productId)
     )
     SELECT COALESCE(t.referenceNumber, t.id) document, t.id docId, 'movement' docKind,
       substr(t.occurredAt,1,10) date, p.productCode sku, p.name product, u.shortName unit, branch.name location,
@@ -24,26 +24,26 @@ export function stockReport(view: string): ReportQuery {
   };
   const sql = `WITH transactions AS (
     SELECT t.*, EXISTS (SELECT 1 FROM InventoryTransaction r WHERE r.reversalOfTransactionId = t.id
-      AND r.shopId = t.shopId AND (@dateTo IS NULL OR r.occurredAt < date(@dateTo, '+1 day'))) AS reversed
+      AND r.shopId = t.shopId AND r.branchId=t.branchId AND (@dateTo IS NULL OR r.occurredAt < date(@dateTo, '+1 day'))) AS reversed
     FROM InventoryTransaction t WHERE t.shopId = @shop
-      AND t.branchId = (SELECT legacyBranchId FROM Shop WHERE id = @shop)
+      AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches))
       AND (@productId IS NULL OR t.productId = @productId) AND (@dateTo IS NULL OR t.occurredAt < date(@dateTo, '+1 day'))
   ), balances AS (
-    SELECT productId,
+    SELECT productId,branchId,
       SUM(CASE WHEN @dateFrom IS NOT NULL AND occurredAt < @dateFrom THEN quantity ELSE 0 END) opening,
       SUM(CASE WHEN (@dateFrom IS NULL OR occurredAt >= @dateFrom) AND quantity > 0 THEN quantity ELSE 0 END) stockIn,
       SUM(CASE WHEN (@dateFrom IS NULL OR occurredAt >= @dateFrom) AND quantity < 0 THEN -quantity ELSE 0 END) stockOut,
       SUM(quantity) closing,
       SUM(CASE WHEN quantity > 0 AND NOT reversed AND reversalOfTransactionId IS NULL THEN quantity * unitCost ELSE 0 END) /
       NULLIF(SUM(CASE WHEN quantity > 0 AND NOT reversed AND reversalOfTransactionId IS NULL THEN quantity ELSE 0 END), 0) averageCost
-    FROM transactions GROUP BY productId
+    FROM transactions GROUP BY productId,branchId
   )
   SELECT p.productCode sku, p.name product, u.shortName unit, branch.name location, COALESCE(b.opening,0) opening,
     COALESCE(b.stockIn,0) stockIn, COALESCE(b.stockOut,0) stockOut, COALESCE(b.closing,0) closing,
     COALESCE(b.closing,0) available, b.averageCost cost,
     CASE WHEN COALESCE(b.closing,0) = 0 THEN 0 ELSE ROUND(b.closing*b.averageCost,2) END value
-  FROM Product p JOIN Shop shop ON shop.id = @shop JOIN Branch branch ON branch.id = shop.legacyBranchId
-  LEFT JOIN balances b ON b.productId = p.id
+  FROM Product p JOIN Shop shop ON shop.id = @shop JOIN Branch branch ON branch.shopId=shop.id AND branch.id IN (SELECT value FROM json_each(@purchaseBranches))
+  LEFT JOIN balances b ON b.productId = p.id AND b.branchId=branch.id
   LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
   WHERE p.productType = 'GOODS' AND (p.trackInventory = 1 OR b.productId IS NOT NULL)
     AND (@productId IS NULL OR p.id = @productId) AND ${search('p.productCode', 'p.name')}`;
@@ -54,7 +54,7 @@ export function stockReport(view: string): ReportQuery {
       ...(view === 'product' ? [money('cost', 'Average Unit Cost', false)] : []), money('value', 'Stock Value')],
     metrics: { sql: `SELECT COUNT(*) products, ${sum('value')} value,
       COUNT(CASE WHEN closing <> 0 AND value IS NULL THEN 1 END) uncosted FROM (${sql})`,
-      fields: [countMetric('products','Products'), cashMetric('value','Recorded Stock Value'), countMetric('uncosted','Uncosted Balances')] },
+      fields: [countMetric('products','Product / Branch Balances'), cashMetric('value','Recorded Stock Value'), countMetric('uncosted','Uncosted Balances')] },
   };
 }
 
@@ -69,7 +69,7 @@ export function adjustmentReport(): ReportQuery {
   JOIN Product p ON p.id = l.productId JOIN InventoryTransaction t ON t.referenceType = 'INVENTORY_ADJUSTMENT'
     AND t.referenceId = a.id AND t.productId = l.productId
   JOIN Branch branch ON branch.id = t.branchId AND branch.shopId = t.shopId
-  WHERE t.shopId = @shop AND t.branchId = (SELECT legacyBranchId FROM Shop WHERE id = @shop)
+  WHERE t.shopId = @shop AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches))
     AND a.branchId = t.branchId AND a.status IN ('POSTED','REVERSED') AND ${dateRange('a.occurredAt')}
     AND (@productId IS NULL OR p.id = @productId) AND ${search('a.adjustmentNumber', 'p.name', 'p.productCode', 'a.reasonCode')}`;
   return { sql, columns: [document('Adjustment No.'), column('date','Date'), column('product','Product'),
@@ -100,7 +100,7 @@ function taxSource(kind: 'sale' | 'purchase' | 'return', lines: boolean): string
     ${field('igstTotal','igstAmount')} igst, ${field('cessTotal','cessAmount')} cess
     FROM ${header} i JOIN ${party} p ON p.id = i.${party.toLowerCase()}Id
     ${lines ? `JOIN ${header}Line l ON l.${lineFk} = i.id` : ''}
-    WHERE i.shopId = @shop ${purchase ? 'AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches))' : ''} AND i.status = 'POSTED' AND ${dateRange('i.' + date)}`;
+    WHERE i.shopId = @shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.status = 'POSTED' AND ${dateRange('i.' + date)}`;
 }
 
 export function gstReport(view: string): ReportQuery {
@@ -110,7 +110,7 @@ export function gstReport(view: string): ReportQuery {
       SELECT n.id, 'note', n.number, substr(n.postedAt,1,10), c.name, c.gstNumber, NULL, NULL, NULL,
         NULL, NULL, NULL, NULL, NULL, NULL
       FROM CommercialNote n JOIN Customer c ON c.id = n.customerId
-      WHERE n.shopId = @shop AND n.status = 'POSTED' AND ${dateRange('n.postedAt')}`
+      WHERE n.shopId = @shop AND n.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND n.status = 'POSTED' AND ${dateRange('n.postedAt')}`
     : [taxSource('sale',true), taxSource('return',true), taxSource('purchase',true)].join(' UNION ALL ');
   const source = `SELECT *, ROUND(cgst + sgst + igst,2) gst,
     CASE WHEN docKind = 'purchase' THEN 'Purchases' ELSE 'Sales and credits' END direction
@@ -139,9 +139,9 @@ export function returnReport(view: string, product: boolean): ReportQuery {
     l.returnedQty quantity, l.returnedQty * COALESCE(il.baseQuantity / il.quantity, 1) baseQty,
     l.itemCondition condition, r.reason, ROUND(l.cgstAmount+l.sgstAmount+l.igstAmount,2) gst,
     ROUND(l.lineTotal+l.roundOff,2) total, r.status
-  FROM SalesReturn r JOIN SalesReturnLine l ON l.salesReturnId = r.id JOIN SalesInvoice i ON i.id = r.salesInvoiceId
+  FROM SalesReturn r JOIN SalesReturnLine l ON l.salesReturnId = r.id JOIN SalesInvoice i ON i.id = r.salesInvoiceId AND i.shopId=r.shopId AND i.branchId=r.branchId
   JOIN SalesInvoiceLine il ON il.id = l.salesInvoiceLineId JOIN Customer c ON c.id = r.customerId
-  WHERE r.shopId = @shop AND r.status IN ('POSTED','CANCELLED') AND (@documentId IS NULL OR r.id = @documentId)
+  WHERE r.shopId = @shop AND r.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND r.status IN ('POSTED','CANCELLED') AND (@documentId IS NULL OR r.id = @documentId)
     AND ${dateRange('r.returnDate')}
     AND (@productId IS NULL OR l.productId = @productId)
     AND ${matches('c.name','party')} AND ${search('r.returnNumber','i.invoiceNumber','c.name','l.productNameSnapshot','l.skuSnapshot','r.reason')}`;

@@ -12,6 +12,7 @@ import type { ReportQuery } from './report-queries';
 
 const PAGE_SIZE = 25;
 type Data = Record<string, ReportCell>;
+// purchaseBranches is the historical binding name; it now scopes all transaction sources.
 type Bindings = Record<string, string | number | null>;
 
 function asDate(value?: string) {

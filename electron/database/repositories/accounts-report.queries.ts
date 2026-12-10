@@ -7,10 +7,10 @@ function invoiceOutstanding(useDate: boolean): string {
   FROM (
     SELECT i.id docId, 'sale' docKind, 'Customer' partyType, c.name party, i.invoiceNumber document,
       i.invoiceDate date, i.dueDate due, i.grandTotal total, i.paidAmount payments,
-      COALESCE((SELECT SUM(appliedPaise)/100.0 FROM SalesReturn r WHERE r.salesInvoiceId = i.id AND r.status = 'POSTED'),0) adjustments,
+      COALESCE((SELECT SUM(appliedPaise)/100.0 FROM SalesReturn r WHERE r.salesInvoiceId = i.id AND r.branchId=i.branchId AND r.shopId=i.shopId AND r.status = 'POSTED'),0) adjustments,
       i.outstandingAmount outstanding
     FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId
-    WHERE i.shopId=@shop AND i.status='POSTED' AND i.outstandingAmount > 0 AND c.isWalkIn = 0
+    WHERE i.shopId=@shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.status='POSTED' AND i.outstandingAmount > 0 AND c.isWalkIn = 0
     UNION ALL
     SELECT i.id, 'purchase', 'Supplier', s.name, i.purchaseNumber, i.invoiceDate, i.dueDate,
       i.grandTotal, i.paidAmount, NULL, i.outstandingAmount
@@ -53,10 +53,10 @@ export function outstandingReport(view: string): ReportQuery {
   const ledgerAmount = customer ? 'l.debitAmount - l.creditAmount' : 'l.creditAmount - l.debitAmount';
   const sql = `WITH ledger AS (
     SELECT l.${fk} partyId, ${sum(ledgerAmount)} outstanding FROM ${entity}LedgerEntry l
-    WHERE l.shopId=@shop ${customer ? '' : 'AND l.branchId IN (SELECT value FROM json_each(@purchaseBranches))'} GROUP BY l.${fk}
+    WHERE l.shopId=@shop AND l.branchId IN (SELECT value FROM json_each(@purchaseBranches)) GROUP BY l.${fk}
   ), invoices AS (
     SELECT i.${fk} partyId, ${sum('i.outstandingAmount')} invoiceDue FROM ${customer ? 'SalesInvoice' : 'PurchaseInvoice'} i
-    WHERE i.shopId=@shop ${customer ? '' : 'AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches))'} AND i.status='POSTED' GROUP BY i.${fk}
+    WHERE i.shopId=@shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.status='POSTED' GROUP BY i.${fk}
   )
   SELECT p.name party, p.${entity.toLowerCase()}Code code, COALESCE(i.invoiceDue,0) invoiceDue,
     ROUND(COALESCE(l.outstanding,0)-COALESCE(i.invoiceDue,0),2) otherBalance, COALESCE(l.outstanding,0) outstanding
@@ -84,17 +84,17 @@ export function collectionReport(view: string): ReportQuery {
       COALESCE(m.mode,p.paymentMode) mode, a.id accountId, a.name account, COALESCE(m.reference,p.referenceNumber) reference,
       COALESCE(m.amountPaise / 100.0,p.amount) amount, p.amount allocated, 0 unallocated
     FROM SalesPayment p JOIN SalesInvoice i ON i.id=p.salesInvoiceId JOIN Customer c ON c.id=i.customerId
-    LEFT JOIN SalesOrder o ON o.invoiceId=i.id LEFT JOIN BankMovement m ON m.paymentId=p.id
+    LEFT JOIN SalesOrder o ON o.invoiceId=i.id AND o.shopId=i.shopId AND o.branchId=i.branchId LEFT JOIN BankMovement m ON m.paymentId=p.id AND m.branchId=i.branchId
     LEFT JOIN BankAccount a ON a.id=m.accountId AND a.shopId=i.shopId
-    WHERE i.shopId=@shop AND i.status='POSTED' AND p.status='CAPTURED' AND p.paymentMode <> 'CREDIT'
+    WHERE i.shopId=@shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.status='POSTED' AND p.status='CAPTURED' AND p.paymentMode <> 'CREDIT'
       AND NOT EXISTS (SELECT 1 FROM BankMovement rev WHERE rev.reversalOf=m.id)
     UNION ALL
     SELECT l.id, 'receipt', COALESCE(l.referenceNumber,l.id), NULL,
       COALESCE(m.transactionDate,substr(l.occurredAt,1,10)), c.id, c.name, 'Unassigned',
       m.mode, a.id, a.name, m.reference, l.creditAmount, 0, l.creditAmount
     FROM CustomerLedgerEntry l JOIN Customer c ON c.id=l.customerId
-    LEFT JOIN BankMovement m ON m.customerReceiptId=l.id LEFT JOIN BankAccount a ON a.id=m.accountId AND a.shopId=l.shopId
-    WHERE l.shopId=@shop AND l.entryType='RECEIPT' AND l.referenceType IN ('CUSTOMER_ADVANCE','ACCOUNT_PAYMENT')
+    LEFT JOIN BankMovement m ON m.customerReceiptId=l.id AND m.branchId=l.branchId LEFT JOIN BankAccount a ON a.id=m.accountId AND a.shopId=l.shopId
+    WHERE l.shopId=@shop AND l.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND l.entryType='RECEIPT' AND l.referenceType IN ('CUSTOMER_ADVANCE','ACCOUNT_PAYMENT')
       AND NOT EXISTS (SELECT 1 FROM BankMovement rev WHERE rev.reversalOf=m.id)
     ) WHERE ${dateRange('date')} AND ${matches('party','party')} AND ${matches('salesperson','salesperson')}
     AND (@paymentMode = '' OR mode = @paymentMode) AND ${search('document','original','party','salesperson','mode','account','reference')}`;
@@ -126,12 +126,12 @@ export function notesReport(view: string): ReportQuery {
     SELECT n.id docId, 'note' docKind, n.number document, substr(COALESCE(n.postedAt,n.createdAt),1,10) date,
       n.kind type, c.id partyId, c.name party, NULL original, n.reason, NULL taxable, NULL gst, n.amountPaise/100.0 total,
       n.status
-    FROM CommercialNote n JOIN Customer c ON c.id=n.customerId WHERE n.shopId=@shop AND n.number IS NOT NULL
+    FROM CommercialNote n JOIN Customer c ON c.id=n.customerId WHERE n.shopId=@shop AND n.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND n.number IS NOT NULL
     UNION ALL
     SELECT r.id, 'return', r.returnNumber, r.returnDate, 'CREDIT', c.id, c.name, i.invoiceNumber,
       r.reason, r.taxableAmount, ROUND(r.cgstTotal+r.sgstTotal+r.igstTotal,2), r.grandTotal, r.status
-    FROM SalesReturn r JOIN SalesInvoice i ON i.id=r.salesInvoiceId JOIN Customer c ON c.id=r.customerId
-    WHERE r.shopId=@shop AND r.returnNumber IS NOT NULL
+    FROM SalesReturn r JOIN SalesInvoice i ON i.id=r.salesInvoiceId AND i.shopId=r.shopId AND i.branchId=r.branchId JOIN Customer c ON c.id=r.customerId
+    WHERE r.shopId=@shop AND r.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND r.returnNumber IS NOT NULL
     ) WHERE ${dateRange('date')} AND ${matches('party','party')} AND ${search('document','party','original','reason')}
     ${view === 'credit' ? "AND type='CREDIT'" : view === 'debit' ? "AND type='DEBIT'" : ''}`;
   const count = `SELECT COUNT(*) documents, ${sum("CASE WHEN type='CREDIT' THEN total ELSE 0 END")} credits,
