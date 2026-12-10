@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { initializeDatabase } from '../electron/database/database-initializer';
 import { closeDatabaseConnection, getDatabaseConnection } from '../electron/database/database-connection';
 import { ShopRepository } from '../electron/database/repositories/shop.repository';
@@ -20,12 +21,10 @@ async function main() {
   const source = path.resolve(__dirname, '../prisma/migrations');
   const target = path.join(workspace, 'prisma/migrations');
   try {
-    fs.cpSync(source, target, { recursive: true });
-    fs.rmSync(path.join(target, migration), { recursive: true });
-    const purchaseActivation = '20261209002200_purchase_branch_activation';
-    const purchaseOwnership = '20261209002100_purchase_branch_ownership';
-    const paymentOwnership = '20261209002300_supplier_payment_branch_ownership';
-    for (const name of [purchaseOwnership,purchaseActivation,paymentOwnership]) fs.rmSync(path.join(target,name),{recursive:true});
+    fs.cpSync(source, target, {
+      recursive: true,
+      filter: entry => !/^\d{14}_/.test(path.basename(entry)) || path.basename(entry) < migration,
+    });
     process.chdir(workspace);
     process.env.SMART_VYAPAR_TEST = 'true';
     assert(await initializeDatabase());
@@ -38,8 +37,7 @@ async function main() {
     const db = getDatabaseConnection();
     db.prepare(`INSERT INTO InventoryTransaction(id,shopId,productId,transactionType,quantity,unitCost,referenceType,referenceId,occurredAt,postedAt,createdAt,updatedAt) VALUES ('historic',?,?, 'OPENING',100,50,'OPENING','historic',datetime('now'),datetime('now'),datetime('now'),datetime('now'))`).run(shop.id, product.id);
     await closeDatabaseConnection();
-    fs.cpSync(path.join(source, migration), path.join(target, migration), {recursive:true});
-    for (const name of [purchaseOwnership,purchaseActivation,paymentOwnership]) fs.cpSync(path.join(source,name),path.join(target,name),{recursive:true});
+    fs.cpSync(source, target, { recursive: true });
     assert(await initializeDatabase());
     const upgraded = getDatabaseConnection();
     assert.equal((upgraded.prepare('SELECT branchId FROM InventoryTransaction WHERE id=?').get('historic') as {branchId:string}).branchId,legacy.id);
@@ -102,9 +100,26 @@ async function main() {
     assert.equal(new InventoryService().getProductStock(product.id).quantityOnHand,100);
     assert.equal(new InventoryService({branchIds:[remote.id],writeBranchId:null}).getProductStock(product.id).quantityOnHand,150);
     console.log('PASS: historical migration, branch inventory isolation, negative stock, cross-branch reversal, owner consolidated reads, assigned branch restrictions, restart persistence.');
-  } finally {
-    try { await closeDatabaseConnection(); } finally { process.chdir(original); }
-    fs.rmSync(workspace,{recursive:true,force:true,maxRetries:8,retryDelay:250});
+  } catch (businessError) {
+    try { await cleanup(); }
+    catch (cleanupError) { throw new AggregateError([businessError, cleanupError], 'Inventory test and cleanup failed'); }
+    throw businessError;
+  }
+  await cleanup();
+
+  async function cleanup() {
+    try { await closeDatabaseConnection(); }
+    finally { process.chdir(original); }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await fs.promises.rm(workspace, { recursive: true, force: true });
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (attempt === 7 || !['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(code ?? '')) throw error;
+        await delay(250 * (attempt + 1));
+      }
+    }
   }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
