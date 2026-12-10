@@ -43,7 +43,7 @@ export class DmsReportRepository {
       const used = tables.filter(table => new RegExp('\\b' + table + '\\b').test(sql));
       if (!used.length) return sql;
       const scope = 'sv_dashboard_scope AS (SELECT value AS id FROM json_each(?))';
-      const definitions = used.map(table => table + ' AS (SELECT t.* FROM main.' + table +
+      const definitions = used.map(table => table + ' AS (SELECT t.rowid AS rowid, t.* FROM main.' + table +
         ' t WHERE t.branchId IN (SELECT id FROM sv_dashboard_scope))');
       return 'WITH ' + [scope, ...definitions].join(', ') + (sql.trimStart().startsWith('WITH ')
         ? ', ' + sql.trimStart().slice(5) : ' ' + sql);

@@ -116,6 +116,17 @@ export function handleBusinessIpc(
     } else if (channel === IPC_CHANNELS.BANKING_WORKSPACE) {
       try { branchContextService.requireInventoryScope(event.sender.id, args[0]?.action !== 'list'); }
       catch (error) { return { success:false,error:error instanceof Error ? error.message : 'Banking branch authorization is unavailable.' }; }
+    } else if (channel === IPC_CHANNELS.DMS_REPORT || channel === IPC_CHANNELS.REPORT_WORKSPACE_READ ||
+        channel === IPC_CHANNELS.REPORT_WORKSPACE_EXPORT || channel === IPC_CHANNELS.REPORT_WORKSPACE_DOCUMENT) {
+      try {
+        // These sources share the authenticated branch filter. Preserve all financial access gates.
+        if (role !== 'ADMIN' && (!featureAccessAllowed(session.user!, 'reports.viewFinancialReports') ||
+            !featureAccessAllowed(session.user!, 'reports.viewProfitMargin') ||
+            !featureAccessAllowed(session.user!, 'reports.viewStockValuation'))) {
+          throw new Error('Financial report access is required.');
+        }
+        branchContextService.requireInventoryScope(event.sender.id, false);
+      } catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Report branch authorization is unavailable.' }; }
     } else if (branchPurchaseReads.has(channel) || branchPurchaseWrites.has(channel) ||
         (purchaseMasterReads.has(channel) && session.user && featureAccessAllowed(session.user,'purchase.view')) ||
         (channel === IPC_CHANNELS.DATA_EXPORT && args[0]?.scope === 'PURCHASES') ||

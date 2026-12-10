@@ -1075,7 +1075,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       setToast({
         type: 'success',
         message: res.data.isAllBranches
-          ? 'Switched to All Branches (consolidated inventory only).'
+          ? 'Switched to All Branches (consolidated read-only reports and inventory).'
           : `Active branch switched to ${res.data.activeBranch?.name || 'Main Branch'}.`,
       });
     } catch (err) {
@@ -1540,11 +1540,12 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       onNavigateToImport: canOpenRoute('settings-import') ? () => navigateDms('settings-import') : undefined,
     };
     const purchaseRoute = ['purchases-all','purchases-draft','purchases-posted','purchases-cancelled'].includes(dmsRoute);
-    const scopedPurchaseReadRoute = ['reports-purchase','reports-gst','accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup'].includes(dmsRoute);
+    const scopedPurchaseReadRoute = ['accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup'].includes(dmsRoute);
+    const scopedReportRoute = dmsRoute === 'dashboard' || dmsRoute.startsWith('reports-');
     const scopedBankingRoute = dmsRoute.startsWith('banking-') && (dmsRoute !== 'banking-receive' || branchContext?.supportsLegacyOperations === true);
     const bankingBranchProps = { readOnly: branchContext?.isAllBranches === true, supplierOnly: branchContext?.supportsLegacyOperations === false, scopeLabel: branchContext?.isAllBranches ? 'All Branches' : branchContext?.activeBranch?.name };
     const routeAvailable = canOpenRoute(dmsRoute) && !disabledFeatures.includes(feature) &&
-      (inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature));
+      (inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute || scopedReportRoute) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature));
     const routeMeta = DMS_ROUTE_META[dmsRoute];
     const selfHeaderRoutes: DmsRouteId[] = [
       'dashboard',
@@ -1585,7 +1586,15 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
                 onClick={() => navigateDms('dashboard')}
               />}
               {DMS_NAV_GROUPS.map((group) => {
-                const entries = group.entries.filter(entry => canOpenRoute(entry.id) && !disabledFeatures.includes(routeFeature(entry.id)));
+                const entries = group.entries.filter(entry => {
+                  const entryFeature = routeFeature(entry.id);
+                  if (!canOpenRoute(entry.id) || disabledFeatures.includes(entryFeature)) return false;
+                  if (!branchContext || branchContext.supportsLegacyOperations !== false) return true;
+                  if (entry.id.startsWith('reports-') || ['companyProfile','companyWorkspace','branches','users','documents'].includes(entryFeature)) return true;
+                  if (['purchases-all','purchases-draft','purchases-posted','purchases-cancelled','accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup'].includes(entry.id)) return true;
+                  if (entry.id.startsWith('banking-') && entry.id !== 'banking-receive') return true;
+                  return ['inventory-summary','inventory-transactions'].includes(entry.id) || (!branchContext.isAllBranches && ['inventory-add','inventory-adjustment'].includes(entry.id));
+                });
                 if (!entries.length) return null;
                 const isGroupActive = group.entries.some((e) => e.id === dmsRoute);
                 const isExpanded = Boolean(expandedGroups[group.key] || isGroupActive);
@@ -1798,7 +1807,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'masters-states' && <EmptyState title="States master is pending" description="State records cannot be managed from this workspace yet." />}
 
           {/* Reports Routes */}
-          {REPORT_IDS.map((report) => dmsRoute === `reports-${report}` && <ReportLayout key={report} report={report} initialView={report === 'gst' && branchContext?.supportsLegacyOperations === false ? 'purchase' : undefined} fixedView={report === 'gst' && branchContext?.supportsLegacyOperations === false} />)}
+          {REPORT_IDS.map((report) => dmsRoute === `reports-${report}` && <ReportLayout key={report} report={report} />)}
 
           {/* Settings Routes */}
           {dmsRoute === 'settings-company-workspaces' && <LocalShopManager />}
