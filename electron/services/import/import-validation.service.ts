@@ -1,3 +1,4 @@
+import { normalizeSupplierText } from '../../database/repositories/supplier.repository';
 import { parseImportedWeight } from '../../../shared/models/weight';
 import { ImportType } from '../../../shared/types/import';
 
@@ -141,6 +142,9 @@ export class ImportValidationService {
   }
 
   private validateProduct(data: Record<string, any>, context: ValidationContext, errors: string[]): void {
+    if (String(data.hsnSacCode ?? '').trim().length > 20) errors.push('HSN/SAC Code cannot exceed 20 characters.');
+    const taggedCode = String(data.taggedSupplierCode ?? '').trim();
+    if (taggedCode && !context.existingSuppliers.has(normalizeSupplierText(taggedCode))) errors.push(`Tagged Supplier Code "${taggedCode}" does not exist in Supplier Master.`);
     try {
       parseImportedWeight(data.weight, data.weightUnit);
     } catch (error) {

@@ -1,3 +1,5 @@
+import { normalizeProductCode, assertNoProductCodeCollisions, resolveImportedProduct, importedProductFields, optionalImportText } from './import/product-import-fields';
+import { normalizeSupplierText } from '../database/repositories/supplier.repository';
 import { DEFAULT_PRICE_BOOK_ID } from '../database/repositories/price-book.repository';
 import { parseImportedWeight } from '../../shared/models/weight';
 import * as XLSX from 'xlsx';
@@ -110,13 +112,13 @@ export class DataImportService {
     for (const t of taxRates) existingTaxRates.set(t.name.toLowerCase(), t.id);
 
     const dbProducts = db.prepare(`
-      SELECT p.id, p.productCode, p.name, p.weight, p.weightUnit, p.sku, p.description, p.hsnSacCode, p.primaryUnitId, u.shortName as unitCode, p.trackInventory, p.allowNegativeStock, p.negativeStockPolicy, p.minimumStockLevel, p.maximumStockLevel, p.reorderLevel, p.isActive
+      SELECT p.id, p.productCode, p.name, p.weight, p.weightUnit, p.sku, p.description, p.hsnSacCode, p.defaultSupplierId, p.primaryUnitId, u.shortName as unitCode, p.trackInventory, p.allowNegativeStock, p.negativeStockPolicy, p.minimumStockLevel, p.maximumStockLevel, p.reorderLevel, p.isActive
       FROM Product p
       JOIN UnitOfMeasure u ON p.primaryUnitId = u.id
     `).all() as any[];
     const existingProducts = new Map<string, any>();
     for (const p of dbProducts) {
-      existingProducts.set(p.productCode.toLowerCase(), {
+      existingProducts.set(normalizeProductCode(p.productCode), {
         ...p,
         trackInventory: p.trackInventory === 1,
         allowNegativeStock: p.allowNegativeStock === 1,
@@ -138,7 +140,7 @@ export class DataImportService {
     const dbSuppliers = db.prepare('SELECT * FROM Supplier').all() as any[];
     const existingSuppliers = new Map<string, any>();
     for (const s of dbSuppliers) {
-      existingSuppliers.set(s.supplierCode.toLowerCase(), {
+      existingSuppliers.set(normalizeSupplierText(s.supplierCode), {
         ...s,
         isActive: s.isActive === 1
       });
@@ -220,7 +222,7 @@ export class DataImportService {
     for (const row of rawProducts) {
       const code = String(row['Product Code'] || '').trim();
       const baseUom = String(row['Base UOM Code'] || '').trim();
-      if (code && baseUom) plannedProducts.set(code.toLowerCase(), baseUom.toLowerCase());
+      if (code && baseUom) plannedProducts.set(normalizeProductCode(code), baseUom.toLowerCase());
     }
 
     const rawCustomers = getSheetRows('CUSTOMERS', ['Customer Code', 'Customer Name']);
@@ -357,11 +359,19 @@ export class DataImportService {
     });
 
     // 5. PRODUCTS
+    if (rawProducts.length) assertNoProductCodeCollisions();
+    const firstProductRows = new Map<string, number>();
     rawProducts.forEach((row, idx) => {
       const code = String(row['Product Code'] || '').trim();
       const name = String(row['Product Name'] || '').trim();
       const baseUom = String(row['Base UOM Code'] || '').trim();
-      const existing = existingProducts.get(code.toLowerCase());
+      const key = normalizeProductCode(code);
+      const existing = existingProducts.get(key);
+      const firstRow = firstProductRows.get(key);
+      if (firstRow === undefined) firstProductRows.set(key, idx + 2);
+      const hsn = optionalImportText(row['HSN/SAC Code'] ?? row['HSN/SAC']);
+      const supplierCode = optionalImportText(row['Tagged Supplier Code']);
+      const supplier = supplierCode ? existingSuppliers.get(normalizeSupplierText(supplierCode)) : undefined;
       
       let importedWeight: Partial<ReturnType<typeof parseImportedWeight>> = {};
       let weightError: string | undefined;
@@ -372,6 +382,8 @@ export class DataImportService {
       }
       const isIdentical = existing ? (
         !weightError &&
+        (!hsn || hsn === existing.hsnSacCode) &&
+        (!supplierCode || supplier?.id === existing.defaultSupplierId) &&
         (importedWeight.weight === undefined || importedWeight.weight === existing.weight) &&
         (importedWeight.weightUnit === undefined || importedWeight.weightUnit === existing.weightUnit) &&
         existing.name === name &&
@@ -379,6 +391,9 @@ export class DataImportService {
       ) : false;
 
       const preview = evaluateAction('PRODUCTS', idx + 2, code, !!existing, isIdentical, () => {
+        if (firstRow !== undefined) return `Duplicate Product Code; first occurrence is row ${firstRow}.`;
+        if (hsn && hsn.length > 20) return 'HSN/SAC Code cannot exceed 20 characters.';
+        if (supplierCode && !supplier) return `Tagged Supplier Code "${supplierCode}" does not exist in Supplier Master.`;
         if (!code) return 'Product Code is required.';
         if (!name) return 'Product Name is required.';
         if (!baseUom) return 'Base UOM Code is required.';
@@ -418,8 +433,8 @@ export class DataImportService {
         if (isNaN(factor) || factor <= 0) return 'INVALID_CONVERSION_FACTOR: Conversion Factor must be a positive number.';
 
         // Product existence
-        const dbProd = existingProducts.get(prodCode.toLowerCase());
-        if (!dbProd && !plannedProducts.has(prodCode.toLowerCase())) {
+        const dbProd = existingProducts.get(normalizeProductCode(prodCode));
+        if (!dbProd && !plannedProducts.has(normalizeProductCode(prodCode))) {
           return 'RECORD_NOT_FOUND: Product Code does not exist.';
         }
 
@@ -462,7 +477,7 @@ export class DataImportService {
         if (isNaN(sellPrice) || sellPrice < 0) return 'INVALID_PRICE: Selling Price must be a non-negative number.';
         
         // Product existence
-        if (!existingProducts.has(prodCode.toLowerCase()) && !plannedProducts.has(prodCode.toLowerCase())) {
+        if (!existingProducts.has(normalizeProductCode(prodCode)) && !plannedProducts.has(normalizeProductCode(prodCode))) {
           return 'RECORD_NOT_FOUND: Product Code does not exist.';
         }
         return null;
@@ -478,7 +493,7 @@ export class DataImportService {
       const uomCode = String(row['UOM Code'] || '').trim();
 
       const existingProdIdForBarcode = existingBarcodes.get(barcode.toLowerCase());
-      const existingProd = existingProducts.get(prodCode.toLowerCase());
+      const existingProd = existingProducts.get(normalizeProductCode(prodCode));
       const isIdentical = existingProdIdForBarcode ? (existingProd && existingProd.id === existingProdIdForBarcode) : false;
 
       const preview = evaluateAction('PRODUCT_BARCODES', idx + 2, barcode, !!existingProdIdForBarcode, isIdentical, () => {
@@ -568,7 +583,7 @@ export class DataImportService {
         if (isNaN(qty) || qty <= 0) return 'Quantity must be positive.';
         if (type !== 'ADD' && type !== 'SUB') return 'Adjustment Type must be ADD or SUB.';
         
-        const dbProd = existingProducts.get(code.toLowerCase());
+        const dbProd = existingProducts.get(normalizeProductCode(code));
         if (!dbProd) return 'RECORD_NOT_FOUND: Product Code does not exist.';
 
         const key = `${code.toLowerCase()}:${uom.toLowerCase()}`;
@@ -839,7 +854,10 @@ export class DataImportService {
         const type = String(rowData['Product Type'] || 'GOODS').toUpperCase() as any;
         const sku = String(rowData['SKU'] || '').trim();
         const desc = String(rowData['Description'] || '').trim();
-        const hsn = String(rowData['HSN/SAC'] || '').trim();
+        const fields = importedProductFields(rowData['HSN/SAC Code'] ?? rowData['HSN/SAC'], rowData['Tagged Supplier Code']);
+        const matched = resolveImportedProduct(code);
+        if (r.action === 'CREATE' && matched) throw new Error('Product Code already exists. Revalidate workbook.');
+        if (r.action === 'UPDATE' && !matched) throw new Error('Product no longer exists. Revalidate workbook.');
         const baseUomCode = String(rowData['Base UOM Code']).trim();
         const taxCode = String(rowData['Tax Code'] || '').trim();
         const brandName = String(rowData['Brand'] || '').trim();
@@ -878,7 +896,7 @@ export class DataImportService {
           productType: type,
           sku: sku || undefined,
           description: desc || undefined,
-          hsnSacCode: hsn || undefined,
+          ...fields,
           primaryUnitId: uomRow?.id || '',
           taxRateId: taxRow?.id || undefined,
           brandId: brandRow?.id || undefined,
@@ -954,13 +972,20 @@ export class DataImportService {
           });
           createdCount++;
         } else if (r.action === 'UPDATE') {
-          const existing = db.prepare('SELECT id FROM Product WHERE productCode = ?').get(code) as any;
+          const existing = matched;
           if (existing) {
             await this.productService.updateProduct(existing.id, {
-              product: requestProductPayload,
-              defaultPrice: basePriceInput,
-              barcodes: barcodesPayload,
-              allowedUoms
+              product: {...requestProductPayload, productCode: existing.productCode,
+                trackInventory: rowData['Track Inventory'] == null || rowData['Track Inventory'] === '' ? existing.trackInventory : requestProductPayload.trackInventory,
+                allowNegativeStock: rowData['Allow Negative Stock'] == null || rowData['Allow Negative Stock'] === '' ? existing.allowNegativeStock : requestProductPayload.allowNegativeStock,
+                negativeStockPolicy: rowData['Negative Stock Policy'] == null || rowData['Negative Stock Policy'] === '' ? existing.negativeStockPolicy : requestProductPayload.negativeStockPolicy,
+                minimumStockLevel: rowData['Minimum Stock'] == null || rowData['Minimum Stock'] === '' ? undefined : requestProductPayload.minimumStockLevel,
+                maximumStockLevel: rowData['Maximum Stock'] == null || rowData['Maximum Stock'] === '' ? undefined : requestProductPayload.maximumStockLevel,
+                reorderLevel: rowData['Reorder Level'] == null || rowData['Reorder Level'] === '' ? undefined : requestProductPayload.reorderLevel,
+                isActive: rowData['Active'] == null || rowData['Active'] === '' ? existing.isActive : requestProductPayload.isActive},
+              defaultPrice: defaultPrice ? basePriceInput : undefined,
+              barcodes: barcodesForProd.length ? barcodesPayload : undefined,
+              allowedUoms: uomsForProd.length ? allowedUoms : undefined
             });
             updatedCount++;
           }
@@ -976,8 +1001,8 @@ export class DataImportService {
             SELECT pu.uomId, pu.productId FROM ProductUOM pu
             JOIN Product p ON pu.productId = p.id
             JOIN UnitOfMeasure u ON pu.uomId = u.id
-            WHERE p.productCode = ? AND u.shortName = ?
-          `).get(code, altUomCode) as any;
+            WHERE p.id = ? AND u.shortName = ?
+          `).get(resolveImportedProduct(code)?.id ?? '', altUomCode) as any;
 
           if (puomRow) {
             const altSell = Number(pr['Selling Price'] || 0.0);
@@ -1144,7 +1169,7 @@ export class DataImportService {
         const notes = String(rowData['Notes'] || '').trim();
         const date = String(rowData['Opening Date']).trim();
 
-        const prod = db.prepare('SELECT id FROM Product WHERE productCode = ?').get(code) as any;
+        const prod = resolveImportedProduct(code);
         if (prod && r.action === 'CREATE') {
           await this.inventoryService.postOpeningStock({
             productId: prod.id,
@@ -1177,7 +1202,7 @@ export class DataImportService {
         const notes = String(rowData['Notes'] || '').trim();
         const date = String(rowData['Date'] || '').trim();
 
-        const prod = db.prepare('SELECT id FROM Product WHERE productCode = ?').get(code) as any;
+        const prod = resolveImportedProduct(code);
         if (prod && r.action === 'CREATE') {
           await this.inventoryService.postAdjustment({
             productId: prod.id,

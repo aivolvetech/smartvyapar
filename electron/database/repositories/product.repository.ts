@@ -5,7 +5,7 @@ import { mapRowToProduct } from './row-mappers/product.mapper';
 import { RepositoryError } from './repository-errors';
 import { ProductListFilter, ProductListItem, ProductListResult, ProductSortField } from '../../../shared/types/ipc';
 
-function normalizeStr(value: string): string {
+export function normalizeStr(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 

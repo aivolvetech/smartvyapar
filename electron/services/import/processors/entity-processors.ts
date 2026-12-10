@@ -1,3 +1,4 @@
+import { importedProductFields, resolveImportedProduct } from '../product-import-fields';
 import { parseImportedWeight } from '../../../../shared/models/weight';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../../../database/database-connection';
@@ -180,6 +181,9 @@ export class ProductImportProcessor {
   // normalization, type restrictions, and price sign rules are enforced identically.
   public processSync(data: Record<string, any>, action: 'INSERT' | 'UPDATE', context: ProcessorContext): string {
     const productCode = String(data.productCode || '').trim();
+    const fields = importedProductFields(data.hsnSacCode, data.taggedSupplierCode);
+    const matched = resolveImportedProduct(productCode);
+    if (action === 'INSERT' && matched) throw new Error('Product Code already exists. Revalidate import.');
     const name = String(data.name || '').trim();
     const productType = String(data.productType || 'GOODS').toUpperCase() as any;
 
@@ -222,6 +226,7 @@ export class ProductImportProcessor {
         brandId,
         primaryUnitId,
         ...parseImportedWeight(data.weight, data.weightUnit),
+        ...fields,
         taxRateId: taxRateId || undefined,
         productType,
         trackInventory,
@@ -243,7 +248,7 @@ export class ProductImportProcessor {
 
       return id;
     } else {
-      const existing = this.repo.findByNormalizedCode(productCode.toLowerCase());
+      const existing = matched;
       if (!existing) throw new Error(`Product ${productCode} not found for update.`);
 
       this.repo.update(existing.id, {
@@ -254,6 +259,7 @@ export class ProductImportProcessor {
         brandId,
         primaryUnitId,
         ...parseImportedWeight(data.weight, data.weightUnit),
+        ...fields,
         taxRateId: taxRateId || undefined,
         sku: data.sku ? String(data.sku).trim() : undefined,
         trackInventory,

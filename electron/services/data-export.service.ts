@@ -191,7 +191,8 @@ export class DataExportService {
           p.weight          AS "Weight",
           p.weightUnit      AS "Weight Unit",
           p.description     AS "Description",
-          p.hsnSacCode      AS "HSN/SAC",
+          p.hsnSacCode      AS "HSN/SAC Code",
+          s.supplierCode    AS "Tagged Supplier Code",
           u.shortName       AS "Base UOM Code",
           t.name         AS "Tax Code",
           b.name            AS "Brand",
@@ -208,6 +209,7 @@ export class DataExportService {
         LEFT JOIN TaxRate t         ON p.taxRateId     = t.id
         LEFT JOIN Brand b           ON p.brandId       = b.id
         LEFT JOIN ProductCategory c ON p.categoryId    = c.id
+        LEFT JOIN Supplier s ON p.defaultSupplierId = s.id
         ORDER BY p.productCode
       `));
     }

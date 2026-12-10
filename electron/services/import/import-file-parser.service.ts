@@ -129,7 +129,7 @@ export class ImportFileParserService {
         buf = buf.subarray(3);
       }
 
-      const workbook = XLSX.read(buf, { type: 'buffer', codepage: 65001, cellFormula: false });
+      const workbook = XLSX.read(buf, { type: 'buffer', codepage: 65001, cellFormula: false, raw: true });
       const sheetName = workbook.SheetNames[0];
       const sheet = workbook.Sheets[sheetName];
       

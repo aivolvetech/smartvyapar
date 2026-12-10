@@ -17,7 +17,7 @@ export class ImportMappingService {
       // Look for a matching parsed header
       for (const h of headers) {
         const hNorm = this.normalizeName(h);
-        if (hNorm === targetNorm || hNorm === labelNorm || (col.field === 'weight' && hNorm === 'wt')) {
+        if (hNorm === targetNorm || hNorm === labelNorm || (col.field === 'weight' && hNorm === 'wt') || (col.field === 'hsnSacCode' && hNorm === 'hsn/sac')) {
           mapping[col.field] = h;
           break;
         }

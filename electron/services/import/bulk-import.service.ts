@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import { normalizeProductCode, assertNoProductCodeCollisions } from './product-import-fields';
+import { normalizeSupplierText } from '../../database/repositories/supplier.repository';
 import { app } from 'electron';
 import { getDatabaseConnection } from '../../database/database-connection';
 import { ImportJobRepository } from '../../database/repositories/import-job.repository';
@@ -193,6 +195,7 @@ export class BulkImportService {
 
     // 2. Perform batched validation on rows
     const validationStart = Date.now();
+    if (job.importType === 'PRODUCT') assertNoProductCodeCollisions();
     const context = this.buildValidationContext();
     const rows = this.jobRepo.getRowsByJobId(jobId);
     const cols = ImportTemplateService.getColumnDefinitions(job.importType);
@@ -323,6 +326,7 @@ export class BulkImportService {
 
     const executionStart = Date.now();
     const rows = this.jobRepo.getRowsByJobId(jobId);
+    if (job.importType === 'PRODUCT') assertNoProductCodeCollisions();
     const context = this.buildValidationContext();
     const processorContext: ProcessorContext = {
       shopId: context.shopId,
@@ -705,7 +709,7 @@ export class BulkImportService {
     const productsMap = new Map<string, { id: string; productType: string; trackInventory: boolean }>();
     const products = db.prepare('SELECT id, productCode, productType, trackInventory FROM Product').all() as { id: string; productCode: string; productType: string; trackInventory: number }[];
     for (const p of products) {
-      productsMap.set(p.productCode.trim().toLowerCase(), {
+      productsMap.set(normalizeProductCode(p.productCode), {
         id: p.id,
         productType: p.productType,
         trackInventory: p.trackInventory === 1
@@ -716,7 +720,7 @@ export class BulkImportService {
     const suppliersMap = new Map<string, { id: string; gstNumber: string | null; panNumber: string | null; phone: string | null }>();
     const suppliers = db.prepare('SELECT id, supplierCode, gstNumber, panNumber, phone FROM Supplier').all() as { id: string; supplierCode: string; gstNumber: string | null; panNumber: string | null; phone: string | null }[];
     for (const s of suppliers) {
-      suppliersMap.set(s.supplierCode.trim().toLowerCase(), {
+      suppliersMap.set(normalizeSupplierText(s.supplierCode), {
         id: s.id,
         gstNumber: s.gstNumber,
         panNumber: s.panNumber,

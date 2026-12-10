@@ -1,3 +1,4 @@
+import { normalizeProductCode } from './product-import-fields';
 import { ImportType, ImportDuplicateType, ImportRowAction, ImportDuplicatePolicy } from '../../../shared/types/import';
 import { ValidationContext } from './import-validation.service';
 
@@ -134,7 +135,7 @@ export class ImportDuplicateService {
 
         case 'PRODUCT': {
           const code = String(data.productCode || '').trim();
-          const normCode = code.toLowerCase();
+          const normCode = normalizeProductCode(code);
           const sku = String(data.sku || '').trim();
           const normSku = sku.toLowerCase();
 
@@ -146,8 +147,8 @@ export class ImportDuplicateService {
               duplicateType: 'FILE_DUPLICATE',
               duplicateKey: code,
               originalRowNumber: orig,
-              message: `Row ${rowNum} duplicates Row ${orig} for Product Code "${code}".`,
-              recommendedAction: this.resolveAction(policy, 'FILE_DUPLICATE', false)
+              message: `Row ${rowNum} duplicates Row ${orig} for Product Code "${code}". Only the first occurrence is eligible.`,
+              recommendedAction: policy === 'FAIL_ON_DUPLICATE' ? 'REJECT' : 'SKIP'
             });
             break;
           } else {
