@@ -1,4 +1,5 @@
-import { inventoryReadBranchIds, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import type { InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import { InventoryTransactionRepository } from '../database/repositories/inventory-transaction.repository';
 import { getDatabaseConnection } from '../database/database-connection';
 import { POSProductResult } from '../../shared/types/pos';
 import { SalesPriceResolutionService } from './sales-price-resolution.service';
@@ -94,8 +95,7 @@ export class SalesBarcodeResolutionService {
     });
 
     // 9. Load current stock summary (in base UOM)
-    const stockRow = db.prepare('SELECT COALESCE(SUM(quantity), 0) AS quantityOnHand FROM InventoryTransaction WHERE shopId = ? AND productId = ? AND branchId IN (SELECT value FROM json_each(?))').get(input.shopId, product.id, JSON.stringify(inventoryReadBranchIds(input.shopId, this.scope))) as { quantityOnHand: number } | undefined;
-    const currentStock = stockRow ? stockRow.quantityOnHand : 0;
+    const currentStock = new InventoryTransactionRepository(this.scope).currentSellableStock(input.shopId, product.id);
 
     // Build allowedUoms DTO list
     const puoms = db.prepare(`

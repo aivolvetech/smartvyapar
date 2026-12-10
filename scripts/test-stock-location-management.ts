@@ -21,6 +21,7 @@ import { ProductService } from '../electron/services/product.service';
 import { PurchaseService } from '../electron/services/purchase.service';
 import { SalesOrderService } from '../electron/services/sales-order.service';
 import { SalesReturnService } from '../electron/services/sales-return.service';
+import { POSProductSearchService } from '../electron/services/pos-product-search.service';
 import { SalesService } from '../electron/services/sales.service';
 import { StockLocationService } from '../electron/services/stock-location.service';
 import { featureAccessAllowed } from '../electron/services/feature-control.service';
@@ -285,6 +286,8 @@ async function main() {
     });
     const postedP = purchSvc.postPurchase(draftP.invoice.id);
     eq(txA.currentStock(shop.id, prod.id, branchAGodown2.id), 230, 'Purchase added 30 to Godown 2 = 230');
+    const posSearch = new POSProductSearchService(branchContextService.requireInventoryScope(1));
+    eq(posSearch.searchPOSProducts({ shopId: shop.id, query: prod.productCode }).items.find(p => p.productId === prod.id)?.currentStock, 230, 'POS search reflects newly posted purchase in Godown 2 only');
     purchSvc.cancelPurchase(postedP.invoice.id, { reason: 'Wrong batch' });
     eq(txA.currentStock(shop.id, prod.id, branchAGodown2.id), 200, 'Purchase cancel restored Godown 2 = 200');
 

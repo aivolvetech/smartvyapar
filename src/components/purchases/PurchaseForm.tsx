@@ -36,6 +36,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
   const [totals, setTotals] = useState<any>(null);
   const [error, setError] = useState('');
   const [postOpen, setPostOpen] = useState(false);
+  const formValid = locationValid && Boolean(supplierId && invoiceDate && lines.length && lines.every(l => l.productId && Number.isFinite(l.quantity) && l.quantity > 0 && Number.isFinite(l.unitPrice) && l.unitPrice >= 0));
 
   const input = () => ({ supplierId, supplierInvoiceNumber, invoiceDate, dueDate, notes, invoiceDiscountType, invoiceDiscountValue, lines, stockLocationId: selectedLocationId });
 
@@ -73,7 +74,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
 
   const save = async () => {
     setError('');
-    if (!locationValid) { setError('Select an authorized receiving stock location.'); return; }
+    if (!formValid) { setError('Select a receiving location, supplier, invoice date and valid product lines.'); return; }
     const res = purchaseId
       ? await (window as any).smartVyapar.updatePurchaseDraft(purchaseId, input())
       : await (window as any).smartVyapar.createPurchaseDraft(input());
@@ -83,7 +84,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
 
   const post = async () => {
     setPostOpen(false);
-    if (!locationValid) { setError('Select an authorized receiving stock location.'); return; }
+    if (!formValid) { setError('Select a receiving location, supplier, invoice date and valid product lines.'); return; }
     const id = purchaseId;
     if (!id) {
       const res = await (window as any).smartVyapar.createPurchaseDraft(input());
@@ -109,13 +110,13 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
             {locationContext.error && <ErrorState message={locationContext.error} />}
             <FormGrid columns={3}>
               <FormField label="Receiving Stock Location" required>
-                <Select value={selectedLocationId} disabled={locationContext.loading || !locationContext.writable} onChange={e => setStockLocationId(e.target.value)}>
+                <Select required value={selectedLocationId} disabled={locationContext.loading || !locationContext.writable} onChange={e => setStockLocationId(e.target.value)}>
                   <option value="">Select receiving location</option>
                   {locationContext.locations.map(l => <option key={l.id} value={l.id}>{l.name} ({l.code})</option>)}
                 </Select>
               </FormField>
               <FormField label="Supplier" required>
-                <Select value={supplierId} onChange={e => setSupplierId(e.target.value)}>
+                <Select required value={supplierId} onChange={e => setSupplierId(e.target.value)}>
                   <option value="">Select supplier</option>
                   {suppliers.map(s => <option key={s.id} value={s.id}>{s.supplierCode} - {s.name}</option>)}
                 </Select>
@@ -124,7 +125,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
                 <Input value={supplierInvoiceNumber} onChange={e => setSupplierInvoiceNumber(e.target.value)} />
               </FormField>
               <FormField label="Invoice Date" required>
-                <Input type="date" value={invoiceDate} onChange={e => setInvoiceDate(e.target.value)} />
+                <Input required type="date" value={invoiceDate} onChange={e => setInvoiceDate(e.target.value)} />
               </FormField>
               <FormField label="Due Date">
                 <Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} />
@@ -151,8 +152,8 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
             <FormActionFooter
               left={<Button variant="outline" onClick={onCancel}>Cancel</Button>}
             >
-              <Button variant="secondary" disabled={!locationValid} onClick={save}>Save Draft</Button>
-              {canPost && <Button variant="primary" disabled={!locationValid} onClick={() => setPostOpen(true)}>Submit Purchase</Button>}
+              <Button variant="secondary" disabled={!formValid} onClick={save}>Save Draft</Button>
+              {canPost && <Button variant="primary" disabled={!formValid} onClick={() => setPostOpen(true)}>Submit Purchase</Button>}
             </FormActionFooter>
           </div>
           <PurchasePostDialog open={postOpen} onConfirm={post} onCancel={() => setPostOpen(false)} />

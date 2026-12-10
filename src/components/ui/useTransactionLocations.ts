@@ -24,7 +24,7 @@ export function useTransactionLocations(capability: Capability) {
   const writable = Boolean(context && !context.isAllBranches && !context.isAllLocations && context.activeLocation);
   const defaultId = writable ? (locations.find(l => l.id === context?.activeLocationId) ??
     locations.find(l => l.isDefault) ?? locations[0])?.id ?? '' : '';
-  return { locations, defaultId, writable, loading, error: error || (!loading && !writable ?
+  return { locations, defaultId, activeId: context?.activeLocationId, writable, loading, error: error || (!loading && !writable ?
     'Select an individual stock location in the application header.' : !loading && !locations.length ?
     'No authorized location supports this transaction.' : '') };
 }

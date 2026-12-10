@@ -218,7 +218,7 @@ export class InventoryTransactionRepository {
         WHERE t.shopId = ? AND t.branchId IN (SELECT value FROM json_each(?))
           AND t.stockLocationId IN (SELECT value FROM json_each(?))
           AND t.productId = ?
-          AND l.allowSales = 1
+          AND l.isActive = 1 AND l.allowSales = 1
           AND l.locationType NOT IN ('DAMAGED_LOCATION', 'QUARANTINE_LOCATION', 'DAMAGED', 'TRANSIT')
       `).get(shopId, this.branchBindings(shopId), locJson, productId) as { quantityOnHand: number };
       return row.quantityOnHand ?? 0;

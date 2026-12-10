@@ -173,6 +173,7 @@ export interface POSCustomerSelection {
 }
 
 export interface POSDraftViewModel {
+  stockLocationId?: string | null;
   id: string;
   shopId: string;
   customerId: string;

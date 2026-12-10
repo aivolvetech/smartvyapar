@@ -122,6 +122,7 @@ export default function SalesOrderModule({
   const [form, setForm] = useState<SalesOrderInput>(emptyOrder);
   const locationContext = useTransactionLocations('allowSales');
   const locationValid = locationContext.writable && locationContext.locations.some(l => l.id === form.stockLocationId);
+  const formValid = locationValid && Boolean(form.retailerCode.trim() && form.reference.trim() && form.orderDate && form.lines.length && form.lines.every(l => l.productCode.trim() && l.uom.trim() && Number.isFinite(l.quantity) && l.quantity > 0));
   useEffect(() => {
     if (route === 'FORM' && !details && !form.stockLocationId && locationContext.defaultId) {
       setForm(previous => ({ ...previous, stockLocationId: locationContext.defaultId }));
@@ -348,6 +349,7 @@ export default function SalesOrderModule({
   }
 
   function selectProductForLine(index: number, productCode: string, product?: ProductLookupRecord) {
+    setStockRefresh(v => v + 1);
     const defaultUom =
       product?.baseUnit?.shortName ||
       product?.units?.find((u) => u.isBaseUnit)?.shortName ||
@@ -486,7 +488,7 @@ export default function SalesOrderModule({
 
   function save(event: FormEvent, postInvoiceAfterSave = false) {
     event.preventDefault();
-    if (!locationValid) { setError('Select an authorized fulfillment stock location.'); return; }
+    if (!formValid) { setError('Select customer, fulfillment location, order reference, date and valid product lines.'); return; }
     void perform(async () => {
       const saved = await call<SalesOrderDetail>({ action: 'save', id: details?.id, input: form });
       if (postInvoiceAfterSave && saved.status === 'DRAFT') {
@@ -976,7 +978,7 @@ export default function SalesOrderModule({
                   />
                 </FormField>
                 <FormField label="Fulfillment Stock Location" required>
-                  <Select value={form.stockLocationId || ''} disabled={locationContext.loading || !locationContext.writable} onChange={(e) => { setQuote(undefined); setQuotedProducts(new Map()); update({ stockLocationId: e.target.value }); }}>
+                  <Select required value={form.stockLocationId || ''} disabled={locationContext.loading || !locationContext.writable} onChange={(e) => { setQuote(undefined); setQuotedProducts(new Map()); update({ stockLocationId: e.target.value }); }}>
                     <option value="">Select fulfillment location</option>
                     {locationContext.locations.map(l => <option key={l.id} value={l.id}>{l.name} ({l.code})</option>)}
                   </Select>
@@ -1197,9 +1199,9 @@ export default function SalesOrderModule({
               right={
                 <>
                   <Button onClick={() => navigate('LIST')}>Cancel</Button>
-                  <Button type="submit" disabled={busy || !locationValid || !(details ? canEdit : canCreate)}>Save Draft</Button>
+                  <Button type="submit" disabled={busy || !formValid || !(details ? canEdit : canCreate)}>Save Draft</Button>
                   {!orderEntryOnly && (
-                    <Button variant="primary" disabled={busy || !locationValid} onClick={(e) => save(e as unknown as FormEvent, true)}>
+                    <Button variant="primary" disabled={busy || !formValid} onClick={(e) => save(e as unknown as FormEvent, true)}>
                       <CheckCircle2 size={15} />
                       <span>Convert to Invoice</span>
                     </Button>

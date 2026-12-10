@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { AlertTriangle, ClipboardList, CreditCard, PauseCircle, Save, Trash2, UserPlus } from 'lucide-react';
 import UPIQRCode from './UPIQRCode';
 import { HsnGstSummaryCard } from '../ui';
+import { useTransactionLocations } from '../ui/useTransactionLocations';
 import { buildHsnGstSummary, DEFAULT_FREIGHT_CONFIG, type FreightConfig } from '../../../shared/models/freight';
 
 interface Props {
@@ -11,7 +12,10 @@ interface Props {
 }
 
 export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoiceLoaded }: Props) {
+  const location = useTransactionLocations('allowSales');
   const [draft, setDraft] = useState<any>(null);
+  const activeLocation = location.locations.find(l => l.id === location.activeId);
+  const locationValid = location.writable && Boolean(activeLocation) && (!draft?.stockLocationId || draft.stockLocationId === activeLocation?.id);
   const [shop, setShop] = useState<any>(null);
   const [customers, setCustomers] = useState<any[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
@@ -341,30 +345,27 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
 
   // Search products
   useEffect(() => {
-    if (!draft) return;
+    setSearchResults([]);
+    if (!draft || !locationValid || !searchQuery.trim()) return;
+    let active = true;
     const t = setTimeout(async () => {
-      if (!searchQuery.trim()) {
-        setSearchResults([]);
-        return;
-      }
-      const res = await (window as any).smartVyapar.searchPOSProducts({
-        shopId,
-        query: searchQuery.trim(),
-        customerId: selectedCustomerId,
-        draftDate: draft.invoiceDate
-      });
-      if (res.success) {
-        setSearchResults(res.data.items || []);
-      }
+      try {
+        const res = await window.smartVyapar.searchPOSProducts({
+          shopId, query: searchQuery.trim(), customerId: selectedCustomerId || undefined, draftDate: draft.invoiceDate
+        });
+        if (!active) return;
+        if (res.success && res.data) setSearchResults(res.data.items || []);
+        else setError(res.error || 'Could not load location stock.');
+      } catch (err) { if (active) setError(err instanceof Error ? err.message : 'Could not load location stock.'); }
     }, 200);
-    return () => clearTimeout(t);
-  }, [searchQuery, selectedCustomerId, draft?.invoiceDate]);
+    return () => { active = false; clearTimeout(t); };
+  }, [searchQuery, selectedCustomerId, draft?.invoiceDate, draft?.id, location.activeId, locationValid]);
 
   // Handle barcode scanning
   const handleBarcodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const val = barcodeInput.trim();
-    if (!val || !draft) return;
+    if (!val || !draft || !locationValid) return;
     setError('');
     try {
       const res = await (window as any).smartVyapar.resolvePOSProductByBarcode({
@@ -455,7 +456,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
 
   // Add Product to Cart from Search Results
   const handleAddProduct = async (productId: string, price: number) => {
-    if (!draft) return;
+    if (!draft || !locationValid) return;
     setError('');
     resetPayments();
 
@@ -999,10 +1000,12 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
     return false;
   });
 
-  const isCheckoutDisabled = isCartEmpty || hasStockValidationError || hasInvalidQuantity || hasInvalidDiscount;
+  const isCheckoutDisabled = !locationValid || !selectedCustomerId || isCartEmpty || hasStockValidationError || hasInvalidQuantity || hasInvalidDiscount;
 
   // Resolve human-readable checkout disabled reason
   const getCheckoutBlockReason = (): string => {
+    if (!locationValid) return 'Select the authorized fulfillment stock location in the header. Resume saved bills at their original location.';
+    if (!selectedCustomerId) return 'Select a customer.';
     if (isCartEmpty) return 'Cart is empty.';
     if (hasStockValidationError) {
       const blockedItem = draft?.cart?.lines?.find((line: any) => line.productTypeSnapshot === 'GOODS' && line.quantity > line.advisoryStock);
@@ -1026,7 +1029,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
 
   // Persist post sale transaction
   const handlePostSale = async () => {
-    if (!draft) return;
+    if (!draft || isCheckoutDisabled) return;
     setPosting(true);
     setError('');
     try {
@@ -1205,6 +1208,10 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
           </button>
         </div>
 
+        <div className="sv-card" style={{ padding: '10px 16px' }}>
+          <strong>Fulfillment Stock Location *</strong>: {activeLocation?.name || 'Select a selling location in the header'}
+          {!locationValid && <p role="alert" style={{ color: '#b91c1c' }}>{location.error || 'Choose the original authorized selling location for this bill.'}</p>}
+        </div>
         {/* Product Catalog Lookup */}
         <div className="card-surface" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '1rem', background: 'var(--bg-surface)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
           <input
@@ -1227,7 +1234,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
                 >
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
                     <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.9rem' }}>{p.productName}</span>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Stock: {p.currentStock} {p.unitName}</span>
+                    <span style={{ fontSize: '0.75rem', color: !p.trackInventory ? '#64748b' : p.currentStock > 0 ? '#15803d' : '#b91c1c', fontWeight: 600 }}>Stock: {p.trackInventory ? p.currentStock : '—'} {p.trackInventory ? p.unitName : ''}</span>
                   </div>
                   <span style={{ color: 'var(--color-primary)', fontWeight: 700 }}>Rs {p.sellingPrice.toFixed(2)}</span>
                 </div>

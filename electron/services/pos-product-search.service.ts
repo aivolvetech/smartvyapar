@@ -1,4 +1,4 @@
-import { inventoryReadBranchIds, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import { inventoryReadBranchIds, inventoryReadLocationIds, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { getDatabaseConnection } from '../database/database-connection';
 import { POSProductSearchResult, POSProductResult } from '../../shared/types/pos';
 import { SalesPriceResolutionService } from './sales-price-resolution.service';
@@ -102,12 +102,15 @@ export class POSProductSearchService {
 
     // Batch load stock
     const stockRows = db.prepare(`
-      SELECT productId, COALESCE(SUM(quantity), 0) AS quantityOnHand
-      FROM InventoryTransaction
-      WHERE shopId = ? AND productId IN (${placeholders})
-        AND branchId IN (SELECT value FROM json_each(?))
-      GROUP BY productId
-    `).all(input.shopId, ...productIds, JSON.stringify(inventoryReadBranchIds(input.shopId, this.scope))) as any[];
+      SELECT t.productId, COALESCE(SUM(t.quantity), 0) AS quantityOnHand
+      FROM InventoryTransaction t JOIN StockLocation l ON l.id = t.stockLocationId
+      WHERE t.shopId = ? AND t.productId IN (${placeholders})
+        AND t.branchId IN (SELECT value FROM json_each(?))
+        AND t.stockLocationId IN (SELECT value FROM json_each(?))
+        AND l.isActive = 1 AND l.allowSales = 1
+        AND l.locationType NOT IN ('DAMAGED_LOCATION','QUARANTINE_LOCATION','DAMAGED','TRANSIT')
+      GROUP BY t.productId
+    `).all(input.shopId, ...productIds, JSON.stringify(inventoryReadBranchIds(input.shopId, this.scope)), JSON.stringify(inventoryReadLocationIds(input.shopId, this.scope))) as any[];
 
     const stockMap = new Map<string, number>();
     for (const r of stockRows) {

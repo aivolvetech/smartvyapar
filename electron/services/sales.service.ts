@@ -358,6 +358,7 @@ export class SalesService {
       id: invoice.id,
       shopId: invoice.shopId,
       customerId: invoice.customerId,
+      stockLocationId: invoice.stockLocationId,
       draftReference: invoice.draftReference,
       invoiceDate: invoice.invoiceDate,
       dueDate: invoice.dueDate,
@@ -1889,6 +1890,7 @@ export class SalesService {
     const invoice: any = {
       shopId,
       branchId: inventoryWriteBranchId(shopId, this.scope),
+      stockLocationId: inventoryWriteLocationId(shopId, this.scope, 'allowSales'),
       placeOfSupply,
       customerId,
       invoiceDate: new Date().toISOString().slice(0, 10),
