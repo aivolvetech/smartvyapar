@@ -140,6 +140,7 @@ import ReportLayout from './components/reports/ReportLayout';
 import { REPORT_IDS } from '../shared/models/report-workspace';
 import DmsDashboard from './components/reports/DmsDashboard';
 import DmsUsersModule from './components/settings/DmsUsersModule';
+import StockLocationsView from './components/settings/StockLocationsView';
 import NumberSeriesSettings from './components/settings/NumberSeriesSettings';
 import InvoiceSettingsView from './components/settings/InvoiceSettingsView';
 import AccountsModule from './components/accounts/AccountsModule';
@@ -1088,6 +1089,30 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
     }
   };
 
+  const handleSelectLocation = async (locationId: string) => {
+    if (!branchContext || locationId === branchContext.activeLocationId || branchBusy) return;
+    setBranchBusy(true);
+    try {
+      const res = await window.smartVyapar.selectStockLocationContext(locationId);
+      if (!res.success || !res.data) {
+        setToast({ type: 'error', message: res.error || 'Could not switch stock location.' });
+        return;
+      }
+      setBranchContext(res.data);
+      setBranchSwitchKey((v) => v + 1);
+      setToast({
+        type: 'success',
+        message: res.data.isAllLocations
+          ? 'Switched to All Locations (Read-Only Inventory).'
+          : `Active stock location switched to ${res.data.activeLocation?.name || 'Godown'}.`,
+      });
+    } catch (err) {
+      setToast({ type: 'error', message: err instanceof Error ? err.message : 'Could not switch stock location.' });
+    } finally {
+      setBranchBusy(false);
+    }
+  };
+
   const navigateDms = (route: DmsRouteId) => {
     setReturnInvoiceId(undefined);
     setDmsRoute(route);
@@ -1650,6 +1675,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
               dbConnected={dbStatus?.state === 'CONNECTED'}
               branchContext={branchContext}
               onSelectBranch={(branchId) => void handleSelectBranch(branchId)}
+              onSelectLocation={(locationId) => void handleSelectLocation(locationId)}
               branchBusy={branchBusy}
               financialYearStartMonth={shop?.companyProfile?.financialYearStartMonth}
             />
@@ -1808,6 +1834,17 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
             />
           )}
           {dmsRoute === 'masters-price-books' && <PriceBooksView />}
+          {dmsRoute === 'masters-stock-locations' && (
+            <StockLocationsView
+              canCreate={has('stockLocations.create')}
+              canEdit={has('stockLocations.edit')}
+              canActivate={has('stockLocations.activate')}
+              canDeactivate={has('stockLocations.deactivate')}
+              canSetDefault={has('stockLocations.setDefault')}
+              canExport={has('stockLocations.export')}
+              onLocationsChanged={() => void refreshBranchContext()}
+            />
+          )}
           {dmsRoute === 'masters-brands' && <BrandManager />}
           {dmsRoute === 'masters-categories' && <CategoryManager />}
           {dmsRoute === 'masters-units' && <UnitManager />}

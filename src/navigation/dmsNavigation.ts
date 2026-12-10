@@ -44,6 +44,7 @@ export type DmsRouteId =
   | 'masters-units'
   | 'masters-tax'
   | 'masters-states'
+  | 'masters-stock-locations'
   | 'reports-sales'
   | 'reports-purchase'
   | 'reports-stock'
@@ -155,6 +156,7 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
       { id: 'masters-units', label: 'Units', group: 'Masters', description: 'Units of measure and decimal precision.' },
       { id: 'masters-tax', label: 'GST & Tax', group: 'Masters', description: 'View configured GST slabs and seeded tax rates.' },
       { id: 'masters-states', label: 'States', group: 'Masters', description: 'GST state codes and place-of-supply master.', statusTag: 'Pending' },
+      { id: 'masters-stock-locations', label: 'Stock Locations', group: 'Masters', description: 'Manage godowns, warehouses, retail outlets, return and damaged stock locations.' },
     ],
   },
   {
@@ -214,6 +216,7 @@ export function routeFeature(route: DmsRouteId): FeatureId {
   if (route === 'masters-suppliers') return 'suppliers';
   if (route === 'masters-schemes') return 'schemes';
   if (route === 'masters-price-books') return 'priceBooks';
+  if (route === 'masters-stock-locations') return 'stockLocations';
   if (route.startsWith('masters-')) return 'products';
   if (route === 'settings-company') return 'companyProfile';
   if (route === 'settings-company-workspaces') return 'companyWorkspace';

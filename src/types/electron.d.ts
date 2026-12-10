@@ -1,7 +1,18 @@
 import type { ProductBookRate, ReportDocument, ReportPage, ReportReference, ReportRequest } from '../../shared/models/report-workspace';
 import type { IPCResponse } from '../../shared/types/ipc';
 import type { ReturnableInvoice, ReturnInvoiceOption, SalesReturn, SalesReturnFilter, SalesReturnInput, SalesReturnSummary } from '../../shared/models/sales-return';
-import type { Branch, BranchContextState, BranchCreateInput, BranchFilter, BranchUpdateInput, StockLocation } from '../../shared/models/branch';
+import type {
+  Branch,
+  BranchContextState,
+  BranchCreateInput,
+  BranchFilter,
+  BranchUpdateInput,
+  StockLocation,
+  StockLocationCreateInput,
+  StockLocationDetail,
+  StockLocationFilter,
+  StockLocationUpdateInput,
+} from '../../shared/models/branch';
 
 export interface ReportWorkspaceElectronApi {
   readReportWorkspace(input: ReportRequest): Promise<IPCResponse<ReportPage>>;
@@ -29,5 +40,11 @@ export interface BranchElectronApi {
   toggleBranchActive(id: string, isActive: boolean): Promise<IPCResponse<Branch>>;
   getBranchContext(): Promise<IPCResponse<BranchContextState | null>>;
   selectBranchContext(branchId: string): Promise<IPCResponse<BranchContextState>>;
-  listStockLocations(branchId?: string): Promise<IPCResponse<StockLocation[]>>;
+  listStockLocations(branchIdOrFilter?: string | StockLocationFilter): Promise<IPCResponse<StockLocation[]>>;
+  getStockLocationDetail(id: string): Promise<IPCResponse<StockLocationDetail>>;
+  createStockLocation(input: StockLocationCreateInput): Promise<IPCResponse<StockLocation>>;
+  updateStockLocation(id: string, input: StockLocationUpdateInput): Promise<IPCResponse<StockLocation>>;
+  toggleStockLocationActive(id: string, isActive: boolean): Promise<IPCResponse<StockLocation>>;
+  setDefaultStockLocation(id: string): Promise<IPCResponse<StockLocation>>;
+  selectStockLocationContext(locationId: string): Promise<IPCResponse<BranchContextState>>;
 }

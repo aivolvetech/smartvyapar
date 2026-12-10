@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Building2, ChevronDown, ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Building2, ChevronDown, ChevronRight, LogOut, MapPin, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import type { BranchContextState } from '../../../shared/models/branch';
 
 export function AppShell({
@@ -165,6 +165,7 @@ export function TopHeader({
   dbConnected = true,
   branchContext,
   onSelectBranch,
+  onSelectLocation,
   branchBusy = false,
   financialYearStartMonth = 4,
 }: {
@@ -176,6 +177,7 @@ export function TopHeader({
   dbConnected?: boolean;
   branchContext?: BranchContextState | null;
   onSelectBranch?: (branchId: string) => void;
+  onSelectLocation?: (locationId: string) => void;
   branchBusy?: boolean;
   financialYearStartMonth?: number;
 }) {
@@ -215,6 +217,27 @@ export function TopHeader({
               ))}
               {branchContext.canSelectAllBranches && branchContext.branches.length > 1 && (
                 <option value="ALL">All Branches (Consolidated Preview)</option>
+              )}
+            </select>
+          </div>
+        )}
+        {branchContext && (branchContext.locations.length > 0 || branchContext.isAllLocations) && (
+          <div className="sv-header-branch" title="Active Stock Location Context">
+            <MapPin size={14} aria-hidden="true" />
+            <select
+              aria-label="Active Stock Location"
+              className="sv-header-branch-select"
+              value={branchContext.activeLocationId || (branchContext.isAllLocations ? 'ALL_LOCATIONS' : '')}
+              disabled={branchBusy || !onSelectLocation || branchContext.isAllBranches}
+              onChange={(e) => onSelectLocation?.(e.target.value)}
+            >
+              {branchContext.locations.map((loc) => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.name} ({loc.code}){loc.isDefault ? ' • Default' : ''}
+                </option>
+              ))}
+              {branchContext.canSelectAllLocations && (branchContext.locations.length > 1 || branchContext.isAllBranches) && (
+                <option value="ALL_LOCATIONS">All Locations (Read-Only)</option>
               )}
             </select>
           </div>
