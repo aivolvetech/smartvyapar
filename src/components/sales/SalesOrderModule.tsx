@@ -1227,6 +1227,13 @@ export default function SalesOrderModule({
               actions={
                 <>
                   <BackToListButton label="Back to Orders" onClick={() => navigate('LIST')} />
+                  {(!capabilities || capabilities.includes('documents.print')) && (['preview', 'download', 'print'] as const).map(mode => (
+                    <Button key={mode} disabled={busy} onClick={() => void perform(async () => {
+                      const response = await window.smartVyapar.outputSalesOrder(details.id, mode);
+                      if (!response.success) throw new Error(response.error || 'Document action failed.');
+                      if (response.data?.completed && mode === 'download') setToast('Sales Order PDF saved.');
+                    })}>{mode === 'preview' ? 'Preview PDF' : mode === 'download' ? 'Download PDF' : 'Print'}</Button>
+                  ))}
                   {details.invoiceId && onCreateReturn && ['INVOICED', 'DISPATCHED', 'CLOSED'].includes(details.status) && (
                     <Button onClick={() => onCreateReturn(details.invoiceId!)}>Create Sales Return</Button>
                   )}

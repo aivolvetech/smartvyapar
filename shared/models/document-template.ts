@@ -42,3 +42,11 @@ export function documentWatermark(status: string, settings: DocumentTemplateSett
     text: settings.watermarkText, color: settings.watermarkColor, opacity: settings.watermarkOpacity,
   } : null;
 }
+
+export type DocumentOutputMode = 'preview' | 'download' | 'print';
+export type DocumentSettingsScope = 'company' | 'branch';
+export interface DocumentSettingsState {
+  settings: DocumentTemplateSettings;
+  inherited: boolean;
+  branchName: string | null;
+}

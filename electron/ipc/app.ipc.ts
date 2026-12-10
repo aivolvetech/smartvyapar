@@ -3,9 +3,12 @@ import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse, AppInfo } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
 
+import { registerDocumentIpc } from './document.ipc';
+
 const appService = new AppService();
 
 export function registerAppIpc() {
+  registerDocumentIpc();
   handleBusinessIpc(IPC_CHANNELS.APP_GET_INFO, async (event): Promise<IPCResponse<AppInfo>> => {
     if (!isTrustedSender(event)) {
       return { success: false, error: 'Access denied: Untrusted application frame.' };

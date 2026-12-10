@@ -238,6 +238,9 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   cancelSale: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.POS_CANCEL_SALE, input),
   getSalesDashboardSummary: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.SALES_DASHBOARD, input),
   printWindow: (payload: { html: string }) => ipcRenderer.invoke(IPC_CHANNELS.PRINT_WINDOW, payload),
+  getDocumentSettings: (scope: import('../../shared/models/document-template').DocumentSettingsScope) => ipcRenderer.invoke(IPC_CHANNELS.DOCUMENT_SETTINGS_GET, scope),
+  saveDocumentSettings: (scope: import('../../shared/models/document-template').DocumentSettingsScope, settings: import('../../shared/models/document-template').DocumentTemplateSettings) => ipcRenderer.invoke(IPC_CHANNELS.DOCUMENT_SETTINGS_SAVE, {scope, settings}),
+  outputSalesOrder: (id: string, mode: import('../../shared/models/document-template').DocumentOutputMode) => ipcRenderer.invoke(IPC_CHANNELS.DOCUMENT_ORDER_OUTPUT, {id, mode}),
 
   // Data Management (Phase 6.6.2)
   exportBusinessData: (scope: string) => ipcRenderer.invoke(IPC_CHANNELS.DATA_EXPORT, { scope }),

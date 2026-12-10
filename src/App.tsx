@@ -90,6 +90,9 @@ declare global {
       cancelSale(input: any): Promise<IPCResponse<any>>;
       getSalesDashboardSummary(input: any): Promise<IPCResponse<any>>;
       printWindow(payload: { html: string }): Promise<IPCResponse<any>>;
+      getDocumentSettings(scope: import('../shared/models/document-template').DocumentSettingsScope): Promise<IPCResponse<import('../shared/models/document-template').DocumentSettingsState>>;
+      saveDocumentSettings(scope: import('../shared/models/document-template').DocumentSettingsScope, settings: import('../shared/models/document-template').DocumentTemplateSettings): Promise<IPCResponse<import('../shared/models/document-template').DocumentSettingsState>>;
+      outputSalesOrder(id: string, mode: import('../shared/models/document-template').DocumentOutputMode): Promise<IPCResponse<{completed: boolean}>>;
 
       // Data Management (Phase 6.6.2)
       exportBusinessData(scope: string): Promise<IPCResponse<any>>;
@@ -144,6 +147,7 @@ import DmsUsersModule from './components/settings/DmsUsersModule';
 import StockLocationsView from './components/settings/StockLocationsView';
 import NumberSeriesSettings from './components/settings/NumberSeriesSettings';
 import InvoiceSettingsView from './components/settings/InvoiceSettingsView';
+import DocumentSettingsView from './components/settings/DocumentSettingsView';
 import AccountsModule from './components/accounts/AccountsModule';
 import CommercialNotesModule from './components/accounts/CommercialNotesModule';
 import { WorkspaceHeader, WorkspacePage } from './components/workspace/Workspace';
@@ -1934,6 +1938,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           )}
           {dmsRoute === 'settings-users' && <DmsUsersModule onFeaturesSaved={setDisabledFeatures} currentUsername={username} />}
           {dmsRoute === 'settings-number-series' && <NumberSeriesSettings />}
+          {dmsRoute === 'settings-pdf' && <DocumentSettingsView key={branchContext?.activeBranch?.id ?? 'all'} readOnly={!has('documents.manageSettings')} />}
           {dmsRoute === 'settings-invoice' && shop && (
             <InvoiceSettingsView shop={shop} onSaved={(updated) => setShop(updated)} />
           )}

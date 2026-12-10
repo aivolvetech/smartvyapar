@@ -59,6 +59,7 @@ export type DmsRouteId =
   | 'settings-company'
   | 'settings-branches'
   | 'settings-users'
+  | 'settings-pdf'
   | 'settings-invoice'
   | 'settings-number-series'
   | 'settings-import'
@@ -183,6 +184,7 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
       { id: 'settings-company-workspaces', label: 'Company Workspaces', group: 'Settings', description: 'Create and switch isolated encrypted company workspaces.' },
       { id: 'settings-branches', label: 'Branch Management', group: 'Settings', description: 'Create and manage branches, stock locations, and branch addresses within this company.' },
       { id: 'settings-users', label: 'Users & Permissions', group: 'Settings', description: 'Manage local DMS operators, roles, and passwords.' },
+      { id: 'settings-pdf', label: 'PDF & Print Settings', group: 'Settings', description: 'Customize Sales Order document branding and watermarks.' },
       { id: 'settings-invoice', label: 'Invoice Settings', group: 'Settings', description: 'Configure freight tax treatment, SAC, UOM, and invoice preferences.' },
       { id: 'settings-number-series', label: 'Number Series', group: 'Settings', description: 'Configure invoice prefix, financial year code, and sequence length (e.g. INPA/2526/00001).' },
       { id: 'settings-import', label: 'Import Master Data', group: 'Settings', description: 'Bulk import products, customers, and suppliers from CSV/Excel.' },

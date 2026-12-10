@@ -499,6 +499,9 @@ export const IPC_CHANNELS = {
   // DB
   DB_STATUS: 'db:status',
   PRINT_WINDOW: 'app:printWindow',
+  DOCUMENT_SETTINGS_GET: 'documents:settings:get',
+  DOCUMENT_SETTINGS_SAVE: 'documents:settings:save',
+  DOCUMENT_ORDER_OUTPUT: 'documents:order:output',
   // Unit of Measure
   UNIT_LIST:   'unit:list',
   UNIT_CREATE: 'unit:create',
