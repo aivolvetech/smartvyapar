@@ -81,6 +81,7 @@ declare global {
       resumeSalesInvoice(id: string): Promise<IPCResponse<any>>;
       deleteDraftSalesInvoice(id: string): Promise<IPCResponse<any>>;
       getSalesHistory(filter: any): Promise<IPCResponse<any>>;
+      searchPOSProducts(input: import('../shared/types/pos').POSProductSearchInput): Promise<IPCResponse<import('../shared/types/pos').POSProductSearchResult>>;
       receiveCustomerPayment(input: import('../shared/types/ipc').ReceiveCustomerPaymentInput): Promise<IPCResponse<import('../shared/models/sales').SalesInvoiceDetail>>;
       recordCustomerPayment(input: import('../shared/types/ipc').RecordCustomerPaymentInput): Promise<IPCResponse<import('../shared/models/customer').CustomerLedgerEntry>>;
       getCustomerPaymentOptions(id: string): Promise<IPCResponse<import('../shared/types/ipc').CustomerPaymentOptions>>;
