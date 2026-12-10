@@ -1,0 +1,44 @@
+/** Offline document presentation configuration; never changes transaction values. */
+export interface DocumentTemplateSettings {
+  watermarkEnabled: boolean;
+  watermarkText: string;
+  watermarkColor: string;
+  watermarkOpacity: number;
+  watermarkRotation: number;
+  watermarkFontSize: number;
+  showWeight: boolean;
+  showLogo: boolean;
+}
+export const DEFAULT_DOCUMENT_TEMPLATE: Readonly<DocumentTemplateSettings> = Object.freeze({
+  watermarkEnabled: true, watermarkText: 'SALES ORDER', watermarkColor: '#245A91',
+  watermarkOpacity: 10, watermarkRotation: 35, watermarkFontSize: 65, showWeight: true, showLogo: true,
+});
+export function validateDocumentTemplate(input: unknown): DocumentTemplateSettings {
+  if (!input || typeof input !== 'object') throw new Error('Invalid document settings.');
+  const v = input as Record<string, unknown>;
+  const flag = (key: string): boolean => {
+    const value = v[key];
+    if (typeof value !== 'boolean') throw new Error('Invalid ' + key);
+    return value;
+  };
+  const bounded = (key: string, min: number, max: number): number => {
+    const value = v[key];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw new Error('Invalid ' + key);
+    return value;
+  };
+  if (typeof v.watermarkText !== 'string' || v.watermarkText.length > 60) throw new Error('Watermark text must be at most 60 characters.');
+  if (typeof v.watermarkColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v.watermarkColor)) throw new Error('Invalid watermark color.');
+  return {
+    watermarkEnabled: flag('watermarkEnabled'), watermarkText: v.watermarkText.trim(),
+    watermarkColor: v.watermarkColor, watermarkOpacity: bounded('watermarkOpacity', 3, 30),
+    watermarkRotation: bounded('watermarkRotation', 0, 60), watermarkFontSize: bounded('watermarkFontSize', 25, 90),
+    showWeight: flag('showWeight'), showLogo: flag('showLogo'),
+  };
+}
+export function documentWatermark(status: string, settings: DocumentTemplateSettings) {
+  if (status === 'CANCELLED') return { text: 'CANCELLED', color: '#DC2626', opacity: 22 };
+  if (status === 'DRAFT') return { text: 'DRAFT', color: '#64748B', opacity: 18 };
+  return settings.watermarkEnabled && settings.watermarkText ? {
+    text: settings.watermarkText, color: settings.watermarkColor, opacity: settings.watermarkOpacity,
+  } : null;
+}
