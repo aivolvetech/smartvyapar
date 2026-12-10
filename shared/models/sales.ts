@@ -14,6 +14,8 @@ export type SalesInvoiceDiscountType = 'NONE' | 'PERCENT' | 'AMOUNT';
 export interface SalesInvoice {
   id: string;
   branchId?: string;
+  stockLocationId?: string | null;
+  stockLocationName?: string | null;
   taxIdentitySnapshot?: {
     sellerGstin: string | null;
     sellerStateCode: string | null;

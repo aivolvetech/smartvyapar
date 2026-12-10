@@ -154,6 +154,8 @@ export interface PurchaseInvoice {
   id: string;
   branchId?: string;
   branchName?: string;
+  stockLocationId?: string | null;
+  stockLocationName?: string | null;
   shopId: string;
   supplierId: string;
   purchaseNumber: string;
@@ -201,6 +203,7 @@ export interface PurchaseLineInput {
 
 export interface PurchaseDraftInput {
   supplierId: string;
+  stockLocationId?: string;
   supplierInvoiceNumber?: string;
   invoiceDate: string;
   dueDate?: string;
@@ -228,6 +231,8 @@ export interface PurchaseListItem {
   id: string;
   branchId?: string;
   branchName?: string;
+  stockLocationId?: string | null;
+  stockLocationName?: string | null;
   purchaseNumber: string;
   supplierId: string;
   supplierName: string;

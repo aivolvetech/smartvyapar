@@ -12,6 +12,7 @@ export interface SalesReturnFilter {
 
 export interface SalesReturnInput {
   salesInvoiceId: string;
+  stockLocationId?: string | null;
   returnDate: string;
   reason: string;
   notes: string;
@@ -65,6 +66,8 @@ export interface ReturnableInvoice extends ReturnInvoiceOption {
 
 export interface SalesReturnSummary {
   id: string;
+  stockLocationId?: string | null;
+  stockLocationName?: string | null;
   returnNumber: string | null;
   salesInvoiceId: string;
   invoiceNumber: string;

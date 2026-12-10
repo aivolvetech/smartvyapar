@@ -86,4 +86,18 @@ export interface DmsReport {
   supplierProductSales: SupplierProductSaleRow[];
   aging: DmsReportValue[];
   paymentModes: DmsReportValue[];
+  totalStockLocations?: number;
+  activeStockLocations?: number;
+  sellableStockValue?: number;
+  nonSellableStockValue?: number;
+  locationStockBreakdown?: {
+    locationId: string;
+    locationCode: string;
+    locationName: string;
+    branchName: string;
+    locationType: string;
+    isSellable: boolean;
+    stockQuantity: number;
+    stockValue: number;
+  }[];
 }

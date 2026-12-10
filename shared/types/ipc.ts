@@ -629,6 +629,12 @@ export const IPC_CHANNELS = {
   BRANCH_CONTEXT_GET: 'branch:contextGet',
   BRANCH_CONTEXT_SELECT: 'branch:contextSelect',
   STOCK_LOCATION_LIST: 'stockLocation:list',
+  STOCK_LOCATION_DETAIL: 'stockLocation:detail',
+  STOCK_LOCATION_CREATE: 'stockLocation:create',
+  STOCK_LOCATION_UPDATE: 'stockLocation:update',
+  STOCK_LOCATION_TOGGLE_ACTIVE: 'stockLocation:toggleActive',
+  STOCK_LOCATION_SET_DEFAULT: 'stockLocation:setDefault',
+  STOCK_LOCATION_CONTEXT_SELECT: 'stockLocation:contextSelect',
 } as const;
 
 export type IpcChannel = typeof IPC_CHANNELS[keyof typeof IPC_CHANNELS];

@@ -3,8 +3,13 @@ export type SalesOrderStatus = 'DRAFT' | 'CONFIRMED' | 'INVOICED' | 'DISPATCHED'
 
 /** Backend-resolved scope. This type is never accepted in an IPC request. */
 export interface SalesOrderScope {
-  /** Trusted branch selection; omitted for historical internal callers. */
-  branchScope?: { readonly branchIds: readonly string[]; readonly writeBranchId: string | null };
+  /** Trusted branch and location selection; omitted for historical internal callers. */
+  branchScope?: {
+    readonly branchIds: readonly string[];
+    readonly writeBranchId: string | null;
+    readonly locationIds?: readonly string[];
+    readonly writeLocationId?: string | null;
+  };
   ownerUserIds?: string[];
   customerIds?: string[];
 }
@@ -21,6 +26,7 @@ export interface SalesOrderLineInput {
 
 export interface SalesOrderInput {
   retailerCode: string;
+  stockLocationId?: string | null;
   reference: string;
   orderDate: string;
   deliveryDate?: string;
@@ -46,6 +52,8 @@ export interface SalesOrderSummary {
   id: string;
   branchId?: string;
   branchName?: string | null;
+  stockLocationId?: string | null;
+  stockLocationName?: string | null;
   reference: string;
   retailerCode: string;
   retailerName: string;

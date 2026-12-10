@@ -26,6 +26,7 @@ export interface InventoryTransaction {
   id: string;
   shopId: string;
   branchId?: string;
+  stockLocationId?: string;
   productId: string;
   transactionType: InventoryTransactionType;
   quantity: number;
@@ -69,6 +70,8 @@ export interface InventoryMovementListItem {
   id: string;
   branchId?: string;
   branchName?: string;
+  stockLocationId?: string;
+  stockLocationName?: string;
   productId: string;
   productCode: string;
   productName: string;
@@ -156,6 +159,7 @@ export interface PostOpeningStockInput {
   reason?: string;
   notes?: string;
   occurredAt?: string;
+  stockLocationId?: string;
 }
 
 export interface CreateInventoryAdjustmentInput {
@@ -166,6 +170,7 @@ export interface CreateInventoryAdjustmentInput {
   reason: string;
   notes?: string;
   occurredAt?: string;
+  stockLocationId?: string;
 }
 
 export interface PostDamageInput {
@@ -174,6 +179,7 @@ export interface PostDamageInput {
   reason: string;
   notes?: string;
   occurredAt?: string;
+  stockLocationId?: string;
 }
 
 export interface PostExpiryInput {
@@ -182,6 +188,7 @@ export interface PostExpiryInput {
   expiryDate: string;
   reason: string;
   notes?: string;
+  stockLocationId?: string;
 }
 
 export interface PostLossInput {
@@ -190,6 +197,7 @@ export interface PostLossInput {
   reason: string;
   notes?: string;
   occurredAt?: string;
+  stockLocationId?: string;
 }
 
 export interface ReverseInventoryTransactionInput {
