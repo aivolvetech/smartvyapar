@@ -2,7 +2,7 @@ import { calculateLineWeight } from '../../shared/models/weight';
 import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import { randomUUID } from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
-import { inventoryWriteBranchId, legacyInventoryBranchId } from '../database/repositories/inventory-branch-scope';
+import { inventoryWriteBranchId } from '../database/repositories/inventory-branch-scope';
 import { CustomerRepository } from '../database/repositories/customer.repository';
 import { ProductRepository } from '../database/repositories/product.repository';
 import { SalesOrderRepository } from '../database/repositories/sales-order.repository';
@@ -20,7 +20,7 @@ import { SalesService } from './sales.service';
 const transitions: Record<SalesOrderStatus, SalesOrderStatus[]> = {
   DRAFT: ['INVOICED', 'CONFIRMED', 'CANCELLED'],
   CONFIRMED: ['INVOICED', 'CANCELLED'],
-  INVOICED: [],
+  INVOICED: ['DISPATCHED'],
   DISPATCHED: ['CLOSED'],
   CLOSED: [],
   CANCELLED: [],
@@ -51,7 +51,7 @@ export class SalesOrderService {
 
   preview(input: SalesOrderInput, existingId?: string, pricingDate = input.orderDate, scope: SalesOrderScope = {}) {
     const shopId = this.shopId();
-    this.requireLegacyWrite(shopId, scope);
+    inventoryWriteBranchId(shopId, scope.branchScope);
     if (existingId) this.orders.get(shopId, existingId, scope);
     const inventory = new InventoryService(scope.branchScope);
     const customer = this.customers.findByNormalizedCode(shopId, input.retailerCode.trim().toLowerCase());
@@ -74,8 +74,7 @@ export class SalesOrderService {
       if (!placeOfSupply) {
         throw new Error(`Invalid Place of Supply "${input.placeOfSupply}". Choose a valid Indian state or GST code.`);
       }
-    } else if (customer.state) {
-      placeOfSupply = resolvePlaceOfSupply(customer.state);
+
     }
     if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > 500) {
       throw new Error('An order must contain 1 to 500 lines.');
@@ -153,7 +152,7 @@ export class SalesOrderService {
       }
     });
     const freightAmount = Math.round(Math.max(0, Number(input.freightAmount ?? 0)) * 100) / 100;
-    const calculated = new SalesService(scope.branchScope).calculatePOSCartInMem(shopId, customer.id, cart, 'NONE', 0, freightAmount, lines);
+    const calculated = new SalesService(scope.branchScope).calculatePOSCartInMem(shopId, customer.id, cart, 'NONE', 0, freightAmount, lines, placeOfSupply);
     lines.forEach((line, i) => { line.amount = calculated.lines[i].lineTotal; });
     const totalPaise = Math.round(calculated.grandTotal * 100);
     if (!Number.isSafeInteger(totalPaise) || totalPaise < 0) throw new Error('Order total is outside the supported range.');
@@ -198,14 +197,14 @@ export class SalesOrderService {
           freightTaxAmount: preview.freightTaxAmount,
           roundOff: preview.roundOff,
         },
-        preview.totalPaise, preview.lines, !!id, actorUserId, actor);
+        preview.totalPaise, preview.lines, !!id, actorUserId, actor, inventoryWriteBranchId(preview.shopId, scope.branchScope));
       return this.get(orderId, scope);
     }).immediate();
   }
 
   advance(id: string, status: SalesOrderStatus, actor = 'Desktop', reason?: string, actorUserId?: string, scope: SalesOrderScope = {}) {
     return getDatabaseConnection().transaction(() => {
-      this.requireLegacyWrite(this.shopId(), scope);
+      inventoryWriteBranchId(this.shopId(), scope.branchScope);
       const order = this.get(id, scope);
       if (!transitions[order.status].includes(status)) throw new Error('Invalid order status transition.');
       const cancellationReason = status === 'CANCELLED' && typeof reason === 'string' ? reason.trim() : '';
@@ -223,7 +222,7 @@ export class SalesOrderService {
         due.setUTCDate(due.getUTCDate() + preview.customer.paymentTermsDays);
         const updated = sales.saveDraftFromPOS(draft.id, {
           customerId: preview.customer.id, invoiceDate: date, dueDate: due.toISOString().slice(0, 10),
-          invoiceDiscountType: 'NONE', invoiceDiscountValue: 0,
+          invoiceDiscountType: 'NONE', invoiceDiscountValue: 0, placeOfSupply: preview.placeOfSupply,
           freightAmount: preview.freightAmount,
           notes: `Order ${order.reference}${order.notes ? '\n' + order.notes : ''}`, lines: preview.cart,
         }, preview.lines.map((line, index) => ({
@@ -240,13 +239,6 @@ export class SalesOrderService {
       this.orders.advance(id, status, invoiceId, actor, cancellationReason || null, actorUserId);
       return this.get(id, scope);
     }).immediate();
-  }
-
-  // Until invoice, ledger and tax posting are branch-enabled, do not accept secondary writes.
-  private requireLegacyWrite(shopId: string, scope: SalesOrderScope): void {
-    if (inventoryWriteBranchId(shopId, scope.branchScope) !== legacyInventoryBranchId(shopId)) {
-      throw new Error('Sales posting is not yet enabled for this branch.');
-    }
   }
 
   private shopId(): string {

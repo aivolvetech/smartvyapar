@@ -5,6 +5,8 @@ export function mapRowToSalesInvoice(row: any): SalesInvoice {
     id: row.id,
     shopId: row.shopId,
     branchId: row.branchId,
+    taxIdentitySnapshot: row.taxIdentitySnapshot ? JSON.parse(row.taxIdentitySnapshot) : null,
+    placeOfSupply: row.placeOfSupply ?? null,
     customerId: row.customerId,
     draftReference: row.draftReference,
     invoiceNumber: row.invoiceNumber || null,

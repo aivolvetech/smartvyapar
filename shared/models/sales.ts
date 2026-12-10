@@ -14,6 +14,13 @@ export type SalesInvoiceDiscountType = 'NONE' | 'PERCENT' | 'AMOUNT';
 export interface SalesInvoice {
   id: string;
   branchId?: string;
+  taxIdentitySnapshot?: {
+    sellerGstin: string | null;
+    sellerStateCode: string | null;
+    customerGstin: string | null;
+    placeOfSupply: string | null;
+  } | null;
+  placeOfSupply?: string | null;
   shopId: string;
   customerId: string;
   draftReference: string;
@@ -127,6 +134,7 @@ export interface DraftSalesInvoiceLineInput {
 
 // Editable draft header + lines save payload structure
 export interface DraftSalesInvoiceInput {
+  placeOfSupply?: string | null;
   customerId: string;
   invoiceDate: string;
   dueDate: string | null;

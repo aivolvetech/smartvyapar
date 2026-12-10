@@ -20,7 +20,7 @@ export default function DesktopRoot() {
   const [collapsed, setCollapsed] = useState(false);
   const [branchContext, setBranchContext] = useState<BranchContextState | null>(null);
   const [branchBusy, setBranchBusy] = useState(false);
-  const [bankingPage, setBankingPage] = useState<'banking' | 'accounts'>('banking');
+  const [bankingPage, setBankingPage] = useState<'banking' | 'accounts' | 'salesOrders'>('banking');
   const api = window.smartVyapar;
   useEffect(() => {
     if (!api?.dmsSession) {
@@ -264,7 +264,7 @@ export default function DesktopRoot() {
         >
           {tabs.map(tab => <SidebarItem key={tab.id} icon={tab.icon} label={tab.label}
             collapsed={collapsed} active={activeTab?.id === tab.id}
-            onClick={() => { if (tab.id !== 'salesOrders') setBankingPage(tab.id); }} />)}
+            onClick={() => setBankingPage(tab.id)} />)}
 
         </Sidebar>
       }
@@ -282,10 +282,8 @@ export default function DesktopRoot() {
       }
     >
       {error && <p role="alert">{error}</p>}
-      {!activeTab || branchContext?.supportsLegacyOperations !== true
-        ? <PageHeader title="Workspace view unavailable" description={branchContext?.supportsLegacyOperations === false
-          ? 'Existing transactions are available only in the Main Branch.'
-          : 'No transaction workspace is available for this account or branch.'} />
+      {!activeTab || !branchContext
+        ? <PageHeader title="Workspace view unavailable" description="No transaction workspace is available for this account or branch." />
         : <div key={branchContext.activeBranchId}>
           {activeTab.id === 'banking' && <BankingModule capabilities={effective} assignedAccountsOnly={user.assignedBankAccountsOnly} />}
           {activeTab.id === 'accounts' && <AccountsModule parties={accountParties} />}

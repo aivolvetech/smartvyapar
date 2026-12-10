@@ -9,6 +9,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
 import { getDmsSession } from '../services/dms-session.service';
+import { resolveSalesOrderScope } from '../services/sales-order-scope.service';
 import { logError } from '../utils/logger';
 
 export function isTrustedSender(event: IpcMainInvokeEvent): boolean {
@@ -73,6 +74,31 @@ const branchInventoryWrites = new Set<string>([
   IPC_CHANNELS.INVENTORY_POST_LOSS, IPC_CHANNELS.INVENTORY_REVERSE,
 ]);
 
+const branchSalesReads = new Set<string>([
+  IPC_CHANNELS.SALES_HISTORY, IPC_CHANNELS.SALES_GET_DRAFT, IPC_CHANNELS.SALES_LIST_DRAFTS,
+  IPC_CHANNELS.SALES_DASHBOARD, IPC_CHANNELS.POS_SEARCH_PRODUCTS, IPC_CHANNELS.POS_RESOLVE_BARCODE,
+  IPC_CHANNELS.POS_LIST_HELD, IPC_CHANNELS.POS_GET_DRAFT,
+  IPC_CHANNELS.SALES_RETURN_LIST, IPC_CHANNELS.SALES_RETURN_GET,
+  IPC_CHANNELS.SALES_RETURN_SEARCH_INVOICES, IPC_CHANNELS.SALES_RETURN_RETURNABLE_INVOICE,
+  IPC_CHANNELS.CUSTOMER_LEDGER, IPC_CHANNELS.CUSTOMER_OUTSTANDING, IPC_CHANNELS.CUSTOMER_PAYMENT_OPTIONS,
+]);
+const branchSalesWrites = new Set<string>([
+  IPC_CHANNELS.SALES_CREATE_DRAFT, IPC_CHANNELS.SALES_SAVE_DRAFT, IPC_CHANNELS.SALES_HOLD_BILL,
+  IPC_CHANNELS.SALES_RESUME_BILL, IPC_CHANNELS.SALES_DELETE_DRAFT,
+  IPC_CHANNELS.POS_REPRICE_CART, IPC_CHANNELS.POS_CREATE_DRAFT, IPC_CHANNELS.POS_SAVE_DRAFT,
+  IPC_CHANNELS.POS_ADD_LINE, IPC_CHANNELS.POS_UPDATE_LINE, IPC_CHANNELS.POS_REMOVE_LINE,
+  IPC_CHANNELS.POS_HOLD_BILL, IPC_CHANNELS.POS_RESUME_BILL, IPC_CHANNELS.POS_DELETE_DRAFT,
+  IPC_CHANNELS.POS_POST_SALE, IPC_CHANNELS.POS_CALCULATE_CART, IPC_CHANNELS.POS_RECEIVE_PAYMENT,
+  IPC_CHANNELS.POS_CANCEL_SALE, IPC_CHANNELS.SALES_RETURN_CREATE_DRAFT, IPC_CHANNELS.SALES_RETURN_UPDATE_DRAFT,
+  IPC_CHANNELS.SALES_RETURN_DELETE_DRAFT, IPC_CHANNELS.SALES_RETURN_POST, IPC_CHANNELS.SALES_RETURN_CANCEL,
+  IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT,
+]);
+const salesMasterReads = new Set<string>([
+  IPC_CHANNELS.CUSTOMER_LIST, IPC_CHANNELS.CUSTOMER_GET_BY_ID, IPC_CHANNELS.PRODUCT_LIST,
+  IPC_CHANNELS.PRODUCT_GET_BY_ID, IPC_CHANNELS.PRODUCT_GET_BY_BARCODE, IPC_CHANNELS.UNIT_LIST,
+  IPC_CHANNELS.TAX_RATE_LIST,
+]);
+
 export function handleBusinessIpc(
   channel: string,
   listener: Parameters<typeof ipcMain.handle>[1],
@@ -113,6 +139,27 @@ export function handleBusinessIpc(
       } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : 'Inventory branch authorization is unavailable.' };
       }
+    } else if (branchSalesReads.has(channel) || branchSalesWrites.has(channel) || salesMasterReads.has(channel) ||
+        channel === IPC_CHANNELS.SALES_ORDER || channel === IPC_CHANNELS.SALES_ORDER_CSV ||
+        channel === IPC_CHANNELS.DMS_COMMERCIAL_NOTES || (channel === IPC_CHANNELS.DMS_ACCOUNTS && args[0]?.party === 'customer')) {
+      try {
+        const write = branchSalesWrites.has(channel) || channel === IPC_CHANNELS.SALES_ORDER_CSV ||
+          (channel === IPC_CHANNELS.SALES_ORDER && !['list', 'get'].includes(args[0]?.action)) ||
+          (channel === IPC_CHANNELS.DMS_COMMERCIAL_NOTES && args[0]?.action !== 'list');
+        const scope = branchContextService.requireInventoryScope(event.sender.id, write);
+        if (write && args[0]?.branchId !== undefined && args[0].branchId !== scope.writeBranchId) {
+          throw new Error('Requested branch does not match the active branch.');
+        }
+        const user = session.user!;
+        const visibility = resolveSalesOrderScope(user);
+        if (visibility.customerIds !== undefined && channel === IPC_CHANNELS.CUSTOMER_GET_BY_ID &&
+            !visibility.customerIds.includes(args[0])) throw new Error('This customer is outside your access.');
+        if ((visibility.ownerUserIds !== undefined || visibility.customerIds !== undefined) &&
+            (branchSalesReads.has(channel) || branchSalesWrites.has(channel) || channel === IPC_CHANNELS.DMS_ACCOUNTS) &&
+            !(user.roleTemplate === 'POS_CASHIER' && channel.startsWith('pos:'))) {
+          throw new Error('This operation requires branch-wide sales visibility.');
+        }
+      } catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Sales branch authorization is unavailable.' }; }
     } else if (channel === IPC_CHANNELS.BANKING_WORKSPACE) {
       try { branchContextService.requireInventoryScope(event.sender.id, args[0]?.action !== 'list'); }
       catch (error) { return { success:false,error:error instanceof Error ? error.message : 'Banking branch authorization is unavailable.' }; }
@@ -124,6 +171,10 @@ export function handleBusinessIpc(
             !featureAccessAllowed(session.user!, 'reports.viewProfitMargin') ||
             !featureAccessAllowed(session.user!, 'reports.viewStockValuation'))) {
           throw new Error('Financial report access is required.');
+        }
+        const visibility = resolveSalesOrderScope(session.user!);
+        if (visibility.ownerUserIds !== undefined || visibility.customerIds !== undefined) {
+          throw new Error('These reports require branch-wide sales visibility.');
         }
         branchContextService.requireInventoryScope(event.sender.id, false);
       } catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Report branch authorization is unavailable.' }; }
@@ -237,7 +288,9 @@ function bankingSensitiveAccess(channel: string, payload: unknown): Capability[]
     const party = typeof payload === 'object' && payload !== null ? (payload as { party?: unknown }).party : undefined;
     return party === 'customer' ? ['outstanding.customerBalance'] : ['outstanding.supplierBalance'];
   }
-  if (channel === IPC_CHANNELS.SALES_HISTORY || channel === IPC_CHANNELS.CUSTOMER_LEDGER || channel === IPC_CHANNELS.CUSTOMER_OUTSTANDING) {
+  if (channel === IPC_CHANNELS.SALES_HISTORY || channel === IPC_CHANNELS.CUSTOMER_LEDGER ||
+      channel === IPC_CHANNELS.CUSTOMER_OUTSTANDING || channel === IPC_CHANNELS.CUSTOMER_PAYMENT_OPTIONS ||
+      channel === IPC_CHANNELS.CUSTOMER_GET_BY_ID || channel === IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT) {
     return ['outstanding.customerBalance'];
   }
   if (channel === IPC_CHANNELS.SUPPLIER_OUTSTANDING || channel === IPC_CHANNELS.SUPPLIER_LIST || channel === IPC_CHANNELS.SUPPLIER_GET_BY_ID) return ['outstanding.supplierBalance'];

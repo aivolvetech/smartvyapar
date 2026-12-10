@@ -98,7 +98,7 @@ export class SalesOrderRepository {
     freightTaxTreatment?: string | null;
     freightTaxAmount?: number;
     roundOff?: number;
-  }, totalPaise: number, lines: SalesOrderLine[], editing: boolean, actorUserId?: string, actor?: string) {
+  }, totalPaise: number, lines: SalesOrderLine[], editing: boolean, actorUserId?: string, actor?: string, branchId?: string) {
     const db = getDatabaseConnection();
     const fields = [customerId, input.reference, input.orderDate, input.deliveryDate || null, input.salesperson || null,
       input.paymentTerms || null, input.placeOfSupply || null, Number(input.freightAmount ?? 0),
@@ -113,9 +113,9 @@ export class SalesOrderRepository {
     } else {
       db.prepare(`INSERT INTO SalesOrder (customerId, reference, orderDate, deliveryDate, salesperson, paymentTerms,
         placeOfSupply, freightAmount, freightTaxTreatment, freightTaxAmount, roundOff, notes, retailerDiscountPercent, totalPaise, id, shopId, status,
-        createdByUserId, ownerUserId, modifiedByUserId)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`)
-        .run(...fields, id, shopId, actorUserId ?? null, actorUserId ?? null, actorUserId ?? null);
+        createdByUserId, ownerUserId, modifiedByUserId, branchId)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?)`)
+        .run(...fields, id, shopId, actorUserId ?? null, actorUserId ?? null, actorUserId ?? null, branchId ?? null);
       this.recordEvent(id, 'DRAFT', actor ?? null);
     }
     const insert = db.prepare('INSERT INTO SalesOrderLine (orderId, position, productId, unitId, quantity, pricePaise, discountPercent, extraDiscountPercent, extraDiscountAmount, weight, weightUnit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');

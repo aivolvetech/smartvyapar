@@ -25,8 +25,8 @@ try {
   db.transaction(()=>db.exec(migration))();
   for (const table of tables) {
     assert.equal((db.prepare('SELECT branchId FROM '+table+' WHERE shopId=?').get('s') as {branchId:string}).branchId,'main');
-    assert.throws(()=>db.exec("UPDATE "+table+" SET branchId='remote' WHERE shopId='s'"),/cannot be changed/);
-    assert.throws(()=>db.exec("UPDATE "+table+" SET branchId=NULL WHERE shopId='s'"),/cannot be changed/);
+    assert.throws(()=>db.exec("UPDATE "+table+" SET branchId='remote' WHERE shopId='s'"),/cannot be changed|outside the transaction branch/);
+    assert.throws(()=>db.exec("UPDATE "+table+" SET branchId=NULL WHERE shopId='s'"),/cannot be changed|outside the transaction branch/);
   }
   assert.deepEqual(db.prepare("SELECT grandTotal FROM SalesInvoice WHERE id='i'").get(),{grandTotal:100});
   assert.deepEqual(db.prepare("SELECT debitAmount FROM CustomerLedgerEntry WHERE id='l'").get(),{debitAmount:100});
@@ -38,7 +38,7 @@ try {
   ];
   for(const [table,cols,values] of inserts) {
     for(const branch of ['remote','foreign','inactive']) {
-      assert.throws(()=>db.prepare('INSERT INTO '+table+'('+cols+',branchId) VALUES ('+values+',?)').run(branch),/historical branch/);
+      assert.throws(()=>db.prepare('INSERT INTO '+table+'('+cols+',branchId) VALUES ('+values+',?)').run(branch),/historical branch|outside the transaction branch/);
     }
     db.exec('INSERT INTO '+table+'('+cols+') VALUES ('+values+')');
     assert.equal((db.prepare('SELECT count(*) AS n FROM '+table+" WHERE shopId='s' AND branchId='main'").get() as {n:number}).n,2);

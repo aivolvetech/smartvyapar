@@ -95,39 +95,40 @@ export class SalesService {
   /**
    * Helper to calculate provisional totals for an invoice detail.
    */
-  /** Preserve historical tax behavior; secondary locations require their own tax identity. */
-  private isInterstate(invoice: Pick<SalesInvoice, 'shopId' | 'branchId'>, customer: any, shop: any): boolean {
+  private resolveTaxIdentity(invoice: Pick<SalesInvoice, 'shopId' | 'branchId' | 'placeOfSupply'>, customer: any, shop: any) {
     const branchId = invoice.branchId ?? inventoryWriteBranchId(invoice.shopId, this.scope);
-    if (branchId !== legacyInventoryBranchId(invoice.shopId)) {
-      const branch = getDatabaseConnection().prepare('SELECT profile FROM Branch WHERE id=? AND shopId=?')
-        .get(branchId, invoice.shopId) as { profile: string | null } | undefined;
-      if (!branch) throw new Error('Sales branch is unavailable.');
-      const profile = JSON.parse(branch.profile || '{}') as { gstNumber?: string; stateCode?: string };
-      const gst = profile.gstNumber?.trim().toUpperCase() || '';
-      const origin = resolvePlaceOfSupply(profile.stateCode || gst.slice(0, 2));
-      if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(gst) ||
+    const legacy = branchId === legacyInventoryBranchId(invoice.shopId);
+    const branch = getDatabaseConnection().prepare('SELECT profile FROM Branch WHERE id=? AND shopId=?')
+      .get(branchId, invoice.shopId) as { profile: string | null } | undefined;
+    if (!branch) throw new Error('Sales branch is unavailable.');
+    const profile = JSON.parse(branch.profile || '{}') as { gstNumber?: string; stateCode?: string };
+    const gst = (profile.gstNumber || (legacy ? shop?.gstNumber : null))?.trim().toUpperCase() || null;
+    const origin = resolvePlaceOfSupply(profile.stateCode || gst?.slice(0, 2));
+    const customerGstin = customer?.gstNumber?.trim().toUpperCase() || null;
+    const walkIn = customer?.isWalkIn || customer?.customerType === 'WALK_IN';
+    const destination = invoice.placeOfSupply ?? (customerGstin
+      ? resolvePlaceOfSupply(customerGstin.slice(0, 2))
+      : resolvePlaceOfSupply(customer?.state)) ?? (walkIn ? origin : null);
+    if (!legacy || profile.gstNumber || (profile.stateCode && gst)) {
+      if (!gst || !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(gst) ||
           !origin || origin.slice(0, 2) !== gst.slice(0, 2)) {
         throw new Error('Configure a valid GSTIN and matching state for the sales branch.');
       }
-      const destination = customer?.gstNumber
-        ? resolvePlaceOfSupply(customer.gstNumber.trim().slice(0, 2))
-        : resolvePlaceOfSupply(customer?.state);
-      if (!destination) {
-        if (customer?.isWalkIn || customer?.customerType === 'WALK_IN') return false;
-        throw new Error('Configure the customer state before calculating branch sales tax.');
-      }
-      return origin.slice(0, 2) !== destination.slice(0, 2);
+      if (!destination) throw new Error('Configure the customer state before calculating branch sales tax.');
     }
-    if (customer?.gstNumber && shop?.gstNumber) {
-      const from = shop.gstNumber.trim().substring(0, 2);
-      const to = customer.gstNumber.trim().substring(0, 2);
-      return Boolean(from && to && from !== to);
-    }
-    if (customer?.state && shop?.address) {
-      const state = customer.state.trim().toLowerCase();
-      return Boolean(state && !shop.address.trim().toLowerCase().includes(state));
-    }
-    return false;
+    if (invoice.placeOfSupply && !origin) throw new Error('Configure the seller state before choosing a place of supply.');
+    const fallbackState = customer?.state?.trim().toLowerCase();
+    return {
+      interState: origin && destination
+        ? origin.slice(0, 2) !== destination.slice(0, 2)
+        : Boolean(legacy && fallbackState && shop?.address && !shop.address.trim().toLowerCase().includes(fallbackState)),
+      snapshot: {
+        sellerGstin: gst,
+        sellerStateCode: origin?.slice(0, 2) ?? null,
+        customerGstin,
+        placeOfSupply: destination,
+      },
+    };
   }
 
   private calculateProvisionalTotals(
@@ -136,7 +137,7 @@ export class SalesService {
     customer: any,
     shop: any
   ): POSCart {
-    const interState = this.isInterstate(invoice, customer, shop);
+    const { interState } = this.resolveTaxIdentity(invoice, customer, shop);
 
     let subtotal = 0;
     let lineDiscountTotal = 0;
@@ -274,6 +275,8 @@ export class SalesService {
         taxableAmount: allocatedTaxableAmount,
         cgstAmount,
         sgstAmount,
+        igstAmount,
+        cessAmount,
         lineTotal,
         priceSource,
         advisoryStock,
@@ -301,9 +304,9 @@ export class SalesService {
         gstRate: cl.taxRateSnapshot || 0,
         taxableAmount: cl.taxableAmount,
         cgstAmount: cl.cgstAmount,
-        sgstAmount: 0,
-        igstAmount: 0,
-        cessAmount: 0,
+        sgstAmount: cl.sgstAmount,
+        igstAmount: cl.igstAmount ?? 0,
+        cessAmount: cl.cessAmount ?? 0,
       })),
     });
 
@@ -448,6 +451,10 @@ export class SalesService {
       invoice.invoiceDiscountType = input.invoiceDiscountType;
       invoice.invoiceDiscountValue = input.invoiceDiscountValue ?? 0;
       invoice.freightAmount = Number(input.freightAmount ?? invoice.freightAmount ?? 0);
+      if (input.placeOfSupply !== undefined) {
+        invoice.placeOfSupply = resolvePlaceOfSupply(input.placeOfSupply);
+        if (input.placeOfSupply && !invoice.placeOfSupply) throw new Error('Choose a valid place of supply.');
+      }
       invoice.notes = input.notes ? input.notes.trim() : null;
       invoice.updatedAt = now;
 
@@ -724,6 +731,10 @@ export class SalesService {
       invoice.invoiceDiscountType = input.invoiceDiscountType;
       invoice.invoiceDiscountValue = input.invoiceDiscountValue ?? 0;
       invoice.freightAmount = Number(input.freightAmount ?? invoice.freightAmount ?? 0);
+      if (input.placeOfSupply !== undefined) {
+        invoice.placeOfSupply = resolvePlaceOfSupply(input.placeOfSupply);
+        if (input.placeOfSupply && !invoice.placeOfSupply) throw new Error('Choose a valid place of supply.');
+      }
       invoice.notes = input.notes ? input.notes.trim() : null;
       invoice.updatedAt = now;
 
@@ -1458,7 +1469,7 @@ export class SalesService {
         throw new Error('EMPTY_CART');
       }
 
-      const interState = this.isInterstate(invoice, customer, shop);
+      const { interState, snapshot } = this.resolveTaxIdentity(invoice, customer, shop);
 
       let subtotalPaise = 0;
       let lineDiscountTotalPaise = 0;
@@ -1721,6 +1732,7 @@ export class SalesService {
       invoice.invoiceNumber = invoiceNumber;
       invoice.invoiceDate = today;
       invoice.status = 'POSTED';
+      invoice.taxIdentitySnapshot = snapshot;
       invoice.paymentStatus = paymentStatus;
       invoice.subtotal = subtotalPaise / 100;
       invoice.lineDiscountTotal = lineDiscountTotalPaise / 100;
@@ -1858,8 +1870,8 @@ export class SalesService {
     invoiceDiscountType: 'NONE' | 'PERCENT' | 'AMOUNT',
     invoiceDiscountValue: number,
     freightAmount = 0,
-    orderLines?: readonly SalesOrderInvoiceLine[],
-  ): any {
+    orderLines?: readonly SalesOrderInvoiceLine[], placeOfSupply?: string | null,
+  ): POSCart {
     const customer = this.customerRepo.findById(customerId);
     if (!customer) throw new Error('Customer not found');
     const shop = this.shopRepo.getShop();
@@ -1868,6 +1880,7 @@ export class SalesService {
     const invoice: any = {
       shopId,
       branchId: inventoryWriteBranchId(shopId, this.scope),
+      placeOfSupply,
       customerId,
       invoiceDate: new Date().toISOString().slice(0, 10),
       invoiceDiscountType,

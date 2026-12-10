@@ -9,10 +9,10 @@ import {
 import {
   SalesOrderDetail, SalesOrderInput, SalesOrderLine, SalesOrderLineInput, SalesOrderRequest, SalesOrderStatus, SalesOrderSummary,
 } from '../../../shared/models/sales-order';
+import type { POSCart } from '../../../shared/types/pos';
 import { SALES_CSV_COLUMNS } from '../../../shared/types/transaction-csv';
-import { resolvePlaceOfSupply } from '../../../shared/models/indian-states';
 import {
-  buildHsnGstSummary, calculateFreightAllocation, DEFAULT_FREIGHT_CONFIG, type FreightConfig,
+  buildHsnGstSummary, DEFAULT_FREIGHT_CONFIG, type FreightConfig,
 } from '../../../shared/models/freight';
 import TransactionCsvWizard from '../import/TransactionCsvWizard';
 import { saveCsv } from '../import/saveCsv';
@@ -32,7 +32,7 @@ const linePriceKey = (line: SalesOrderLineInput) =>
 const quoteRateKey = (order: SalesOrderInput, line: SalesOrderLineInput) =>
   JSON.stringify([order.retailerCode.trim().toLowerCase(), order.orderDate, linePriceKey(line)]);
 
-type Preview = { totalPaise: number; lines: SalesOrderLine[] };
+type Preview = { totalPaise: number; lines: SalesOrderLine[]; calculated: POSCart };
 
 function calculateOrderLineAmounts(line: SalesOrderLineInput, pricePaise: number, retailerDiscount = 0) {
   const percent = Math.min(100, (line.discountPercent ?? retailerDiscount) + (line.extraDiscountPercent ?? 0));
@@ -80,8 +80,10 @@ const emptyOrder = (): SalesOrderInput => ({
 });
 
 const actions: Partial<Record<SalesOrderStatus, [SalesOrderStatus, string][]>> = {
-  DRAFT: [['INVOICED', 'Convert to Invoice'], ['CANCELLED', 'Cancel Order']],
+  DRAFT: [['CONFIRMED', 'Confirm Order'], ['INVOICED', 'Convert to Invoice'], ['CANCELLED', 'Cancel Order']],
   CONFIRMED: [['INVOICED', 'Convert to Invoice'], ['CANCELLED', 'Cancel Order']],
+  INVOICED: [['DISPATCHED', 'Mark Dispatched']],
+  DISPATCHED: [['CLOSED', 'Close Order']],
 };
 
 type OrderTab = '' | 'DRAFT' | 'CONFIRMED' | 'INVOICED' | 'DISPATCHED' | 'CANCELLED';
@@ -144,7 +146,6 @@ export default function SalesOrderModule({
   const [customers, setCustomers] = useState<CustomerLookupRecord[]>([]);
   const [products, setProducts] = useState<ProductLookupRecord[]>([]);
   const [selectedCustomerOutstanding, setSelectedCustomerOutstanding] = useState<number | null>(null);
-  const [shopState, setShopState] = useState<string>('');
   const [shopFreightConfig, setShopFreightConfig] = useState<FreightConfig>(DEFAULT_FREIGHT_CONFIG);
 
   useEffect(() => {
@@ -182,7 +183,6 @@ export default function SalesOrderModule({
           setProducts(allProducts);
         }
         if (shopRes?.success && shopRes.data) {
-          if (shopRes.data.address) setShopState(shopRes.data.address);
           setShopFreightConfig({
             freightEnabled: shopRes.data.freightEnabled ?? true,
             freightTaxTreatment: shopRes.data.freightTaxTreatment ?? 'INCLUDED_IN_GOODS',
@@ -541,94 +541,21 @@ export default function SalesOrderModule({
     };
   }, [rows]);
 
-  const formTotals = useMemo(() => {
-    let subtotal = 0;
-    let discountTotal = 0;
-    const isInterstate = Boolean(
-      shopState && selectedCustomer?.state && shopState.toLowerCase() !== selectedCustomer.state.toLowerCase(),
-    );
-    const hsnInputs: {
-      hsnSac: string;
-      gstRate: number;
-      taxableAmount: number;
-      cgstAmount: number;
-      sgstAmount: number;
-      igstAmount: number;
-      cessAmount: number;
-    }[] = [];
-
-    form.lines.forEach((line, idx) => {
-      const { product: prod, gross, discount: disc, taxable, taxRate: taxPct } = orderLines[idx];
-      const lineTax = (taxable * taxPct) / 100;
-      const cgst = isInterstate ? 0 : lineTax / 2;
-      const sgst = isInterstate ? 0 : lineTax / 2;
-      const igst = isInterstate ? lineTax : 0;
-
-      subtotal += gross;
-      discountTotal += disc;
-      if (line.productCode) {
-        hsnInputs.push({
-          hsnSac: prod?.hsnSacCode || '—',
-          gstRate: taxPct,
-          taxableAmount: taxable,
-          cgstAmount: cgst,
-          sgstAmount: sgst,
-          igstAmount: igst,
-          cessAmount: 0,
-        });
-      }
-    });
-
-    const taxableTotal = Math.max(0, subtotal - discountTotal);
-    const freightAmount = Math.max(0, Number(form.freightAmount ?? 0));
-    let freightCgst = 0;
-    let freightSgst = 0;
-    let freightIgst = 0;
-    let freightTax = 0;
-
-    if (freightAmount > 0 && hsnInputs.length > 0 && shopFreightConfig.freightEnabled) {
-      try {
-        const alloc = calculateFreightAllocation({
-          freightAmount,
-          config: shopFreightConfig,
-          isInterstate,
-          lines: hsnInputs,
-        });
-        freightCgst = alloc.freightCgstAmount;
-        freightSgst = alloc.freightSgstAmount;
-        freightIgst = alloc.freightIgstAmount;
-        freightTax = alloc.freightTaxAmount;
-      } catch {
-        // Invalid freight config will be surfaced by backend preview
-      }
-    }
-
-    const baseGstTotal = hsnInputs.reduce((s, r) => s + r.cgstAmount + r.sgstAmount + r.igstAmount + r.cessAmount, 0);
-    const gstTotal = baseGstTotal + freightTax;
-    const rawTotal = taxableTotal + freightAmount + gstTotal;
-    const rounded = Math.round(rawTotal);
-    const roundOff = Math.round((rounded - rawTotal) * 100) / 100;
-    const grandTotal = currentQuote ? currentQuote.result.totalPaise / 100 : rounded;
-
-    const hsnRows = buildHsnGstSummary({
-      lines: hsnInputs,
-      freight: freightAmount > 0
-        ? {
-            freightAmount,
-            freightTaxTreatment: shopFreightConfig.freightTaxTreatment,
-            freightSacCode: shopFreightConfig.freightSacCode,
-            freightGstRate: shopFreightConfig.freightGstRate,
-            freightCgstAmount: freightCgst,
-            freightSgstAmount: freightSgst,
-            freightIgstAmount: freightIgst,
-            isInterstate,
-          }
-        : undefined,
-      config: shopFreightConfig,
-    });
-
-    return { subtotal, discountTotal, taxableTotal, freightAmount, freightTax, gstTotal, roundOff, grandTotal, isInterstate, hsnRows };
-  }, [form.lines, form.freightAmount, currentQuote, orderLines, shopState, selectedCustomer, shopFreightConfig]);
+  const formTotals = currentQuote?.result.calculated;
+  const formHsnRows = formTotals ? buildHsnGstSummary({
+    lines: formTotals.lines.map(line => ({
+      hsnSac: line.hsnSacCodeSnapshot || '',
+      gstRate: line.taxRateSnapshot || 0,
+      taxableAmount: line.taxableAmount,
+      cgstAmount: line.cgstAmount,
+      sgstAmount: line.sgstAmount,
+      igstAmount: line.igstAmount ?? 0,
+      cessAmount: line.cessAmount ?? 0,
+    })),
+    freight: { ...formTotals, freightAmount: formTotals.freightAmount ?? 0 },
+    config: shopFreightConfig,
+  }) : [];
+  const quoteAmount = (amount?: number) => amount === undefined ? '—' : currency.format(amount);
 
   const columns: DataColumn<SalesOrderSummary>[] = [
     {
@@ -934,11 +861,10 @@ export default function SalesOrderModule({
                     value={form.retailerCode}
                     onSelect={(code, cust) => {
                       const retDisc = cust?.defaultDiscountPercent ?? 0;
-                      const pos = resolvePlaceOfSupply(cust?.state) ?? '';
                       update({
                         retailerCode: code,
                         retailerDiscountPercent: retDisc,
-                        placeOfSupply: pos || form.placeOfSupply || '',
+                        placeOfSupply: '',
                         lines: form.lines.map((l) => ({ ...l, discountPercent: retDisc })),
                       });
                     }}
@@ -984,8 +910,8 @@ export default function SalesOrderModule({
                     }
                   />
                 </FormField>
-                <FormField label="State & Place of Supply">
-                  <Input readOnly value={selectedCustomer?.state || shopState || 'Local'} />
+                <FormField label="Customer State">
+                  <Input readOnly value={selectedCustomer?.state || '—'} />
                 </FormField>
                 <FormField label="Credit Limit">
                   <Input
@@ -1233,27 +1159,27 @@ export default function SalesOrderModule({
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginBottom: 24 }}>
               <HsnGstSummaryCard
-                rows={formTotals.hsnRows}
-                note="HSN / SAC breakdown includes configured freight treatment; authoritative totals are validated on save."
+                rows={formHsnRows}
+                note="HSN / SAC breakdown includes configured freight treatment."
               />
               <DocumentTotals
                 rows={[
                   ...(totalWeight ? [{ label: 'Total Weight', value: totalWeight }] : []),
-                  { label: 'Subtotal', value: currency.format(formTotals.subtotal) },
-                  { label: 'Discount', value: currency.format(formTotals.discountTotal) },
-                  { label: 'Taxable Amount', value: currency.format(formTotals.taxableTotal) },
-                  ...(formTotals.freightAmount > 0 ? [{ label: 'Freight Charges', value: currency.format(formTotals.freightAmount) }] : []),
-                  { label: 'Total GST', value: currency.format(formTotals.gstTotal) },
-                  { label: 'Round Off', value: currency.format(formTotals.roundOff) },
+                  { label: 'Subtotal', value: quoteAmount(formTotals?.subtotal) },
+                  { label: 'Discount', value: quoteAmount(formTotals?.lineDiscountTotal) },
+                  { label: 'Taxable Amount', value: quoteAmount(formTotals?.taxableAmount) },
+                  ...((formTotals?.freightAmount ?? 0) > 0 ? [{ label: 'Freight Charges', value: quoteAmount(formTotals?.freightAmount) }] : []),
+                  { label: 'Total GST', value: quoteAmount(formTotals && formTotals.cgstTotal + formTotals.sgstTotal + formTotals.igstTotal + formTotals.cessTotal) },
+                  { label: 'Round Off', value: quoteAmount(formTotals?.roundOff) },
                 ]}
-                grandTotalValue={currency.format(formTotals.grandTotal)}
+                grandTotalValue={quoteAmount(formTotals?.grandTotal)}
               />
             </div>
 
             <StickyActionFooter
               left={
                 <span style={{ fontSize: 13.5, color: '#475569' }}>
-                  Grand Total: <strong style={{ color: '#0F172A', fontSize: 16 }}>{currency.format(formTotals.grandTotal)}</strong>
+                  Grand Total: <strong style={{ color: '#0F172A', fontSize: 16 }}>{quoteAmount(formTotals?.grandTotal)}</strong>
                 </span>
               }
               right={

@@ -52,7 +52,7 @@ export function registerDmsSessionIpc() {
       if (session.user?.role !== 'ADMIN') throw new Error('Administrator access required.');
       const shop = new ShopRepository().getShop();
       if (!shop) throw new Error('Set up your company profile first.');
-      return { success: true, data: new CommercialNoteService().run(shop.id, session.user.username, request) };
+      return { success: true, data: new CommercialNoteService(branchContextService.requireInventoryScope(event.sender.id, request.action !== 'list')).run(shop.id, session.user.username, request) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Could not save the note.' };
     }
@@ -61,7 +61,7 @@ export function registerDmsSessionIpc() {
     try {
       const shop = new ShopRepository().getShop();
       if (!shop) return { success: false, error: 'Set up your company profile first.' };
-      return { success: true, data: new AccountsRepository(request.party === 'supplier' ? branchContextService.requireInventoryScope(_event.sender.id) : undefined).read(shop.id, request) };
+      return { success: true, data: new AccountsRepository(branchContextService.requireInventoryScope(_event.sender.id)).read(shop.id, request) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Could not load accounts.' };
     }

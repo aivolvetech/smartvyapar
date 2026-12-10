@@ -1,9 +1,12 @@
+import { inventoryReadBranchIds, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { getDatabaseConnection } from '../database/database-connection';
 import { POSProductSearchResult, POSProductResult } from '../../shared/types/pos';
 import { SalesPriceResolutionService } from './sales-price-resolution.service';
 import { resolveEffectiveNegativeStock } from './stock-policy';
 
 export class POSProductSearchService {
+  constructor(private readonly scope?: InventoryBranchScope) {}
+
   private priceResolutionService = new SalesPriceResolutionService();
 
   public searchPOSProducts(input: {
@@ -102,9 +105,9 @@ export class POSProductSearchService {
       SELECT productId, COALESCE(SUM(quantity), 0) AS quantityOnHand
       FROM InventoryTransaction
       WHERE shopId = ? AND productId IN (${placeholders})
-        AND branchId = (SELECT legacyBranchId FROM Shop WHERE id = InventoryTransaction.shopId)
+        AND branchId IN (SELECT value FROM json_each(?))
       GROUP BY productId
-    `).all(input.shopId, ...productIds) as any[];
+    `).all(input.shopId, ...productIds, JSON.stringify(inventoryReadBranchIds(input.shopId, this.scope))) as any[];
 
     const stockMap = new Map<string, number>();
     for (const r of stockRows) {

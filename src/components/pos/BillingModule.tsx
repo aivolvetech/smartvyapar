@@ -1273,6 +1273,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
                   <th>Taxable Amt</th>
                   <th>CGST</th>
                   <th>SGST</th>
+                  <th>IGST</th>
                   <th style={{ textAlign: 'right' }}>Line Total</th>
                   <th style={{ width: '40px' }}></th>
                 </tr>
@@ -1369,6 +1370,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
                       <td style={{ color: 'var(--text-primary)' }}>Rs {line.taxableAmount.toFixed(2)}</td>
                       <td style={{ color: 'var(--text-secondary)' }}>Rs {line.cgstAmount.toFixed(2)}</td>
                       <td style={{ color: 'var(--text-secondary)' }}>Rs {line.sgstAmount.toFixed(2)}</td>
+                      <td style={{ color: 'var(--text-secondary)' }}>Rs {(line.igstAmount ?? 0).toFixed(2)}</td>
                       <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--text-primary)' }}>Rs {line.lineTotal.toFixed(2)}</td>
                       <td>
                         <button
@@ -1385,7 +1387,7 @@ export default function BillingModule({ shopId, initialInvoiceId, onInitialInvoi
                 })}
                 {(!draft?.cart?.lines || draft.cart.lines.length === 0) && (
                   <tr>
-                    <td colSpan={11} style={{ textAlign: 'center', padding: '3rem 0', color: 'var(--text-muted)' }}>
+                    <td colSpan={12} style={{ textAlign: 'center', padding: '3rem 0', color: 'var(--text-muted)' }}>
                       Cart is empty. Add products or scan barcode (F2) to start.
                     </td>
                   </tr>

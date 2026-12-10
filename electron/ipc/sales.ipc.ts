@@ -12,9 +12,6 @@ import { SalesOrderRequest } from '../../shared/models/sales-order';
 import { getDmsSession } from '../services/dms-session.service';
 import { TransactionCsvRequest, TransactionCsvResult } from '../../shared/types/transaction-csv';
 
-const salesService = new SalesService();
-const barcodeResolutionService = new SalesBarcodeResolutionService();
-const productSearchService = new POSProductSearchService();
 const orders = new SalesOrderService();
 const ordersCsv = new SalesCsvService();
 
@@ -33,8 +30,8 @@ export function registerSalesIpc() {
         case 'get':
           return { success: true, data: orders.get(request.id, scope) };
         case 'preview': {
-          const { totalPaise, lines } = orders.preview(request.input, request.id, request.input.orderDate, scope);
-          return { success: true, data: { totalPaise, lines } };
+          const { totalPaise, lines, calculated } = orders.preview(request.input, request.id, request.input.orderDate, scope);
+          return { success: true, data: { totalPaise, lines, calculated } };
         }
         case 'save':
           return { success: true, data: orders.save(request.input, request.id, user.userId, user.username, scope) };
@@ -71,7 +68,7 @@ export function registerSalesIpc() {
       if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 200) {
         return { success: false, error: 'Invalid pagination.' };
       }
-      const result = salesService.listSalesHistory({
+      const result = new SalesService(branchContextService.requireInventoryScope(event.sender.id)).listSalesHistory({
         shopId,
         dateFrom: typeof payload.dateFrom === 'string' && payload.dateFrom ? payload.dateFrom : undefined,
         dateTo: typeof payload.dateTo === 'string' && payload.dateTo ? payload.dateTo : undefined,
@@ -97,7 +94,7 @@ export function registerSalesIpc() {
         return { success: false, error: 'Shop ID and Customer ID are required to create a draft.' };
       }
       logInfo('IPC Invoked: sales:createDraft');
-      const draft = salesService.createDraft(String(payload.shopId), String(payload.customerId));
+      const draft = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).createDraft(String(payload.shopId), String(payload.customerId));
       return { success: true, data: draft };
     } catch (err: any) {
       logError('IPC sales:createDraft failed', err);
@@ -118,7 +115,7 @@ export function registerSalesIpc() {
       }
       if (!id) return { success: false, error: 'Sales invoice ID is required.' };
       logInfo(`IPC Invoked: sales:getDraft for ID: ${id}`);
-      const detail = salesService.getDraft(id, shopId);
+      const detail = new SalesService(branchContextService.requireInventoryScope(event.sender.id)).getDraft(id, shopId);
       return { success: true, data: detail };
     } catch (err: any) {
       logError('IPC sales:getDraft failed', err);
@@ -132,7 +129,7 @@ export function registerSalesIpc() {
       const shopId = String(payload || '');
       if (!shopId) return { success: false, error: 'Shop ID is required to list drafts.' };
       logInfo(`IPC Invoked: sales:listDrafts for shop: ${shopId}`);
-      const list = salesService.listDrafts(shopId);
+      const list = new SalesService(branchContextService.requireInventoryScope(event.sender.id)).listDrafts(shopId);
       return { success: true, data: list };
     } catch (err: any) {
       logError('IPC sales:listDrafts failed', err);
@@ -150,7 +147,7 @@ export function registerSalesIpc() {
         return { success: false, error: 'Invalid draft payload.' };
       }
       logInfo(`IPC Invoked: sales:saveDraft for ID: ${id}`);
-      const updated = salesService.saveDraft(id, input);
+      const updated = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).saveDraft(id, input);
       return { success: true, data: updated };
     } catch (err: any) {
       logError('IPC sales:saveDraft failed', err);
@@ -171,7 +168,7 @@ export function registerSalesIpc() {
       }
       if (!id) return { success: false, error: 'Sales invoice ID is required.' };
       logInfo(`IPC Invoked: sales:holdBill for ID: ${id}`);
-      salesService.holdBill(id, shopId);
+      new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).holdBill(id, shopId);
       return { success: true, data: null };
     } catch (err: any) {
       logError('IPC sales:holdBill failed', err);
@@ -192,7 +189,7 @@ export function registerSalesIpc() {
       }
       if (!id) return { success: false, error: 'Sales invoice ID is required.' };
       logInfo(`IPC Invoked: sales:resumeBill for ID: ${id}`);
-      salesService.resumeBill(id, shopId);
+      new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).resumeBill(id, shopId);
       return { success: true, data: null };
     } catch (err: any) {
       logError('IPC sales:resumeBill failed', err);
@@ -213,7 +210,7 @@ export function registerSalesIpc() {
       }
       if (!id) return { success: false, error: 'Sales invoice ID is required.' };
       logInfo(`IPC Invoked: sales:deleteDraft for ID: ${id}`);
-      salesService.deleteDraft(id, shopId);
+      new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).deleteDraft(id, shopId);
       return { success: true, data: null };
     } catch (err: any) {
       logError('IPC sales:deleteDraft failed', err);
@@ -226,7 +223,7 @@ export function registerSalesIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload?.shopId) return { success: false, error: 'Shop ID is required.' };
-      const result = productSearchService.searchPOSProducts({
+      const result = new POSProductSearchService(branchContextService.requireInventoryScope(event.sender.id)).searchPOSProducts({
         shopId: String(payload.shopId),
         query: String(payload.query || ''),
         customerId: payload.customerId ? String(payload.customerId) : undefined,
@@ -247,7 +244,7 @@ export function registerSalesIpc() {
       if (!payload?.shopId || !payload?.barcode) {
         return { success: false, error: 'Shop ID and Barcode are required.' };
       }
-      const result = barcodeResolutionService.resolveProductByBarcode({
+      const result = new SalesBarcodeResolutionService(branchContextService.requireInventoryScope(event.sender.id)).resolveProductByBarcode({
         shopId: String(payload.shopId),
         barcode: String(payload.barcode),
         customerId: payload.customerId ? String(payload.customerId) : undefined,
@@ -265,7 +262,7 @@ export function registerSalesIpc() {
     try {
       if (!payload?.shopId) return { success: false, error: 'Shop ID is required.' };
       const user = getDmsSession(event.sender.id).user;
-      const list = salesService.listHeldBillsForPOS(String(payload.shopId),
+      const list = new SalesService(branchContextService.requireInventoryScope(event.sender.id)).listHeldBillsForPOS(String(payload.shopId),
         user?.roleTemplate === 'POS_CASHIER' ? user.userId : undefined);
       return { success: true, data: list };
     } catch (err: any) {
@@ -280,7 +277,7 @@ export function registerSalesIpc() {
       if (!payload?.invoiceId || !payload?.customerId) {
         return { success: false, error: 'Invoice ID and Customer ID are required.' };
       }
-      const result = salesService.repriceCartForCustomer(String(payload.invoiceId), String(payload.customerId));
+      const result = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).repriceCartForCustomer(String(payload.invoiceId), String(payload.customerId));
       return { success: true, data: result };
     } catch (err: any) {
       logError('IPC pos:repriceCart failed', err);
@@ -295,7 +292,7 @@ export function registerSalesIpc() {
         return { success: false, error: 'Shop ID and Customer ID are required.' };
       }
       const user = getDmsSession(event.sender.id).user;
-      const draft = salesService.createDraftForPOS(String(payload.shopId), String(payload.customerId),
+      const draft = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).createDraftForPOS(String(payload.shopId), String(payload.customerId),
         user?.roleTemplate === 'POS_CASHIER' ? user.userId : undefined);
       return { success: true, data: draft };
     } catch (err: any) {
@@ -310,7 +307,7 @@ export function registerSalesIpc() {
       const id = String(payload?.id || '');
       const shopId = payload?.shopId ? String(payload.shopId) : undefined;
       if (!id) return { success: false, error: 'Invoice ID is required.' };
-      const draft = salesService.getDraftForPOS(id, shopId);
+      const draft = new SalesService(branchContextService.requireInventoryScope(event.sender.id)).getDraftForPOS(id, shopId);
       return { success: true, data: draft };
     } catch (err: any) {
       logError('IPC pos:getDraft failed', err);
@@ -324,7 +321,7 @@ export function registerSalesIpc() {
       const id = String(payload?.id || '');
       const input = payload?.input;
       if (!id || !input) return { success: false, error: 'Invoice ID and input payload are required.' };
-      const updated = salesService.saveDraftFromPOS(id, input);
+      const updated = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).saveDraftFromPOS(id, input);
       return { success: true, data: updated };
     } catch (err: any) {
       logError('IPC pos:saveDraft failed', err);
@@ -338,7 +335,7 @@ export function registerSalesIpc() {
       const id = String(payload?.id || '');
       const input = payload?.input;
       if (!id || !input) return { success: false, error: 'Invoice ID and input line details are required.' };
-      const updated = salesService.addDraftLine(id, input);
+      const updated = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).addDraftLine(id, input);
       return { success: true, data: updated };
     } catch (err: any) {
       logError('IPC pos:addLine failed', err);
@@ -353,7 +350,7 @@ export function registerSalesIpc() {
       const lineId = String(payload?.lineId || '');
       const input = payload?.input;
       if (!id || !lineId || !input) return { success: false, error: 'Invoice ID, Line ID and input line details are required.' };
-      const updated = salesService.updateDraftLine(id, lineId, input);
+      const updated = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).updateDraftLine(id, lineId, input);
       return { success: true, data: updated };
     } catch (err: any) {
       logError('IPC pos:updateLine failed', err);
@@ -367,7 +364,7 @@ export function registerSalesIpc() {
       const id = String(payload?.id || '');
       const lineId = String(payload?.lineId || '');
       if (!id || !lineId) return { success: false, error: 'Invoice ID and Line ID are required.' };
-      const updated = salesService.removeDraftLine(id, lineId);
+      const updated = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).removeDraftLine(id, lineId);
       return { success: true, data: updated };
     } catch (err: any) {
       logError('IPC pos:removeLine failed', err);
@@ -381,7 +378,7 @@ export function registerSalesIpc() {
       const id = String(payload?.id || '');
       const shopId = payload?.shopId ? String(payload.shopId) : undefined;
       if (!id) return { success: false, error: 'Invoice ID is required.' };
-      salesService.holdBill(id, shopId);
+      new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).holdBill(id, shopId);
       return { success: true, data: null };
     } catch (err: any) {
       logError('IPC pos:holdBill failed', err);
@@ -395,7 +392,7 @@ export function registerSalesIpc() {
       const id = String(payload?.id || '');
       const shopId = payload?.shopId ? String(payload.shopId) : undefined;
       if (!id) return { success: false, error: 'Invoice ID is required.' };
-      const draft = salesService.resumeBillForPOS(id, shopId);
+      const draft = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).resumeBillForPOS(id, shopId);
       return { success: true, data: draft };
     } catch (err: any) {
       logError('IPC pos:resumeBill failed', err);
@@ -409,7 +406,7 @@ export function registerSalesIpc() {
       const id = String(payload?.id || '');
       const shopId = payload?.shopId ? String(payload.shopId) : undefined;
       if (!id) return { success: false, error: 'Invoice ID is required.' };
-      salesService.deleteDraft(id, shopId);
+      new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).deleteDraft(id, shopId);
       return { success: true, data: null };
     } catch (err: any) {
       logError('IPC pos:deleteDraft failed', err);
@@ -430,7 +427,7 @@ export function registerSalesIpc() {
       if (isNaN(version)) return { success: false, error: 'Version is required.' };
 
       logInfo(`IPC Invoked: pos:postSale for ID: ${id}`);
-      const posted = salesService.postSale(id, payments, version, paymentContext);
+      const posted = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).postSale(id, payments, version, paymentContext);
       return { success: true, data: posted };
     } catch (err: any) {
       logError('IPC pos:postSale failed', err);
@@ -446,7 +443,7 @@ export function registerSalesIpc() {
       if (!customerId) return { success: false, error: 'Customer ID is required.' };
       if (!Array.isArray(lines)) return { success: false, error: 'Lines must be an array.' };
 
-      const cart = salesService.calculatePOSCartInMem(shopId, customerId, lines, invoiceDiscountType || 'NONE', invoiceDiscountValue || 0, freightAmount || 0);
+      const cart = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).calculatePOSCartInMem(shopId, customerId, lines, invoiceDiscountType || 'NONE', invoiceDiscountValue || 0, freightAmount || 0);
       return { success: true, data: cart };
     } catch (err: any) {
       logError('IPC pos:calculateCart failed', err);
@@ -462,7 +459,7 @@ export function registerSalesIpc() {
       if (!paymentMode) return { success: false, error: 'Payment mode is required.' };
       if (amount === undefined) return { success: false, error: 'Amount is required.' };
 
-      const result = salesService.receiveCustomerPayment(invoiceId, paymentMode, amount, referenceNumber, paymentContext);
+      const result = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).receiveCustomerPayment(invoiceId, paymentMode, amount, referenceNumber, paymentContext);
       return { success: true, data: result };
     } catch (err: any) {
       logError('IPC pos:receivePayment failed', err);
@@ -478,7 +475,7 @@ export function registerSalesIpc() {
       if (!reason) return { success: false, error: 'Cancellation reason is required.' };
       if (version === undefined) return { success: false, error: 'Version is required.' };
 
-      const result = salesService.cancelSale(invoiceId, reason, Number(version), getDmsSession(event.sender.id).user?.username);
+      const result = new SalesService(branchContextService.requireInventoryScope(event.sender.id, true)).cancelSale(invoiceId, reason, Number(version), getDmsSession(event.sender.id).user?.username);
       return { success: true, data: result };
     } catch (err: any) {
       logError('IPC pos:cancelSale failed', err);
@@ -492,7 +489,7 @@ export function registerSalesIpc() {
       const { shopId, dateFrom, dateTo, rangeType } = payload || {};
       if (!shopId) return { success: false, error: 'Shop ID is required.' };
 
-      const result = salesService.getSalesDashboardSummary(shopId, { shopId, dateFrom, dateTo, rangeType });
+      const result = new SalesService(branchContextService.requireInventoryScope(event.sender.id)).getSalesDashboardSummary(shopId, { shopId, dateFrom, dateTo, rangeType });
       return { success: true, data: result };
     } catch (err: any) {
       logError('IPC sales:dashboard failed', err);

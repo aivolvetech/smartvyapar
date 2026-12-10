@@ -1,0 +1,320 @@
+import './mock-electron';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as XLSX from 'xlsx';
+import type { POSDraftViewModel } from '../shared/types/pos';
+import type { SalesInvoiceDetail } from '../shared/models/sales';
+import { IPC_CHANNELS } from '../shared/types/ipc';
+import { REPORT_VIEWS, type ReportId } from '../shared/models/report-workspace';
+import { CustomerLedgerService } from '../electron/services/customer-ledger.service';
+import { BackupService } from '../electron/database/backup/backup.service';
+import { RestoreService } from '../electron/database/backup/restore.service';
+import { closeDatabaseConnection, getDatabaseConnection } from '../electron/database/database-connection';
+import { initializeDatabase } from '../electron/database/database-initializer';
+import { AccountsRepository } from '../electron/database/repositories/accounts.repository';
+import { BranchRepository } from '../electron/database/repositories/branch.repository';
+import { DmsReportRepository } from '../electron/database/repositories/dms-report.repository';
+import { ReportWorkspaceRepository } from '../electron/database/repositories/report-workspace.repository';
+import { ShopRepository } from '../electron/database/repositories/shop.repository';
+import { SupplierRepository } from '../electron/database/repositories/supplier.repository';
+import { WindowsDpapiKeyProvider } from '../electron/security/windows-dpapi-key-provider';
+import { ALL_BRANCHES_ID, branchContextService } from '../electron/services/branch-context.service';
+import { CommercialNoteService } from '../electron/services/commercial-note.service';
+import { CustomerService } from '../electron/services/customer.service';
+import { DataExportService } from '../electron/services/data-export.service';
+import { DmsBankingService } from '../electron/services/dms-banking.service';
+import { changeCompanyPassword, loginCompany, manageDmsUsers, setupCompanyAdministrator } from '../electron/services/dms-session.service';
+import { InventoryService } from '../electron/services/inventory.service';
+import { ProductService } from '../electron/services/product.service';
+import { PurchaseService } from '../electron/services/purchase.service';
+import { SalesOrderService } from '../electron/services/sales-order.service';
+import { SalesReturnService } from '../electron/services/sales-return.service';
+import { SalesService } from '../electron/services/sales.service';
+
+async function main() {
+  const initialDirectory = process.cwd();
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-two-branch-dms-'));
+  const source = path.join(initialDirectory, 'prisma', 'migrations');
+  const migrations = path.join(workspace, 'prisma', 'migrations');
+  const activation = '20261210000100_sales_branch_activation';
+  try {
+    fs.cpSync(source, migrations, { recursive: true, filter: entry => !/^\d{14}_/.test(path.basename(entry)) || path.basename(entry) < activation });
+    process.chdir(workspace);
+    process.env.SMART_VYAPAR_TEST = 'true';
+    assert(await initializeDatabase());
+    const shop = new ShopRepository().createShop({
+      name: 'Branch integration company', phone: '9000000000', address: 'Pune, Maharashtra', gstNumber: '27AAAAA1111A1Z1',
+    });
+    const branches = new BranchRepository();
+    const mainBranch = branches.ensureMainBranchForShop(shop.id);
+    const remote = branches.create(shop.id, { code: 'B', name: 'Location B', profile: { gstNumber: '29AAAAA1111A1Z1', stateCode: '29' } });
+    const customer = new CustomerService().createCustomer({
+      name: 'Shared Retailer', customerCode: 'RETAILER', customerType: 'RETAIL', phone: '9000000001', state: 'Maharashtra',
+    });
+    const supplier = new SupplierRepository().create({ supplierCode: 'SUPPLIER', name: 'Shared Supplier', state: 'Maharashtra', gstNumber: '27BBBBB2222B2Z2' });
+    const tax = getDatabaseConnection().prepare('SELECT id FROM TaxRate WHERE rate=18 AND isActive=1 LIMIT 1').get() as { id: string };
+    assert(tax, 'Fixture requires the seeded 18% GST rate');
+    const product = await new ProductService().createProduct({
+      product: { productCode: 'BR-SALE', name: 'Shared Product', primaryUnitId: 'uom-pcs', productType: 'GOODS', trackInventory: true, taxRateId: tax.id },
+      barcodes: [], defaultPrice: { purchasePrice: 100, sellingPrice: 150, mrp: 200 },
+    });
+    getDatabaseConnection().prepare(`INSERT INTO SalesOrder (id, shopId, customerId, reference, orderDate, status, totalPaise)
+      VALUES ('historical-order', ?, ?, 'HISTORICAL', '2026-01-01', 'CANCELLED', 1000)`).run(shop.id, customer.id);
+    await closeDatabaseConnection();
+    fs.cpSync(source, migrations, { recursive: true });
+    assert(await initializeDatabase());
+    assert.equal(new SalesOrderService().get('historical-order').branchId, mainBranch.id);
+    const owner = setupCompanyAdministrator(1, 'owner', 'Integration-Owner-Password!').user!;
+    const orders = new SalesOrderService();
+    const date = new Date().toISOString().slice(0, 10);
+
+    function postBranch(branchId: string, label: string, quantity: number) {
+      branchContextService.selectBranch(1, branchId);
+      const scope = branchContextService.requireInventoryScope(1, true);
+      const purchase = new PurchaseService(scope);
+      const document = purchase.createPurchaseDraft({
+        supplierId: supplier.id, supplierInvoiceNumber: label, invoiceDate: date,
+        lines: [{ productId: product.id, quantity, unitPrice: 100, mrp: 200 }],
+      }).invoice;
+      purchase.postPurchase(document.id);
+      const orderScope = { branchScope: scope };
+      const input = {
+        retailerCode: customer.customerCode, reference: label, orderDate: date, placeOfSupply: '27',
+        lines: [{ productCode: product.productCode, uom: 'PCS', quantity: 2 }],
+      };
+      const draft = orders.save(input, undefined, owner.userId, owner.username, orderScope);
+      assert.equal(draft.branchId, branchId);
+      const edited = orders.save({ ...input, notes: 'Edited in branch' }, draft.id, owner.userId, owner.username, orderScope);
+      assert.equal(edited.notes, 'Edited in branch');
+      const confirmed = orders.advance(draft.id, 'CONFIRMED', owner.username, undefined, owner.userId, orderScope);
+      assert.equal(confirmed.status, 'CONFIRMED');
+      const posted = orders.advance(draft.id, 'INVOICED', owner.username, undefined, owner.userId, orderScope);
+      const sales = new SalesService(scope);
+      const detail = sales.getDraft(posted.invoiceId!);
+      assert.equal(detail.invoice.branchId, branchId);
+      assert.equal(detail.invoice.grandTotal * 100, confirmed.totalPaise);
+      if (branchId === mainBranch.id) {
+        const dispatched = orders.advance(draft.id, 'DISPATCHED', owner.username, undefined, owner.userId, orderScope);
+        assert.equal(dispatched.status, 'DISPATCHED');
+      }
+      assert.throws(() => orders.advance(draft.id, 'INVOICED', owner.username, undefined, owner.userId, orderScope));
+      assert.equal(new InventoryService(scope).getProductStock(product.id).quantityOnHand, quantity - 2);
+      return { scope, sales, detail, orderId: draft.id };
+    }
+
+    const a = postBranch(mainBranch.id, 'LOCATION-A', 12);
+    const b = postBranch(remote.id, 'LOCATION-B', 22);
+    assert(a.detail.invoice.cgstTotal > 0);
+    assert.equal(a.detail.invoice.cgstTotal, a.detail.invoice.sgstTotal);
+    assert.equal(a.detail.invoice.igstTotal, 0);
+    assert.equal(b.detail.invoice.cgstTotal, 0);
+    assert.equal(b.detail.invoice.sgstTotal, 0);
+    assert.equal(b.detail.invoice.igstTotal, a.detail.invoice.cgstTotal + a.detail.invoice.sgstTotal);
+    assert.equal(b.detail.invoice.placeOfSupply?.slice(0, 2), '27');
+    assert.equal(b.detail.invoice.taxIdentitySnapshot?.sellerGstin, '29AAAAA1111A1Z1');
+    assert.throws(() => b.sales.cancelSale(a.detail.invoice.id, 'Cross branch', a.detail.invoice.version));
+    assert.throws(() => orders.advance(a.orderId, 'CLOSED', owner.username, undefined, owner.userId, { branchScope: b.scope }));
+    assert.throws(() => getDatabaseConnection().prepare('UPDATE SalesInvoice SET branchId=? WHERE id=?').run(remote.id, a.detail.invoice.id));
+    const bank = new DmsBankingService(b.scope);
+    const account = bank.run({ action: 'account', name: 'Sales Cash', kind: 'CASH' }, 'owner').accounts.find(item => item.name === 'Sales Cash')!;
+    const payment = { action: 'payment' as const, accountId: account.id, mode: 'CASH' as const, amount: 50, date };
+    assert.throws(() => bank.run({ ...payment, invoiceId: a.detail.invoice.id }, 'owner'));
+    const received = bank.run({ ...payment, invoiceId: b.detail.invoice.id }, 'owner');
+    const outstanding = (scope: typeof a.scope) => new AccountsRepository(scope).read(shop.id, { party: 'customer', partyId: customer.id }).balances.find(row => row.id === customer.id)!.balance;
+    assert.equal(outstanding(a.scope), a.detail.invoice.grandTotal);
+    assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal - 50);
+    bank.run({ action: 'reverse', id: received.movements[0].id, reason: 'Payment returned' }, 'owner');
+    assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal);
+
+    const returns = new SalesReturnService(b.scope);
+    const input = {
+      salesInvoiceId: b.detail.invoice.id, returnDate: date, reason: 'Fixture return', notes: '',
+      refundMode: 'ADJUST_OUTSTANDING' as const,
+      lines: [{ salesInvoiceLineId: b.detail.lines[0].id, returnedQty: 1, itemCondition: 'RESALEABLE' as const }],
+    };
+    assert.throws(() => new SalesReturnService(a.scope).saveDraft(shop.id, 'owner', input));
+    const cashDraft = returns.saveDraft(shop.id, 'owner', { ...input, refundMode: 'CASH' });
+    const refunded = returns.post(shop.id, 'owner', cashDraft.id, cashDraft.version);
+    assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal);
+    const cashRefund = bank.run({ action: 'list' }, 'owner').movements.find(movement => movement.source === refunded.returnNumber);
+    assert.equal(cashRefund?.amountPaise, -Math.round(refunded.grandTotal * 100));
+    returns.cancel(shop.id, 'owner', refunded.id, 'Refund reversed', refunded.version);
+    assert.equal(new InventoryService(b.scope).getProductStock(product.id).quantityOnHand, 20);
+    const draftReturn = returns.saveDraft(shop.id, 'owner', input);
+    const postedReturn = returns.post(shop.id, 'owner', draftReturn.id, draftReturn.version);
+    assert.equal(new InventoryService(b.scope).getProductStock(product.id).quantityOnHand, 21);
+    assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal - postedReturn.grandTotal);
+    returns.cancel(shop.id, 'owner', postedReturn.id, 'Return reversed', postedReturn.version);
+    assert.equal(new InventoryService(b.scope).getProductStock(product.id).quantityOnHand, 20);
+    assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal);
+
+    for (const kind of ['CREDIT', 'DEBIT'] as const) {
+      const notes = new CommercialNoteService(b.scope);
+      const [note] = notes.run(shop.id, 'owner', { action: 'draft', kind, amountPaise: 1000, customerId: customer.id, reason: 'Fixture note' });
+      notes.run(shop.id, 'owner', { action: 'post', kind, id: note.id });
+      assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal + (kind === 'CREDIT' ? -10 : 10));
+      notes.run(shop.id, 'owner', { action: 'reverse', kind, id: note.id, reason: 'Reversal' });
+      assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal);
+    }
+
+    branchContextService.selectBranch(1, ALL_BRANCHES_ID);
+    const all = branchContextService.requireInventoryScope(1);
+    assert.throws(() => branchContextService.requireInventoryScope(1, true));
+    assert.throws(() => new SalesService(all).createDraftForPOS(shop.id, customer.id));
+    assert.throws(() => new DmsBankingService(all).run({ ...payment, invoiceId: b.detail.invoice.id }, 'owner'));
+    assert.equal(new InventoryService(all).getProductStock(product.id).quantityOnHand, 30);
+    assert.equal(outstanding(all), a.detail.invoice.grandTotal + b.detail.invoice.grandTotal);
+    const exportPath = path.join(workspace, 'branch-business-data.xlsx');
+    await new DataExportService(b.scope).exportBusinessData(exportPath, 'FULL');
+    const sheets = XLSX.read(fs.readFileSync(exportPath)).Sheets;
+    const salesSheet = XLSX.utils.sheet_to_csv(sheets.SALES);
+    assert(salesSheet.includes(b.detail.invoice.invoiceNumber!));
+    assert(!salesSheet.includes(a.detail.invoice.invoiceNumber!));
+    assert.equal(XLSX.utils.sheet_to_json<Record<string, unknown>>(sheets.STOCK_SNAPSHOT)
+      .find(row => row['Product Code'] === product.productCode)?.['Current Stock'], 20);
+    const reports = new ReportWorkspaceRepository(b.scope);
+    const salesQuery = { report: 'sales', view: 'invoice' } as const;
+    assert.equal(reports.read(shop.id, date, salesQuery).totalRows, 1);
+    assert.equal(reports.read(shop.id, date, salesQuery, true).rows.length, 1);
+    assert.equal(new ReportWorkspaceRepository(all).read(shop.id, date, salesQuery).totalRows, 2);
+    assert.throws(() => reports.document(shop.id, date, { kind: 'sale', id: a.detail.invoice.id }));
+    for (const [scope, sales, count] of [
+      [a.scope, a.detail.invoice.grandTotal, 1],
+      [b.scope, b.detail.invoice.grandTotal, 1],
+      [all, a.detail.invoice.grandTotal + b.detail.invoice.grandTotal, 2],
+    ] as const) {
+      const dashboard = new DmsReportRepository(scope).overview(shop.id, date);
+      assert.equal(dashboard.sales, sales);
+      assert.equal(dashboard.salesCount, count);
+      assert.equal(dashboard.receivables, sales);
+    }
+    for (const report of Object.keys(REPORT_VIEWS) as ReportId[]) {
+      for (const { key: view, pending } of REPORT_VIEWS[report]) {
+        const page = reports.read(shop.id, date, { report, view });
+        if (pending) assert.equal(page.pending, pending);
+        else assert.equal(reports.read(shop.id, date, { report, view }, true).rows.length, page.totalRows);
+      }
+    }
+
+    manageDmsUsers(1, { action: 'create', username: 'branch-user', role: 'ORDER_CREATION', password: 'Temporary-Password!',
+      branchIds: [remote.id], defaultBranchId: remote.id });
+    loginCompany(2, 'branch-user', 'Temporary-Password!');
+    changeCompanyPassword(2, 'Temporary-Password!', 'Permanent-Password!');
+    assert.throws(() => branchContextService.selectBranch(2, mainBranch.id));
+    const staff = { branchScope: branchContextService.requireInventoryScope(2) };
+    assert.equal(orders.get(b.orderId, staff).id, b.orderId);
+    assert.throws(() => orders.get(a.orderId, staff));
+
+    // Run the actual IPC handlers against authenticated branch sessions.
+    const Module = require('node:module');
+    const originalRequire = Module.prototype.require;
+    const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<{
+      success: boolean; error?: string; data?: unknown;
+    }>>();
+    let output = '';
+    Module.prototype.require = function (id: string) {
+      const real = originalRequire.apply(this, arguments);
+      return id === 'electron' ? {
+        ...real,
+        app: { ...real.app, getAppPath: () => workspace },
+        ipcMain: { handle: (channel: string, callback: typeof handlers extends Map<string, infer Value> ? Value : never) =>
+          handlers.set(channel, callback) },
+        dialog: { showSaveDialog: async () => ({ canceled: false, filePath: output }) },
+      } : real;
+    };
+    try {
+      require('../electron/ipc/sales.ipc').registerSalesIpc();
+      require('../electron/ipc/report-workspace.ipc').registerReportWorkspaceIpc();
+      const invoke = async (sender: number, channel: string, ...args: unknown[]) => {
+        const frame = { url: 'http://localhost:5173' };
+        const handler = handlers.get(channel);
+        assert(handler, channel);
+        return handler({ senderFrame: frame, sender: { id: sender, mainFrame: frame } }, ...args);
+      };
+      assert.equal((await invoke(2, IPC_CHANNELS.SALES_ORDER, { action: 'get', id: b.orderId })).success, true);
+      assert.equal((await invoke(2, IPC_CHANNELS.SALES_ORDER, { action: 'get', id: a.orderId })).success, false);
+      assert.equal((await invoke(1, IPC_CHANNELS.POS_CREATE_DRAFT, { shopId: shop.id, customerId: customer.id })).success, false);
+      branchContextService.selectBranch(1, remote.id);
+      assert.equal((await invoke(1, IPC_CHANNELS.POS_CREATE_DRAFT, { shopId: shop.id, customerId: customer.id, branchId: mainBranch.id })).success, false);
+      const csv = [
+        'ExternalOrderReference,RetailerCode,OrderDate,ProductCode,UOM,Quantity,WarehouseCode',
+        `REMOTE-CSV,${customer.customerCode},${date},${product.productCode},PCS,1,B`,
+      ].join('\n');
+      const mapping = Object.fromEntries(csv.split('\n')[0].split(',').map(col => [col, col]));
+      const imported = await invoke(1, IPC_CHANNELS.SALES_ORDER_CSV, { csv, mapping, importDrafts: true });
+      assert.equal(imported.success, true, imported.error);
+      const csvId = (imported.data as { groups: { draftId?: string }[] }).groups[0].draftId;
+      assert(csvId);
+      assert.equal(orders.get(csvId, { branchScope: b.scope }).branchId, remote.id);
+      assert.throws(() => orders.get(csvId, { branchScope: a.scope }));
+      for (const format of ['csv', 'xlsx'] as const) {
+        output = path.join(workspace, 'sales.' + format);
+        const exported = await invoke(1, IPC_CHANNELS.REPORT_WORKSPACE_EXPORT, salesQuery, format);
+        assert.equal(exported.success, true, exported.error);
+        const workbook = XLSX.read(fs.readFileSync(output));
+        const values = XLSX.utils.sheet_to_csv(workbook.Sheets[workbook.SheetNames[0]]);
+        assert(values.includes(b.detail.invoice.invoiceNumber!));
+        assert(!values.includes(a.detail.invoice.invoiceNumber!));
+      }
+      const draft = await invoke(1, IPC_CHANNELS.POS_CREATE_DRAFT, { shopId: shop.id, customerId: customer.id });
+      assert.equal(draft.success, true, draft.error);
+      const draftId = (draft.data as POSDraftViewModel).id;
+      const saved = await invoke(1, IPC_CHANNELS.POS_SAVE_DRAFT, { id: draftId, input: {
+        customerId: customer.id, invoiceDate: date, dueDate: null, invoiceDiscountType: 'NONE', invoiceDiscountValue: 0,
+        notes: null, placeOfSupply: '29', lines: [{ productId: product.id, quantity: 1, provisionalUnitPrice: 150,
+          provisionalDiscountType: 'NONE', provisionalDiscountValue: 0 }],
+      } });
+      assert.equal(saved.success, true, saved.error);
+      const { version, cart } = saved.data as POSDraftViewModel;
+      assert(cart.cgstTotal > 0);
+      assert.equal(cart.igstTotal, 0);
+      const checkout = { id: draftId, version, payments: [{ paymentMode: 'CASH', amount: cart.grandTotal }] };
+      const posted = await invoke(1, IPC_CHANNELS.POS_POST_SALE, checkout);
+      assert.equal(posted.success, true, posted.error);
+      assert.equal((await invoke(1, IPC_CHANNELS.POS_POST_SALE, checkout)).success, false);
+      const invoice = (posted.data as SalesInvoiceDetail).invoice;
+      assert.equal(invoice.branchId, remote.id);
+      assert.equal(invoice.grandTotal, cart.grandTotal);
+      assert.equal(new InventoryService(b.scope).getProductStock(product.id).quantityOnHand, 19);
+      const cancelled = await invoke(1, IPC_CHANNELS.POS_CANCEL_SALE, { invoiceId: invoice.id, version: invoice.version, reason: 'Fixture cancellation' });
+      assert.equal(cancelled.success, true, cancelled.error);
+      assert.equal(new InventoryService(b.scope).getProductStock(product.id).quantityOnHand, 20);
+    } finally { Module.prototype.require = originalRequire; }
+
+    const ledger = new CustomerLedgerService(b.scope);
+    const advance = ledger.recordCustomerDirectPayment({ customerId: customer.id, amount: 10, paymentMode: 'CASH', isAdvance: true });
+    assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal - 10);
+    const advanceMovement = getDatabaseConnection().prepare('SELECT id FROM BankMovement WHERE customerReceiptId=?')
+      .get(advance.id) as { id: string };
+    bank.run({ action: 'reverse', id: advanceMovement.id, reason: 'Advance returned' }, 'owner');
+    assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal);
+
+    const current = b.sales.getDraft(b.detail.invoice.id).invoice;
+    b.sales.cancelSale(current.id, 'Cancellation fixture', current.version);
+    assert.equal(new InventoryService(b.scope).getProductStock(product.id).quantityOnHand, 22);
+    assert.equal(new InventoryService(a.scope).getProductStock(product.id).quantityOnHand, 10);
+    assert.equal(outstanding(b.scope), 0);
+    const key = await new WindowsDpapiKeyProvider().getKey();
+    await new BackupService().createBackup(key);
+    await closeDatabaseConnection();
+    assert(await initializeDatabase());
+    assert.equal(b.sales.getDraft(current.id).invoice.status, 'CANCELLED');
+    await closeDatabaseConnection();
+    await new RestoreService().restoreBackup(key);
+    assert(await initializeDatabase());
+    assert.equal(a.sales.getDraft(a.detail.invoice.id).invoice.status, 'POSTED');
+    assert.equal(new InventoryService(b.scope).getProductStock(product.id).quantityOnHand, 22);
+    assert.deepEqual(getDatabaseConnection().pragma('foreign_key_check'), []);
+    console.log('PASS: two-branch sales, GST, returns, banking, reports, access, upgrade, restart and encrypted restore.');
+  } finally {
+    try { await closeDatabaseConnection(); } finally { process.chdir(initialDirectory); }
+    fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+  }
+}
+
+void main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

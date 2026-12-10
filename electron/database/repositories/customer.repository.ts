@@ -1,3 +1,4 @@
+import { inventoryReadBranchIds, type InventoryBranchScope } from './inventory-branch-scope';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../database-connection';
 import { Customer, CustomerListItem, CustomerListResult, CustomerFilter } from '../../../shared/models/customer';
@@ -208,11 +209,11 @@ export class CustomerRepository {
     }
   }
 
-  public list(shopId: string, filter: CustomerFilter, authorizedCustomerIds?: string[]): CustomerListResult {
+  public list(shopId: string, filter: CustomerFilter, authorizedCustomerIds?: string[], scope?: InventoryBranchScope): CustomerListResult {
     try {
       const db = getDatabaseConnection();
       const conditions: string[] = ['c.shopId = ?'];
-      const params: any[] = [shopId];
+      const params: (string | number)[] = [shopId, JSON.stringify(inventoryReadBranchIds(shopId, scope)), shopId];
 
       if (authorizedCustomerIds !== undefined) {
         conditions.push('c.id IN (SELECT value FROM json_each(?))');
@@ -266,7 +267,7 @@ export class CustomerRepository {
         LEFT JOIN PriceBook pb ON pb.id = c.priceBookId
         LEFT JOIN (
           SELECT customerId, COALESCE(SUM(debitAmount - creditAmount), 0) AS outstanding
-          FROM CustomerLedgerEntry GROUP BY customerId
+          FROM CustomerLedgerEntry WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?)) GROUP BY customerId
         ) l ON l.customerId = c.id
         ${where}
       `;

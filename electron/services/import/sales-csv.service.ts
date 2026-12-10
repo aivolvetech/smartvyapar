@@ -3,6 +3,8 @@ import { SalesOrderInput, SalesOrderScope } from '../../../shared/models/sales-o
 import { resolvePlaceOfSupply } from '../../../shared/models/indian-states';
 import { SALES_CSV_COLUMNS, SALES_CSV_REQUIRED, TransactionCsvGroup, TransactionCsvRequest, TransactionCsvResult } from '../../../shared/types/transaction-csv';
 import { SalesOrderService } from '../sales-order.service';
+import { ShopRepository } from '../../database/repositories/shop.repository';
+import { BranchRepository } from '../../database/repositories/branch.repository';
 
 type CsvOrder = Record<typeof SALES_CSV_COLUMNS[number], string>;
 
@@ -32,6 +34,9 @@ export class SalesCsvService {
     const mapped = [...indexes.values()].filter(index => index >= 0);
     if (new Set(mapped).size !== mapped.length) throw new Error('Map each CSV column to at most one field.');
 
+    const shop = new ShopRepository().getShop();
+    const selectedBranchId = scope.branchScope?.writeBranchId;
+    const branchCode = shop && selectedBranchId ? new BranchRepository().findById(shop.id, selectedBranchId)?.code : 'MAIN';
     const groups = new Map<string, { result: TransactionCsvGroup; header: CsvOrder; input: SalesOrderInput }>();
     records.forEach((cells, position) => {
       if (!cells.some(cell => String(cell).trim())) return;
@@ -59,7 +64,7 @@ export class SalesCsvService {
 
       if (!party || !reference) preview.error = 'Retailer and external order reference are required.';
       else if (consistent.some(column => row[column] !== group.header[column])) preview.error = 'Order header fields disagree across rows.';
-      else if (row.WarehouseCode && row.WarehouseCode.toUpperCase() !== 'MAIN') preview.error = 'Use MAIN for the existing stock pool.';
+      else if (row.WarehouseCode && row.WarehouseCode.toUpperCase() !== branchCode?.toUpperCase()) preview.error = 'Warehouse code must match the active branch.';
       else if (row.PlaceOfSupply && !resolvePlaceOfSupply(row.PlaceOfSupply)) preview.error = `Invalid Place of Supply "${row.PlaceOfSupply}".`;
       else if (row.DiscountPercent && (!validNum(row.DiscountPercent) || discPct! > 100)) preview.error = 'DiscountPercent must be between 0 and 100.';
       else if (row.ExtraDiscountPercent && (!validNum(row.ExtraDiscountPercent) || extraPct! > 100)) preview.error = 'ExtraDiscountPercent must be between 0 and 100.';

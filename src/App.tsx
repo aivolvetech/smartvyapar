@@ -1072,6 +1072,9 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       }
       setBranchContext(res.data);
       setBranchSwitchKey((v) => v + 1);
+      setReturnInvoiceId(undefined);
+      setResumeSalesInvoiceId(null);
+      setPrintData(null);
       setToast({
         type: 'success',
         message: res.data.isAllBranches
@@ -1542,10 +1545,13 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
     const purchaseRoute = ['purchases-all','purchases-draft','purchases-posted','purchases-cancelled'].includes(dmsRoute);
     const scopedPurchaseReadRoute = ['accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup'].includes(dmsRoute);
     const scopedReportRoute = dmsRoute === 'dashboard' || dmsRoute.startsWith('reports-');
-    const scopedBankingRoute = dmsRoute.startsWith('banking-') && (dmsRoute !== 'banking-receive' || branchContext?.supportsLegacyOperations === true);
-    const bankingBranchProps = { readOnly: branchContext?.isAllBranches === true, supplierOnly: branchContext?.supportsLegacyOperations === false, scopeLabel: branchContext?.isAllBranches ? 'All Branches' : branchContext?.activeBranch?.name };
+    const scopedBankingRoute = dmsRoute.startsWith('banking-') && (!branchContext?.isAllBranches || dmsRoute !== 'banking-receive');
+    const scopedSalesRoute = (route: DmsRouteId) => route.startsWith('sales-') || route === 'pos-billing' ||
+      ['accounts-credit-notes', 'accounts-debit-notes', 'masters-customers', 'masters-products'].includes(route);
+    const scopedCustomerAccounts = (route: DmsRouteId) => route === 'accounts-customer-ledger' || route === 'accounts-customer-outstanding';
+    const bankingBranchProps = { readOnly: branchContext?.isAllBranches === true, scopeLabel: branchContext?.isAllBranches ? 'All Branches' : branchContext?.activeBranch?.name };
     const routeAvailable = canOpenRoute(dmsRoute) && !disabledFeatures.includes(feature) &&
-      (inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute || scopedReportRoute) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature));
+      (inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute || scopedReportRoute || scopedCustomerAccounts(dmsRoute) || (!branchContext?.isAllBranches && scopedSalesRoute(dmsRoute))) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature));
     const routeMeta = DMS_ROUTE_META[dmsRoute];
     const selfHeaderRoutes: DmsRouteId[] = [
       'dashboard',
@@ -1592,7 +1598,8 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
                   if (!branchContext || branchContext.supportsLegacyOperations !== false) return true;
                   if (entry.id.startsWith('reports-') || ['companyProfile','companyWorkspace','branches','users','documents'].includes(entryFeature)) return true;
                   if (['purchases-all','purchases-draft','purchases-posted','purchases-cancelled','accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup'].includes(entry.id)) return true;
-                  if (entry.id.startsWith('banking-') && entry.id !== 'banking-receive') return true;
+                  if (entry.id.startsWith('banking-') && (!branchContext.isAllBranches || entry.id !== 'banking-receive')) return true;
+                  if (scopedCustomerAccounts(entry.id) || (!branchContext.isAllBranches && scopedSalesRoute(entry.id))) return true;
                   return ['inventory-summary','inventory-transactions'].includes(entry.id) || (!branchContext.isAllBranches && ['inventory-add','inventory-adjustment'].includes(entry.id));
                 });
                 if (!entries.length) return null;

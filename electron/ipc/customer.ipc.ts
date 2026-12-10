@@ -1,3 +1,4 @@
+import { branchContextService } from '../services/branch-context.service';
 import { resolveSalesOrderScope } from '../services/sales-order-scope.service';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse, CustomerFilter } from '../../shared/types/ipc';
@@ -8,7 +9,6 @@ import { CustomerService } from '../services/customer.service';
 import { CustomerLedgerService } from '../services/customer-ledger.service';
 
 const customerService = new CustomerService();
-const ledgerService = new CustomerLedgerService();
 
 function customerFilter(payload: any): CustomerFilter {
   return {
@@ -43,7 +43,7 @@ export function registerCustomerIpc() {
         filter.outstandingState = 'ALL';
         if (filter.sortBy === 'outstanding') filter.sortBy = 'name';
       }
-      return { success: true, data: customerService.listCustomers(filter, resolveSalesOrderScope(user).customerIds) };
+      return { success: true, data: new CustomerService(branchContextService.requireInventoryScope(event.sender.id)).listCustomers(filter, resolveSalesOrderScope(user).customerIds) };
     } catch (err: any) {
       logError('IPC customer:list failed', err);
       return { success: false, error: err.message || 'Failed to list customers.' };
@@ -53,7 +53,7 @@ export function registerCustomerIpc() {
   handleBusinessIpc(IPC_CHANNELS.CUSTOMER_GET_BY_ID, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: customerService.getCustomerById(String(payload || '')) };
+      return { success: true, data: new CustomerService(branchContextService.requireInventoryScope(event.sender.id)).getCustomerById(String(payload || '')) };
     } catch (err: any) {
       logError('IPC customer:getById failed', err);
       return { success: false, error: err.message || 'Failed to retrieve customer details.' };
@@ -99,7 +99,7 @@ export function registerCustomerIpc() {
   handleBusinessIpc(IPC_CHANNELS.CUSTOMER_OUTSTANDING, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
-      return { success: true, data: ledgerService.outstanding(String(payload || '')) };
+      return { success: true, data: new CustomerLedgerService(branchContextService.requireInventoryScope(event.sender.id)).outstanding(String(payload || '')) };
     } catch (err: any) {
       logError('IPC customer:outstanding failed', err);
       return { success: false, error: err.message || 'Failed to retrieve outstanding.' };
@@ -112,7 +112,7 @@ export function registerCustomerIpc() {
       if (!payload?.customerId) return { success: false, error: 'Customer ID is required.' };
       const page = typeof payload.page === 'number' && payload.page > 0 ? payload.page : 1;
       const pageSize = typeof payload.pageSize === 'number' && payload.pageSize > 0 ? payload.pageSize : 25;
-      return { success: true, data: ledgerService.getCustomerLedger(payload.customerId, { page, pageSize }) };
+      return { success: true, data: new CustomerLedgerService(branchContextService.requireInventoryScope(event.sender.id)).getCustomerLedger(payload.customerId, { page, pageSize }) };
     } catch (err: any) {
       logError('IPC customer:ledger failed', err);
       return { success: false, error: err.message || 'Failed to retrieve ledger.' };
@@ -123,16 +123,16 @@ export function registerCustomerIpc() {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid opening balance payload.' };
-      return { success: true, data: ledgerService.postOpeningBalance(payload) };
+      return { success: true, data: new CustomerLedgerService(branchContextService.requireInventoryScope(event.sender.id, true)).postOpeningBalance(payload) };
     } catch (err: any) {
       logError('IPC customer:postOpening failed', err);
       return { success: false, error: err.message || 'Failed to post opening balance.' };
     }
   });
 
-  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_PAYMENT_OPTIONS, (_event, customerId: string) => {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_PAYMENT_OPTIONS, (event, customerId: string) => {
     try {
-      return { success: true, data: ledgerService.paymentOptions(customerId) };
+      return { success: true, data: new CustomerLedgerService(branchContextService.requireInventoryScope(event.sender.id)).paymentOptions(customerId) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Could not load payment options.' };
     }
@@ -145,7 +145,7 @@ export function registerCustomerIpc() {
         return { success: false, error: 'Invalid payment payload.' };
       }
       logInfo(`IPC Invoked: customer:recordPayment for customer ${payload.customerId}`);
-      const entry = ledgerService.recordCustomerDirectPayment(payload, getDmsSession(event.sender.id).user?.username);
+      const entry = new CustomerLedgerService(branchContextService.requireInventoryScope(event.sender.id, true)).recordCustomerDirectPayment(payload, getDmsSession(event.sender.id).user?.username);
       return { success: true, data: entry };
     } catch (err: any) {
       logError('IPC customer:recordPayment failed', err);

@@ -12,6 +12,9 @@ export default function PrintableReceipt({ detail, shop, customer }: Props) {
   const { invoice, lines, payments = [] } = detail;
 
   const totalWeight = formatTotalWeight(lines);
+  const taxIdentity = invoice.taxIdentitySnapshot;
+  const sellerGstin = taxIdentity ? taxIdentity.sellerGstin : shop?.gstNumber;
+  const customerGstin = taxIdentity ? taxIdentity.customerGstin : customer?.gstNumber;
   const subtotal = invoice.subtotal || 0;
   const discountTotal = (invoice.lineDiscountTotal || 0) + (invoice.invoiceDiscountTotal || 0);
 
@@ -37,7 +40,7 @@ export default function PrintableReceipt({ detail, shop, customer }: Props) {
         <h2 style={{ margin: '0 0 5px 0', fontSize: '18px', fontWeight: 'bold', color: '#000' }}>{shop?.name || 'Smart Vyapar Shop'}</h2>
         {shop?.address && <div style={{ fontSize: '12px', color: '#000' }}>{shop.address}</div>}
         {shop?.phone && <div style={{ fontSize: '12px', color: '#000' }}>Contact: {shop.phone}</div>}
-        {shop?.gstNumber && <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#000' }}>GSTIN: {shop.gstNumber}</div>}
+        {sellerGstin && <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#000' }}>GSTIN: {sellerGstin}</div>}
       </div>
 
       <hr style={{ border: 'none', borderTop: '1px dashed #000', margin: '12px 0' }} />
@@ -48,6 +51,7 @@ export default function PrintableReceipt({ detail, shop, customer }: Props) {
           <div><strong>INVOICE NO:</strong> {invoice.invoiceNumber || invoice.draftReference}</div>
           <div><strong>DATE:</strong> {formattedInvoiceDate}</div>
           <div><strong>STATUS:</strong> {invoice.status}</div>
+          {taxIdentity?.placeOfSupply && <div><strong>PLACE OF SUPPLY:</strong> {taxIdentity.placeOfSupply}</div>}
         </div>
         <div>
           {customer ? (
@@ -55,7 +59,7 @@ export default function PrintableReceipt({ detail, shop, customer }: Props) {
               <div><strong>CUSTOMER:</strong> {customer.name}</div>
               {customer.customerCode && <div><strong>CODE:</strong> {customer.customerCode}</div>}
               {customer.phone && <div><strong>PHONE:</strong> {customer.phone}</div>}
-              {customer.gstNumber && <div><strong>GSTIN:</strong> {customer.gstNumber}</div>}
+              {customerGstin && <div><strong>GSTIN:</strong> {customerGstin}</div>}
             </>
           ) : (
             <div><strong>CUSTOMER:</strong> Walk-In Customer</div>

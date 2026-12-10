@@ -726,11 +726,11 @@ async function runTests() {
   assert(orders.advance(order.id, 'CONFIRMED').status === 'CONFIRMED' && stock() === beforeOrder, 'Confirming order does not move stock');
   const invoiced = orders.advance(order.id, 'INVOICED');
   assert(!!invoiced.invoiceId && stock() === beforeOrder - 1, 'Order uses POS posting and deducts stock once');
-  throws(() => orders.advance(order.id, 'DISPATCHED'), /Invalid order status transition/);
-  throws(() => orders.advance(order.id, 'CLOSED'), /Invalid order status transition/);
+  assert(orders.advance(order.id, 'DISPATCHED').status === 'DISPATCHED', 'Posted order can be marked dispatched');
+  assert(orders.advance(order.id, 'CLOSED').status === 'CLOSED', 'Dispatched order can be closed');
   const lockedOrder = orders.get(order.id);
-  assert(lockedOrder.status === 'INVOICED' && stock() === beforeOrder - 1, 'Invoicing locks the order and further transitions do not move stock');
-  assert(lockedOrder.history.map((event) => event.status).join(',') === 'DRAFT,CONFIRMED,INVOICED',
+  assert(lockedOrder.status === 'CLOSED' && stock() === beforeOrder - 1, 'Invoicing locks the order and further transitions do not move stock');
+  assert(lockedOrder.history.map((event) => event.status).join(',') === 'DRAFT,CONFIRMED,INVOICED,DISPATCHED,CLOSED',
     'Order history records every successful lifecycle transition');
   const csv = [
     'ExternalOrderReference,RetailerCode,OrderDate,ProductCode,UOM,Quantity,SellingRate',

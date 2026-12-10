@@ -73,7 +73,7 @@ export class DataExportService {
     const shop = this.shopRepo.getShop();
     const nowStr = new Date().toISOString();
     if (!shop) throw new Error('Company profile is required.');
-    const purchaseBranches = JSON.stringify(inventoryReadBranchIds(shop.id, this.branchScope));
+    const branchIds = JSON.stringify(inventoryReadBranchIds(shop.id, this.branchScope));
 
     // ── Scope resolution ─────────────────────────────────────────────────
     // UI sends: 'FULL', 'PRODUCTS', 'CUSTOMERS', 'SUPPLIERS', 'INVENTORY'
@@ -112,7 +112,7 @@ export class DataExportService {
       { Key: 'App Version',      Value: '0.1.1' },
       { Key: 'Exported At',      Value: nowStr },
       { Key: 'Scope',            Value: normalizedScope },
-      { Key: 'Purchase Branch IDs', Value: purchaseBranches },
+      { Key: 'Purchase Branch IDs', Value: branchIds },
       { Key: 'Shop Name',        Value: shop?.name ?? '' },
       { Key: 'Shop GST',         Value: shop?.gstNumber ?? '' },
     ]);
@@ -344,8 +344,9 @@ export class DataExportService {
         FROM InventoryOpeningBalance iob
         JOIN Product p            ON iob.productId        = p.id
         LEFT JOIN UnitOfMeasure u ON iob.transactionUomId = u.id
+        WHERE (SELECT legacyBranchId FROM Shop WHERE id=iob.shopId) IN (SELECT value FROM json_each(?))
         ORDER BY iob.recordedAt, p.productCode
-      `));
+      `, branchIds));
     }
 
     // ── 14. STOCK_SNAPSHOT (computed — Read-Only) ─────────────────────────
@@ -372,10 +373,10 @@ export class DataExportService {
         JOIN UnitOfMeasure u      ON p.primaryUnitId = u.id
         LEFT JOIN InventoryTransaction it ON p.id = it.productId
           AND it.shopId = (SELECT id FROM Shop LIMIT 1)
-          AND it.branchId = (SELECT legacyBranchId FROM Shop LIMIT 1)
+          AND it.branchId IN (SELECT value FROM json_each(?))
         GROUP BY p.id, p.productCode, p.name, u.shortName, p.minimumStockLevel, p.reorderLevel
         ORDER BY p.productCode
-      `));
+      `, branchIds));
     }
 
     // ── 15. STOCK_ADJUSTMENTS (Read-Only) ─────────────────────────────────
@@ -394,9 +395,9 @@ export class DataExportService {
         JOIN InventoryAdjustment ia   ON ial.adjustmentId = ia.id
         JOIN Product p                ON ial.productId             = p.id
         LEFT JOIN UnitOfMeasure u     ON ial.transactionUomId      = u.id
-        WHERE ia.branchId = (SELECT legacyBranchId FROM Shop LIMIT 1)
+        WHERE ia.branchId IN (SELECT value FROM json_each(?))
         ORDER BY ia.occurredAt DESC, p.productCode
-      `));
+      `, branchIds));
     }
 
     // ── 16. PURCHASES (Read-Only) ─────────────────────────────────────────
@@ -416,7 +417,7 @@ export class DataExportService {
         LEFT JOIN Supplier s ON pi.supplierId = s.id
         WHERE pi.branchId IN (SELECT value FROM json_each(?))
         ORDER BY pi.invoiceDate DESC, pi.purchaseNumber
-      `, purchaseBranches));
+      `, branchIds));
     }
 
     // ── 17. PURCHASE_LINES (Read-Only) ────────────────────────────────────
@@ -440,7 +441,7 @@ export class DataExportService {
         LEFT JOIN UnitOfMeasure u ON pil.unitId           = u.id
         WHERE pi.branchId IN (SELECT value FROM json_each(?))
         ORDER BY pi.invoiceDate DESC, pi.purchaseNumber, pil.id
-      `, purchaseBranches));
+      `, branchIds));
     }
 
     // ── 18. SALES (Read-Only) ─────────────────────────────────────────────
@@ -458,6 +459,7 @@ export class DataExportService {
           si.taxableAmount        AS "Taxable",
           si.cgstTotal           AS "CGST",
           si.sgstTotal           AS "SGST",
+          si.igstTotal           AS "IGST",
           si.roundOff             AS "RoundOff",
           si.grandTotal           AS "GrandTotal",
           si.paidAmount           AS "Paid",
@@ -466,8 +468,9 @@ export class DataExportService {
           si.cancellationReason   AS "CancellationReason"
         FROM SalesInvoice si
         LEFT JOIN Customer c ON si.customerId = c.id
+        WHERE si.branchId IN (SELECT value FROM json_each(?))
         ORDER BY si.invoiceDate DESC, si.invoiceNumber
-      `));
+      `, branchIds));
     }
 
     // ── 19. SALE_LINES (Read-Only) ────────────────────────────────────────
@@ -487,13 +490,15 @@ export class DataExportService {
           sil.taxableAmount        AS "Taxable",
           sil.cgstAmount           AS "CGST",
           sil.sgstAmount           AS "SGST",
+          sil.igstAmount           AS "IGST",
           sil.lineTotal            AS "Line Total"
         FROM SalesInvoiceLine sil
         JOIN SalesInvoice si     ON sil.salesInvoiceId = si.id
         JOIN Product p           ON sil.productId      = p.id
         LEFT JOIN UnitOfMeasure u ON sil.unitId        = u.id
+        WHERE si.branchId IN (SELECT value FROM json_each(?))
         ORDER BY si.invoiceDate DESC, si.invoiceNumber, sil.id
-      `));
+      `, branchIds));
     }
 
     // ── 20. PAYMENTS (Read-Only) ──────────────────────────────────────────
@@ -509,8 +514,9 @@ export class DataExportService {
           sp.referenceNumber  AS "Reference"
         FROM SalesPayment sp
         JOIN SalesInvoice si ON sp.salesInvoiceId = si.id
+        WHERE si.branchId IN (SELECT value FROM json_each(?))
         ORDER BY sp.paymentDate DESC, si.invoiceNumber
-      `));
+      `, branchIds));
     }
 
     // ── 21. CUSTOMER_LEDGER (Read-Only) ───────────────────────────────────
@@ -527,8 +533,9 @@ export class DataExportService {
           cle.notes     AS "Description"
         FROM CustomerLedgerEntry cle
         JOIN Customer c ON cle.customerId = c.id
+        WHERE cle.branchId IN (SELECT value FROM json_each(?))
         ORDER BY cle.occurredAt DESC, c.customerCode
-      `));
+      `, branchIds));
     }
 
     // ── 22. SUPPLIER_LEDGER (Read-Only) ───────────────────────────────────
@@ -548,7 +555,7 @@ export class DataExportService {
         JOIN Supplier s ON sle.supplierId = s.id
         WHERE sle.branchId IN (SELECT value FROM json_each(?))
         ORDER BY sle.occurredAt DESC, s.supplierCode
-      `, purchaseBranches));
+      `, branchIds));
     }
 
     // ── 23. INVENTORY_TRANSACTIONS (Read-Only) ────────────────────────────
@@ -571,9 +578,9 @@ export class DataExportService {
         JOIN Product p           ON it.productId      = p.id
         LEFT JOIN UnitOfMeasure u ON p.primaryUnitId  = u.id
         WHERE it.shopId = (SELECT id FROM Shop LIMIT 1)
-          AND it.branchId = (SELECT legacyBranchId FROM Shop LIMIT 1)
+          AND it.branchId IN (SELECT value FROM json_each(?))
         ORDER BY it.occurredAt DESC, p.productCode
-      `));
+      `, branchIds));
     }
 
     // ── Write workbook to disk ─────────────────────────────────────────────

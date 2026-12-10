@@ -1,3 +1,4 @@
+import type { InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { getDatabaseConnection } from '../database/database-connection';
 import { CustomerRepository } from '../database/repositories/customer.repository';
 import { ShopRepository } from '../database/repositories/shop.repository';
@@ -14,13 +15,14 @@ import {
 import { validateCustomerFields } from './import/domain-rules';
 
 export class CustomerService {
+  constructor(private readonly scope?: InventoryBranchScope) {}
   private repo = new CustomerRepository();
   private shopRepo = new ShopRepository();
   private priceBookRepo = new PriceBookRepository();
 
   public listCustomers(filter: CustomerFilter, authorizedCustomerIds?: string[]): CustomerListResult {
     const shop = this.requireShop();
-    return this.repo.list(shop.id, filter, authorizedCustomerIds);
+    return this.repo.list(shop.id, filter, authorizedCustomerIds, this.scope);
   }
 
   public getCustomerById(id: string): CustomerDetail | null {
@@ -35,7 +37,7 @@ export class CustomerService {
     }
 
     const { CustomerLedgerRepository } = require('../database/repositories/customer-ledger.repository');
-    const ledgerRepo = new CustomerLedgerRepository();
+    const ledgerRepo = new CustomerLedgerRepository(this.scope);
     const outstandingSummary = ledgerRepo.getOutstanding(customer.id);
 
     return {

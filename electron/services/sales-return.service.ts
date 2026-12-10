@@ -1,9 +1,13 @@
-﻿import { randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
 import { inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { DocumentSequenceRepository } from '../database/repositories/document-sequence.repository';
 import { SalesReturnRepository } from '../database/repositories/sales-return.repository';
+import { ProductRepository } from '../database/repositories/product.repository';
+import { ShopRepository } from '../database/repositories/shop.repository';
+import { InventoryService } from './inventory.service';
+import { resolveEffectiveNegativeStock } from './stock-policy';
 import { ensureDefaultBankAccount } from './bank-account.helper';
 import { calculateReturnLine, REFUND_MODES, sumReturnLines, toPaise } from '../../shared/models/sales-return';
 import type { SalesReturn, SalesReturnInput, SalesReturnLine } from '../../shared/models/sales-return';
@@ -98,6 +102,23 @@ export class SalesReturnService {
       const cancellationReason = this.readText(reason, 500);
       if (!cancellationReason) throw new Error('Enter a cancellation reason.');
       const invoice = this.repository.invoice(shopId, note.salesInvoiceId);
+      const shop = new ShopRepository().getShop();
+      if (!shop || shop.id !== shopId) throw new Error('Sales return company is unavailable.');
+      const stock = new InventoryService(this.scope);
+      const products = new ProductRepository();
+      const restorations = this.db.prepare(`
+        SELECT t.productId, SUM(t.quantity) AS quantity
+        FROM SalesReturnLine l JOIN InventoryTransaction t ON t.id=l.inventoryTransactionId
+        WHERE l.salesReturnId=? AND t.shopId=? AND t.branchId=?
+        GROUP BY t.productId
+      `).all(id, shopId, branchId) as { productId: string; quantity: number }[];
+      for (const restoration of restorations) {
+        const product = products.findById(restoration.productId);
+        if (!product || (!resolveEffectiveNegativeStock(product, shop) &&
+            stock.getProductStock(product.id).quantityOnHand < restoration.quantity - 1e-8)) {
+          throw new Error('Insufficient stock in this branch to cancel the return.');
+        }
+      }
       const now = new Date().toISOString();
       const stored = this.db.prepare('SELECT appliedPaise FROM SalesReturn WHERE id = ?').get(id) as { appliedPaise: number };
       if (stored.appliedPaise) this.updateBalance(invoice.id, toPaise(invoice.outstandingAmount) + stored.appliedPaise, now);

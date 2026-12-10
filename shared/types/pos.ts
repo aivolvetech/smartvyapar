@@ -124,6 +124,8 @@ export interface POSCartLine {
   taxableAmount: number;
   cgstAmount: number;
   sgstAmount: number;
+  igstAmount?: number;
+  cessAmount?: number;
   lineTotal: number;
   priceSource: POSPriceSource;
   advisoryStock: number;
@@ -192,6 +194,7 @@ export interface POSDraftViewModel {
 }
 
 export interface POSDraftSaveInput {
+  placeOfSupply?: string | null;
   customerId: string;
   invoiceDate: string;
   dueDate: string | null;
