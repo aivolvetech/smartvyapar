@@ -96,6 +96,7 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   createProduct:      (request: CreateProductRequest)     => ipcRenderer.invoke(IPC_CHANNELS.PRODUCT_CREATE,         request),
   updateProduct:      (id: string, request: UpdateProductRequest) => ipcRenderer.invoke(IPC_CHANNELS.PRODUCT_UPDATE, { id, ...request }),
   setProductActive:   (id: string, isActive: boolean)     => ipcRenderer.invoke(IPC_CHANNELS.PRODUCT_SET_ACTIVE,     { id, isActive }),
+  deleteProducts: (ids:string[]) => ipcRenderer.invoke(IPC_CHANNELS.PRODUCT_DELETE, ids),
 
   // Inventory
   getInventorySummary: (filter: InventorySummaryFilter) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_SUMMARY, filter),

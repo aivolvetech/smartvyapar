@@ -1,10 +1,11 @@
+import type { ProductDeleteResult } from '../../../shared/models/product-delete';
 import { formatWeight } from '../../../shared/models/weight';
 import { saveCsv } from '../import/saveCsv';
 import { useState, useEffect } from 'react';
 import { ProductListItem, ProductListFilter, ProductListResult, ProductSortField } from '../../../shared/types/ipc';
 
 import { ArrowDown, ArrowUp, ArrowUpDown, Download, Plus, Search, Upload } from 'lucide-react';
-import { Button, DropdownMenu, EmptyState, ErrorState, Input, LoadingState, Pagination, StatusBadge } from '../ui';
+import { Button, ConfirmationDialog, DropdownMenu, EmptyState, ErrorState, Input, LoadingState, Pagination, StatusBadge } from '../ui';
 
 interface Props {
   revision?: number;
@@ -29,9 +30,31 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [pendingDelete, setPendingDelete] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteResult, setDeleteResult] = useState<ProductDeleteResult | null>(null);
+  const [pendingInactive, setPendingInactive] = useState<string|null>(null);
+  async function removeSelected() {
+    if(deleting||readOnly||!pendingDelete.length)return;
+    setDeleting(true);setError(null);setDeleteResult(null);
+    try {
+      const res=await window.smartVyapar.deleteProducts(pendingDelete);
+      if(!res.success||!res.data)throw new Error(res.error||'Deletion failed.');
+      setDeleteResult(res.data);setSelected([]);setPendingDelete([]);
+      const next={...filter,page:1};setFilter(next);await load(next);
+    }catch(e){setError(e instanceof Error?e.message:'Deletion failed.');setPendingDelete([]);}finally{setDeleting(false);}
+  }
+  async function deactivateBlocked(){
+    if(!pendingInactive||deleting||readOnly)return;
+    setDeleting(true);
+    try{const res=await window.smartVyapar.setProductActive(pendingInactive,false);if(!res.success)throw new Error(res.error||'Deactivation failed.');setDeleteResult(prev=>prev?{...prev,blocked:prev.blocked.map(b=>b.id===pendingInactive?{...b,canDeactivate:false,reason:b.reason+' Product is inactive.'}:b)}:prev);await load(filter);}
+    catch(e){setError(e instanceof Error?e.message:'Deactivation failed.');}finally{setDeleting(false);setPendingInactive(null);}
+  }
 
   const load = async (f: ProductListFilter) => {
     setLoading(true);
+    setSelected([]);
     setError(null);
     try {
       const res = await (window as any).smartVyapar.listProducts(f);
@@ -148,12 +171,16 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
           </label>
           {!readOnly && <Button disabled={exporting || loading} onClick={() => void exportProducts()}><Download size={16} /> Export CSV</Button>}
           {!readOnly && onImport && <Button onClick={onImport}><Upload size={16} /> Import</Button>}
+          {!readOnly && <Button variant="danger" disabled={!selected.length||loading||deleting} onClick={()=>setPendingDelete([...selected])}>Delete Selected ({selected.length})</Button>}
           {!readOnly && <Button id="product-create-btn" variant="primary" onClick={onCreate}><Plus size={16} /> New Product</Button>}
         </div>
       </div>
 
       {error && <ErrorState message={error} onRetry={() => void load(filter)} />}
 
+      <ConfirmationDialog open={pendingDelete.length>0} title="Delete products?" message={`Permanently delete ${pendingDelete.length} selected product(s) without protected references. Products with history will be preserved.`} danger busy={deleting} confirmLabel="Delete" onConfirm={()=>void removeSelected()} onCancel={()=>{if(!deleting)setPendingDelete([]);}} />
+      <ConfirmationDialog open={pendingInactive!==null} title="Deactivate product?" message="The product and its history will be preserved, but it will be marked inactive." busy={deleting} confirmLabel="Deactivate" onConfirm={()=>void deactivateBlocked()} onCancel={()=>{if(!deleting)setPendingInactive(null);}} />
+      {deleteResult&&<div className="sv-master-table" role="status"><p>Deleted: {deleteResult.deletedCount} · Blocked: {deleteResult.blockedCount}</p>{deleteResult.blocked.map(b=><div key={b.id}><strong>{b.productCode}</strong> — {b.reason} {b.canDeactivate&&!readOnly&&<Button size="sm" disabled={deleting} onClick={()=>setPendingInactive(b.id)}>Mark inactive</Button>}</div>)}</div>}
       {/* Table */}
       <div className="sv-table-wrap sv-master-table">
         {loading ? (
@@ -164,6 +191,7 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
           <table className="sv-table">
             <thead>
               <tr>
+                {!readOnly&&<th><input type="checkbox" aria-label="Select products on this page" disabled={deleting} checked={!!result?.items.length&&result.items.every(i=>selected.includes(i.id))} onChange={e=>setSelected(e.target.checked?(result?.items.map(i=>i.id)??[]):[])}/></th>}
                 {sortHeader('Code', 'productCode')}
                 {sortHeader('Product', 'name')}
                 <th>Category</th>
@@ -181,6 +209,7 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
             <tbody>
               {result?.items.map(item => (
                 <tr key={item.id}>
+                  {!readOnly&&<td><input type="checkbox" aria-label={'Select '+item.productCode} disabled={deleting} checked={selected.includes(item.id)} onChange={e=>setSelected(old=>e.target.checked?[...old,item.id]:old.filter(id=>id!==item.id))}/></td>}
                   <td className="text-mono">{item.productCode}</td>
                   <td>
                     <button className="sv-doc-link" type="button" onClick={() => onView(item.id)}>{item.name}</button>
@@ -217,7 +246,8 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
                         { key: 'view', label: 'View', onClick: () => onView(item.id) },
                         ...(!readOnly ? [{ key: 'edit', label: 'Edit', onClick: () => onEdit(item.id) },
                         { key: 'status', label: item.isActive ? 'Deactivate' : 'Activate', danger: item.isActive,
-                          onClick: () => void toggleActive(item) }] : []),
+                          onClick: () => void toggleActive(item) },
+                        {key:'delete',label:'Delete',danger:true,onClick:()=>{if(!deleting)setPendingDelete([item.id]);}}] : []),
                       ]} />
                   </td>
                 </tr>

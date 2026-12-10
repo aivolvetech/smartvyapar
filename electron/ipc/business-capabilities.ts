@@ -96,6 +96,7 @@ const byChannel: Readonly<Record<string, Capability>> = {
   [channel.PRODUCT_GET_BY_ID]: 'products.view',
   [channel.PRODUCT_LIST]: 'products.view',
   [channel.PRODUCT_SET_ACTIVE]: 'products.activate',
+  [channel.PRODUCT_DELETE]: 'products.activate',
   [channel.PRODUCT_UPDATE]: 'products.editDraft',
   [channel.PURCHASE_CALCULATE]: 'purchase.view',
   [channel.PURCHASE_CANCEL]: 'purchase.cancel',

@@ -422,15 +422,15 @@ async function runTests() {
   await new Promise(resolve => setTimeout(resolve, 300));
 
   // Verify created products
-  const p1 = db.prepare("SELECT name, categoryId, brandId, description FROM Product WHERE productCode='PROD-T8-01'").get() as any;
+  const p1 = db.prepare("SELECT id, name, categoryId, brandId, description FROM Product WHERE productCode='PROD-T8-01'").get() as any;
   assert(!!p1, 'PROD-T8-01 inserted');
   assert(p1.description === 'Old Description', 'Description saved');
   assert(!!p1.categoryId && !!p1.brandId, 'Brand and Category auto-created and assigned successfully');
 
   // Test Blank-Field Update Preservation
   console.log('--- Sub-Test: Blank-Field Update Preservation ---');
-  const prodUpdateCsvContent = `productCode,name,productType,unitCode,taxCode,brand,category,purchasePrice,sellingPrice,mrp,trackInventory,allowNegativeStock,description\n` +
-    `PROD-T8-01,Test Product 1 Updated,GOODS,PCS,GST18,BrandA,CatA,100,120,150,1,0,\n`; // description is blank/null
+  const prodUpdateCsvContent = `productCode,name,productType,unitCode,taxCode,brand,category,purchasePrice,sellingPrice,mrp,trackInventory,allowNegativeStock,description,hsnSacCode,taggedSupplierCode\n` +
+    ` prOd-T8-01 ,Test Product 1 Updated,GOODS,PCS,GST18,BrandA,CatA,100,120,150,1,0,,001234,sup01\n`; // description is blank/null
   const prodUpdateFilePath = path.join(testDataDir, 'products_update.csv');
   fs.writeFileSync(prodUpdateFilePath, prodUpdateCsvContent);
 
@@ -446,7 +446,7 @@ async function runTests() {
 
   service.parseAndPrepareJob(prodUpdateJob.id, regProdUpdate.token);
   service.setDuplicatePolicy(prodUpdateJob.id, 'UPDATE_EXISTING');
-  service.validateJob(prodUpdateJob.id, prodMapping);
+  service.validateJob(prodUpdateJob.id, {...prodMapping,hsnSacCode:'hsnSacCode',taggedSupplierCode:'taggedSupplierCode'});
 
   const updateRows = db.prepare('SELECT rowNumber, status, action FROM ImportJobRow WHERE importJobId = ?').all(prodUpdateJob.id) as any[];
   assert(updateRows[0].status === 'DUPLICATE_IN_DATABASE', 'Recognized duplicate in DB');
@@ -455,8 +455,9 @@ async function runTests() {
   service.executeImport(prodUpdateJob.id, 'VALID_ROWS_ONLY');
   await new Promise(resolve => setTimeout(resolve, 300));
 
-  const p1Updated = db.prepare("SELECT name, description FROM Product WHERE productCode='PROD-T8-01'").get() as any;
+  const p1Updated = db.prepare("SELECT id, name, description, hsnSacCode, defaultSupplierId FROM Product WHERE productCode='PROD-T8-01'").get() as any;
   assert(p1Updated.name === 'Test Product 1 Updated', 'Product name updated successfully');
+  assert(p1Updated.id===p1.id && p1Updated.hsnSacCode==='001234' && p1Updated.defaultSupplierId===supPersisted.id,'Case-insensitive update preserves identity and imports HSN text/supplier code');
   assert(p1Updated.description === 'Old Description', 'Blank field preserved old value (Description remains Old Description)');
 
   fs.unlinkSync(prodFilePath);

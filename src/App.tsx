@@ -48,6 +48,7 @@ declare global {
       createProduct(request: CreateProductRequest): Promise<IPCResponse<ProductData>>;
       updateProduct(id: string, request: UpdateProductRequest): Promise<IPCResponse<ProductData>>;
       setProductActive(id: string, isActive: boolean): Promise<IPCResponse<ProductData>>;
+      deleteProducts(ids: string[]): Promise<IPCResponse<import('../shared/models/product-delete').ProductDeleteResult>>;
 
       getInventorySummary(filter: InventorySummaryFilter): Promise<IPCResponse<InventorySummaryResult>>;
       getProductStock(productId: string): Promise<IPCResponse<InventoryStockSummary>>;
@@ -677,6 +678,7 @@ if (typeof window !== 'undefined' && !window.smartVyapar) {
       p.updatedAt = new Date().toISOString();
       return { success: true, data: p };
     },
+    deleteProducts: async (_ids: string[]) => ({success:false,error:'Product deletion requires the authenticated desktop application.'}),
     setProductActive: async (id: string, isActive: boolean) => {
       const p = mockStorage.products.find(item => item.id === id);
       if (!p) return { success: false, error: 'Not found' };

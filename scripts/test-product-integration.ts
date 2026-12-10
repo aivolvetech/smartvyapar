@@ -1,4 +1,6 @@
 import './mock-electron';
+import { ProductDeleteService } from '../electron/services/product-delete.service';
+import type { DmsSession } from '../shared/models/dms-session';
 import fs from 'fs';
 import path from 'path';
 import { app } from 'electron';
@@ -294,6 +296,17 @@ async function runTests() {
   assert(pageRes.items.length === 2, 'Page size limit enforced');
   assert(pageRes.pagination.totalItems >= 4, 'Total item count resolved');
 
+  const admin: NonNullable<DmsSession['user']> = {userId:'test-admin',username:'admin',role:'ADMIN',roleTemplate:'COMPANY_ADMIN',customRoleId:null,mustChangePassword:false};
+  const deletion = new ProductDeleteService();
+  let rejected=false;
+  try {deletion.deleteProducts({...admin,role:'ORDER_CREATION',roleTemplate:'ORDER_CREATION'},shop.id,[productA.id]);} catch {rejected=true;}
+  assert(rejected&&!!productRepo.findById(productA.id),'Unauthorized deletion rejected');
+  const single=deletion.deleteProducts(admin,shop.id,[serv.id]);
+  assert(single.deletedCount===1&&!productRepo.findById(serv.id),'Unused service deleted');
+  const mixed=deletion.deleteProducts(admin,shop.id,[productA.id,goods.id]);
+  assert(mixed.deletedCount===1&&mixed.blockedCount===1&&!!productRepo.findById(goods.id)&&!productRepo.findById(productA.id),'Mixed bulk delete protects inventory history');
+  assert(!db.prepare('SELECT 1 FROM ProductBarcode WHERE productId=?').get(productA.id),'Owned barcode rows removed');
+  assert(!db.prepare('SELECT 1 FROM ProductPrice WHERE productId=?').get(productA.id),'Owned price rows removed');
   console.log('\nALL INTEGRATION TESTS PASSED!');
   process.exit(0);
 }

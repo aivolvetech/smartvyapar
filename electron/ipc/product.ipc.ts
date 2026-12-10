@@ -15,6 +15,9 @@ import { inventoryWriteLocationId } from '../database/repositories/inventory-bra
 import { InventoryTransactionRepository } from '../database/repositories/inventory-transaction.repository';
 import { ProductService }          from '../services/product.service';
 
+import { ProductDeleteService } from '../services/product-delete.service';
+import { ShopRepository } from '../database/repositories/shop.repository';
+
 const unitService     = new UnitOfMeasureService();
 const categoryService = new ProductCategoryService();
 const brandService    = new BrandService();
@@ -283,5 +286,16 @@ export function registerProductIpc() {
     }
   });
 
+  handleBusinessIpc(IPC_CHANNELS.PRODUCT_DELETE, (event, ids: unknown) => {
+    if (!isTrustedSender(event)) return {success:false,error:'Access denied.'};
+    try {
+      const shop = new ShopRepository().getShop();
+      if (!shop) throw new Error('Company unavailable.');
+      return {success:true,data:new ProductDeleteService().deleteProducts(getDmsSession(event.sender.id).user,shop.id,ids)};
+    } catch (error) {
+      logError('Product deletion failed',error);
+      return {success:false,error:'Could not delete products. Check permissions and product selection.'};
+    }
+  });
   logInfo('Product IPC handlers registered.');
 }

@@ -525,6 +525,7 @@ export const IPC_CHANNELS = {
   PRODUCT_CREATE:     'product:create',
   PRODUCT_UPDATE:     'product:update',
   PRODUCT_SET_ACTIVE: 'product:setActive',
+  PRODUCT_DELETE: 'product:deleteUnused',
   // Inventory
   INVENTORY_SUMMARY: 'inventory:summary',
   INVENTORY_PRODUCT_STOCK: 'inventory:productStock',
