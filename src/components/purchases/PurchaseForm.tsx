@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTransactionLocations } from '../ui/useTransactionLocations';
 import { SupplierListItem } from '../../../shared/models/supplier-purchase';
 import PurchaseLineEditor from './PurchaseLineEditor';
 import PurchasePostDialog from './PurchasePostDialog';
@@ -19,6 +20,10 @@ import {
 export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = true }: {
   purchaseId?: string; onSaved: (id: string) => void; onCancel: () => void; canPost?: boolean;
 }) {
+  const locationContext = useTransactionLocations('allowPurchaseReceipt');
+  const [stockLocationId, setStockLocationId] = useState('');
+  const selectedLocationId = stockLocationId || (purchaseId ? '' : locationContext.defaultId);
+  const locationValid = locationContext.writable && locationContext.locations.some(l => l.id === selectedLocationId);
   const [suppliers, setSuppliers] = useState<SupplierListItem[]>([]);
   const [supplierId, setSupplierId] = useState('');
   const [supplierInvoiceNumber, setSupplierInvoiceNumber] = useState('');
@@ -32,7 +37,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
   const [error, setError] = useState('');
   const [postOpen, setPostOpen] = useState(false);
 
-  const input = () => ({ supplierId, supplierInvoiceNumber, invoiceDate, dueDate, notes, invoiceDiscountType, invoiceDiscountValue, lines });
+  const input = () => ({ supplierId, supplierInvoiceNumber, invoiceDate, dueDate, notes, invoiceDiscountType, invoiceDiscountValue, lines, stockLocationId: selectedLocationId });
 
   useEffect(() => {
     (async () => {
@@ -43,6 +48,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
         if (res.success && res.data) {
           const p = res.data.invoice;
           setSupplierId(p.supplierId);
+          setStockLocationId(p.stockLocationId || '');
           setSupplierInvoiceNumber(p.supplierInvoiceNumber || '');
           setInvoiceDate(p.invoiceDate);
           setDueDate(p.dueDate || '');
@@ -57,16 +63,17 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
   }, [purchaseId]);
 
   useEffect(() => {
-    if (!supplierId || lines.length === 0) return;
+    if (!supplierId || !locationValid || lines.length === 0) return;
     const t = setTimeout(async () => {
       const res = await (window as any).smartVyapar.calculatePurchase(input());
       if (res.success) setTotals(res.data);
     }, 250);
     return () => clearTimeout(t);
-  }, [supplierId, supplierInvoiceNumber, invoiceDate, dueDate, notes, invoiceDiscountType, invoiceDiscountValue, JSON.stringify(lines)]);
+  }, [supplierId, supplierInvoiceNumber, invoiceDate, dueDate, notes, invoiceDiscountType, invoiceDiscountValue, JSON.stringify(lines), selectedLocationId, locationValid]);
 
   const save = async () => {
     setError('');
+    if (!locationValid) { setError('Select an authorized receiving stock location.'); return; }
     const res = purchaseId
       ? await (window as any).smartVyapar.updatePurchaseDraft(purchaseId, input())
       : await (window as any).smartVyapar.createPurchaseDraft(input());
@@ -76,6 +83,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
 
   const post = async () => {
     setPostOpen(false);
+    if (!locationValid) { setError('Select an authorized receiving stock location.'); return; }
     const id = purchaseId;
     if (!id) {
       const res = await (window as any).smartVyapar.createPurchaseDraft(input());
@@ -98,7 +106,14 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
         <>
           <FormSection title={purchaseId ? 'Edit Purchase Draft' : 'Create Purchase'}>
             {error && <ErrorState message={error} />}
+            {locationContext.error && <ErrorState message={locationContext.error} />}
             <FormGrid columns={3}>
+              <FormField label="Receiving Stock Location" required>
+                <Select value={selectedLocationId} disabled={locationContext.loading || !locationContext.writable} onChange={e => setStockLocationId(e.target.value)}>
+                  <option value="">Select receiving location</option>
+                  {locationContext.locations.map(l => <option key={l.id} value={l.id}>{l.name} ({l.code})</option>)}
+                </Select>
+              </FormField>
               <FormField label="Supplier" required>
                 <Select value={supplierId} onChange={e => setSupplierId(e.target.value)}>
                   <option value="">Select supplier</option>
@@ -136,8 +151,8 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
             <FormActionFooter
               left={<Button variant="outline" onClick={onCancel}>Cancel</Button>}
             >
-              <Button variant="secondary" onClick={save}>Save Draft</Button>
-              {canPost && <Button variant="primary" onClick={() => setPostOpen(true)}>Submit Purchase</Button>}
+              <Button variant="secondary" disabled={!locationValid} onClick={save}>Save Draft</Button>
+              {canPost && <Button variant="primary" disabled={!locationValid} onClick={() => setPostOpen(true)}>Submit Purchase</Button>}
             </FormActionFooter>
           </div>
           <PurchasePostDialog open={postOpen} onConfirm={post} onCancel={() => setPostOpen(false)} />

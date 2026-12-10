@@ -172,6 +172,7 @@ export default function PurchaseView({
               { label: 'Supplier Code', value: detail.supplier.supplierCode || '—' },
               { label: 'Supplier Invoice No.', value: p.supplierInvoiceNumber || '—' },
               { label: 'Invoice Date', value: formatDateDisplay(p.invoiceDate) },
+              { label: 'Receiving Stock Location', value: p.stockLocationName || '—' },
               { label: 'Due Date', value: formatDateDisplay(p.dueDate) },
             ]}
           />

@@ -3,6 +3,7 @@ import { convertToBaseQuantity } from '../../../shared/models/base-quantity';
 import { calculateLineWeight, formatTotalWeight, formatWeight, type LineWeight } from '../../../shared/models/weight';
 import { calculateSalesLineDiscount } from '../../../shared/models/sales-line-discount';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTransactionLocations } from '../ui/useTransactionLocations';
 import {
   CheckCircle2, Download, Eye, FileSpreadsheet, FileText, Lock, Pencil, Plus, RefreshCw, ShoppingBag, Trash2, Upload, XCircle,
 } from 'lucide-react';
@@ -30,7 +31,7 @@ const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: '
 const linePriceKey = (line: SalesOrderLineInput) =>
   JSON.stringify([line.productCode.trim().toLowerCase(), line.uom.trim().toLowerCase()]);
 const quoteRateKey = (order: SalesOrderInput, line: SalesOrderLineInput) =>
-  JSON.stringify([order.retailerCode.trim().toLowerCase(), order.orderDate, linePriceKey(line)]);
+  JSON.stringify([order.retailerCode.trim().toLowerCase(), order.orderDate, order.stockLocationId, linePriceKey(line)]);
 
 type Preview = { totalPaise: number; lines: SalesOrderLine[]; calculated: POSCart };
 
@@ -118,7 +119,13 @@ export default function SalesOrderModule({
   const [route, setRoute] = useState<'LIST' | 'FORM' | 'DETAIL' | 'IMPORT'>('LIST');
   const [details, setDetails] = useState<SalesOrderDetail>();
   const [form, setForm] = useState<SalesOrderInput>(emptyOrder);
-  const [stockLocation, setStockLocation] = useState('Main Warehouse');
+  const locationContext = useTransactionLocations('allowSales');
+  const locationValid = locationContext.writable && locationContext.locations.some(l => l.id === form.stockLocationId);
+  useEffect(() => {
+    if (route === 'FORM' && !details && !form.stockLocationId && locationContext.defaultId) {
+      setForm(previous => ({ ...previous, stockLocationId: locationContext.defaultId }));
+    }
+  }, [route, details, form.stockLocationId, locationContext.defaultId]);
   const [quote, setQuote] = useState<{ result: Preview; form: SalesOrderInput; inputs: SalesOrderLineInput[] }>();
   const [quotedProducts, setQuotedProducts] = useState(new Map<string, SalesOrderLine>());
   const previewSequence = useRef(0);
@@ -281,6 +288,7 @@ export default function SalesOrderModule({
     setDetails(order);
     const nextForm = order
       ? {
+          stockLocationId: order.stockLocationId,
           retailerCode: order.retailerCode,
           reference: order.reference,
           orderDate: order.orderDate,
@@ -302,7 +310,7 @@ export default function SalesOrderModule({
               }))
             : [emptyLine()],
         }
-      : emptyOrder();
+      : { ...emptyOrder(), stockLocationId: locationContext.defaultId };
     setForm(nextForm);
     previewSequence.current += 1;
     setQuote(undefined);
@@ -394,7 +402,7 @@ export default function SalesOrderModule({
   }, []);
 
   useEffect(() => {
-    if (route !== 'FORM' || !form.retailerCode.trim()) return;
+    if (route !== 'FORM' || !locationValid || !form.retailerCode.trim()) return;
     const completeLines = form.lines.filter((line) => line.productCode.trim());
     if (!completeLines.length || completeLines.some((line) => !line.uom.trim() || !(line.quantity > 0))) return;
     const scheduledSequence = previewSequence.current;
@@ -409,7 +417,7 @@ export default function SalesOrderModule({
       window.clearTimeout(timer);
       previewSequence.current += 1;
     };
-  }, [route, form, details?.id, refreshQuote]);
+  }, [route, form, details?.id, refreshQuote, locationValid]);
 
   const selectedProductIds = products
     .filter((product) => route === 'FORM' && form.lines.some((line) => line.productCode === product.productCode))
@@ -473,6 +481,7 @@ export default function SalesOrderModule({
 
   function save(event: FormEvent, postInvoiceAfterSave = false) {
     event.preventDefault();
+    if (!locationValid) { setError('Select an authorized fulfillment stock location.'); return; }
     void perform(async () => {
       const saved = await call<SalesOrderDetail>({ action: 'save', id: details?.id, input: form });
       if (postInvoiceAfterSave && saved.status === 'DRAFT') {
@@ -581,7 +590,7 @@ export default function SalesOrderModule({
       ),
     },
     { key: 'salesperson', header: 'Salesperson', render: () => 'Assigned Rep' },
-    { key: 'location', header: 'Location', render: () => 'Main Warehouse' },
+    { key: 'location', header: 'Location', render: (r) => r.stockLocationName || '—' },
     {
       key: 'totalPaise',
       header: 'Total Amount',
@@ -778,11 +787,7 @@ export default function SalesOrderModule({
                     onChange={(e) => setSalespersonFilter(e.target.value)}
                   />
                 </FormField>
-                <FormField label="Stock Location">
-                  <Select disabled value="Main Warehouse">
-                    <option value="Main Warehouse">Main Warehouse</option>
-                  </Select>
-                </FormField>
+
               </div>
             )}
 
@@ -965,10 +970,12 @@ export default function SalesOrderModule({
                     onChange={(e) => update({ salesperson: e.target.value })}
                   />
                 </FormField>
-                <FormField label="Stock Location">
-                  <Select value={stockLocation} onChange={(e) => setStockLocation(e.target.value)}>
-                    <option value="Main Warehouse">Main Warehouse</option>
+                <FormField label="Fulfillment Stock Location" required>
+                  <Select value={form.stockLocationId || ''} disabled={locationContext.loading || !locationContext.writable} onChange={(e) => { setQuote(undefined); setQuotedProducts(new Map()); update({ stockLocationId: e.target.value }); }}>
+                    <option value="">Select fulfillment location</option>
+                    {locationContext.locations.map(l => <option key={l.id} value={l.id}>{l.name} ({l.code})</option>)}
                   </Select>
+                  {locationContext.error && <span role="alert">{locationContext.error}</span>}
                 </FormField>
                 <FormField label="Payment Terms">
                   <Input
@@ -1091,7 +1098,7 @@ export default function SalesOrderModule({
                         )}
                       </td>
                       <td className="sv-num">
-                        {qLine ? qLine.available : prod?.stockOnHand ?? '—'}
+                        {currentQuote && qLine ? qLine.available : '—'}
                       </td>
                       <td style={{ minWidth: 120 }}>
                         <Select
@@ -1185,9 +1192,9 @@ export default function SalesOrderModule({
               right={
                 <>
                   <Button onClick={() => navigate('LIST')}>Cancel</Button>
-                  <Button type="submit" disabled={busy || !(details ? canEdit : canCreate)}>Save Draft</Button>
+                  <Button type="submit" disabled={busy || !locationValid || !(details ? canEdit : canCreate)}>Save Draft</Button>
                   {!orderEntryOnly && (
-                    <Button variant="primary" disabled={busy} onClick={(e) => save(e as unknown as FormEvent, true)}>
+                    <Button variant="primary" disabled={busy || !locationValid} onClick={(e) => save(e as unknown as FormEvent, true)}>
                       <CheckCircle2 size={15} />
                       <span>Convert to Invoice</span>
                     </Button>
