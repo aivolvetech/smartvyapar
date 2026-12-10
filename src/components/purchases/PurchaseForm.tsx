@@ -146,7 +146,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
               </FormField>
             </div>
           </FormSection>
-          <PurchaseLineEditor lines={lines} setLines={setLines} />
+          <PurchaseLineEditor lines={lines} setLines={setLines} stockLocationId={locationValid ? selectedLocationId : undefined} />
           <div className="sv-card">
             <FormActionFooter
               left={<Button variant="outline" onClick={onCancel}>Cancel</Button>}

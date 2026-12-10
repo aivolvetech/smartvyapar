@@ -270,6 +270,7 @@ export interface ProductData extends LineWeight {
 
 // Lightweight list item — for table display
 export interface ProductListItem extends LineWeight {
+  locationStock?: number | null;
   id: string;
   productCode: string;
   name: string;
@@ -375,6 +376,8 @@ export interface UpdateProductRequest {
 export type ProductSortField = 'name' | 'productCode' | 'sellingPrice' | 'mrp' | 'createdAt' | 'updatedAt';
 
 export interface ProductListFilter {
+  stockLocationId?: string;
+  stockPurpose?: 'purchase' | 'sale';
   search?: string;
   barcode?: string;
   categoryId?: string;

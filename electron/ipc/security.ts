@@ -291,7 +291,7 @@ function limitOrderLookup(channel: string, value: { success?: boolean; data?: Re
       ? ['id', 'name', 'address', 'billingAddress', 'shippingAddress', 'gstNumber', 'freightEnabled', 'freightTaxTreatment',
         'freightSacCode', 'freightUom', 'freightGstRate', 'merchantUpiId', 'allowNegativeStockGlobally']
       : ['id', 'productCode', 'name', 'sellingPrice', 'unitShortName', 'hsnSacCode', 'taxRate', 'weight', 'weightUnit', 'allowedUoms', 'printName', 'description', 'sku', 'barcodes', 'mrp', 'categoryName',
-        'brandName', 'unitName', 'productType', 'isActive', 'updatedAt', 'createdAt', 'version'];
+        'brandName', 'unitName', 'productType', 'isActive', 'updatedAt', 'createdAt', 'version', 'locationStock', 'primaryBarcode', 'trackInventory'];
   const pick = (row: Record<string, unknown>) => Object.fromEntries(keys.map(key => [key, row[key]]));
   if (Array.isArray(value.data.items)) {
     return { success: true, data: { pagination: value.data.pagination, items: value.data.items.map(pick) } };

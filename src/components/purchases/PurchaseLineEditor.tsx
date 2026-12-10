@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { ProductListItem, TaxRateData } from '../../../shared/types/ipc';
-import { Button, PageSection } from '../ui';
+import { TaxRateData } from '../../../shared/types/ipc';
+import { Button, PageSection, ProductLookup } from '../ui';
+import { useLocationProductStock } from '../ui/useLocationProductStock';
 
-export default function PurchaseLineEditor({ lines, setLines }: { lines: any[]; setLines: (lines: any[]) => void }) {
-  const [products, setProducts] = useState<ProductListItem[]>([]);
+export default function PurchaseLineEditor({ lines, setLines, stockLocationId }: { lines: any[]; setLines: (lines: any[]) => void; stockLocationId?: string }) {
+  const stock = useLocationProductStock(stockLocationId, 'purchase');
+  const products = stock.products;
   const [taxRates, setTaxRates] = useState<TaxRateData[]>([]);
 
   useEffect(() => {
     (async () => {
-      const prod = await (window as any).smartVyapar.listProducts({ page: 1, pageSize: 100, sortBy: 'name', sortDirection: 'ASC', isActive: true });
-      if (prod.success) setProducts(prod.data.items);
       const tax = await (window as any).smartVyapar.listTaxRates(true);
       if (tax.success) setTaxRates(tax.data);
     })();
@@ -38,30 +38,19 @@ export default function PurchaseLineEditor({ lines, setLines }: { lines: any[]; 
   const remove = (idx: number) => setLines(lines.filter((_, i) => i !== idx));
 
   return (
-    <PageSection
-      title="Purchase Lines"
-      actions={
-        <Button variant="secondary" size="sm" onClick={add}>
-          <Plus size={14} /> Add Line
-        </Button>
-      }
-    >
+    <PageSection title="Purchase Lines">
+      {stock.error && <p role="alert">{stock.error}</p>}
       <div className="sv-table-wrap" style={{ maxHeight: 340 }}>
         <table className="sv-table">
-          <thead><tr><th>Product</th><th>Qty</th><th>Unit Price</th><th>MRP</th><th>Discount</th><th>Tax</th><th></th></tr></thead>
+          <thead><tr><th>Product</th><th>Current Stock</th><th>Qty</th><th>Unit Price</th><th>MRP</th><th>Discount</th><th>Tax</th><th></th></tr></thead>
           <tbody>
             {lines.map((line, idx) => (
               <tr key={idx}>
                 <td>
-                  <select 
-                    className="form-input" 
-                    style={{ width: '220px', padding: '0.4rem 0.6rem' }} 
-                    value={line.productId} 
-                    onChange={e => handleProductSelect(idx, e.target.value)}
-                  >
-                    <option value="">Select product</option>
-                    {products.map(p => <option key={p.id} value={p.id}>{p.productCode} - {p.name}</option>)}
-                  </select>
+                  <ProductLookup products={products} value={line.productId} valueBy="id" purpose="purchase" disabled={stock.loading || !stockLocationId} onSelect={id => handleProductSelect(idx, id)} />
+                </td>
+                <td className="sv-num">
+                  {(() => { const p = products.find(p => p.id === line.productId); const q = p?.locationStock; return <span style={{ color: q == null ? '#64748b' : q > 0 ? '#15803d' : '#b91c1c', fontWeight: 600 }}>{q == null ? '—' : q.toLocaleString('en-IN') + ' ' + (p?.unitShortName ?? '')}</span>; })()}
                 </td>
                 <td>
                   <input 
@@ -141,10 +130,11 @@ export default function PurchaseLineEditor({ lines, setLines }: { lines: any[]; 
                 </td>
               </tr>
             ))}
-            {lines.length === 0 && <tr><td colSpan={7}>No lines added.</td></tr>}
+            {lines.length === 0 && <tr><td colSpan={8}>No lines added.</td></tr>}
           </tbody>
         </table>
       </div>
+      <div style={{ paddingTop: 12 }}><Button variant="secondary" size="sm" onClick={add}><Plus size={14} /> Add Line</Button></div>
     </PageSection>
   );
 }

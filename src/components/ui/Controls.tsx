@@ -124,6 +124,8 @@ export interface SearchableOption<T = unknown> {
   label: string;
   sublabel?: string;
   meta?: string;
+  stockLabel?: string;
+  stockTone?: 'positive' | 'zero' | 'unknown';
   data?: T;
 }
 
@@ -280,10 +282,11 @@ export function SearchableSelect<T = unknown>({
                     </div>
                     {opt.sublabel && <div style={{ fontSize: 12, color: '#64748B' }}>{opt.sublabel}</div>}
                   </div>
-                  {opt.meta && (
-                    <span style={{ fontSize: 12, fontWeight: 600, color: '#334155', flexShrink: 0 }}>
-                      {opt.meta}
-                    </span>
+                  {(opt.meta || opt.stockLabel) && (
+                    <div style={{ textAlign: 'right', flexShrink: 0, fontSize: 12 }}>
+                      {opt.meta && <div style={{ fontWeight: 600, color: '#334155' }}>{opt.meta}</div>}
+                      {opt.stockLabel && <div style={{ fontWeight: 600, color: opt.stockTone === 'positive' ? '#15803d' : opt.stockTone === 'zero' ? '#b91c1c' : '#64748b' }}>{opt.stockLabel}</div>}
+                    </div>
                   )}
                 </button>
               ))

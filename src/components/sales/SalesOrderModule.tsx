@@ -3,6 +3,7 @@ import { convertToBaseQuantity } from '../../../shared/models/base-quantity';
 import { calculateLineWeight, formatTotalWeight, formatWeight, type LineWeight } from '../../../shared/models/weight';
 import { calculateSalesLineDiscount } from '../../../shared/models/sales-line-discount';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocationProductStock } from '../ui/useLocationProductStock';
 import { useTransactionLocations } from '../ui/useTransactionLocations';
 import {
   CheckCircle2, Download, Eye, FileSpreadsheet, FileText, Lock, Pencil, Plus, RefreshCw, ShoppingBag, Trash2, Upload, XCircle,
@@ -152,6 +153,10 @@ export default function SalesOrderModule({
   // Master data for lookups
   const [customers, setCustomers] = useState<CustomerLookupRecord[]>([]);
   const [products, setProducts] = useState<ProductLookupRecord[]>([]);
+  const [stockRefresh, setStockRefresh] = useState(0);
+  const locationStock = useLocationProductStock(locationValid ? form.stockLocationId : undefined, 'sale', route === 'FORM', stockRefresh);
+  const stockById = useMemo(() => new Map(locationStock.products.map(p => [p.id, p.locationStock])), [locationStock.products]);
+  const lookupProducts = useMemo(() => products.map(p => ({ ...p, locationStock: stockById.get(p.id) })), [products, stockById]);
   const [selectedCustomerOutstanding, setSelectedCustomerOutstanding] = useState<number | null>(null);
   const [shopFreightConfig, setShopFreightConfig] = useState<FreightConfig>(DEFAULT_FREIGHT_CONFIG);
 
@@ -1027,6 +1032,7 @@ export default function SalesOrderModule({
                   <Button
                     onClick={() =>
                       void perform(async () => {
+                        setStockRefresh(v => v + 1);
                         await refreshQuote(form, form.lines, details?.id);
                         setToast('Price and stock refreshed.');
                       })
@@ -1035,13 +1041,11 @@ export default function SalesOrderModule({
                     <RefreshCw size={14} />
                     <span>Refresh Price &amp; Stock</span>
                   </Button>
-                  <Button variant="primary" onClick={addLine}>
-                    <Plus size={14} />
-                    <span>Add Product</span>
-                  </Button>
+
                 </div>
               }
             >
+              {locationStock.error && <ErrorState message={locationStock.error} />}
               <DocumentLineEditor
                 headers={[
                   { label: 'Product' },
@@ -1088,7 +1092,8 @@ export default function SalesOrderModule({
                     <tr key={index}>
                       <td style={{ minWidth: 260 }}>
                         <ProductLookup
-                          products={products}
+                          products={lookupProducts}
+                          purpose="sale"
                           value={line.productCode}
                           fallbackLabel={qLine?.productName || details?.lines.find((dl) => dl.productCode === line.productCode)?.productName}
                           onSelect={(code, p) => selectProductForLine(index, code, p)}
@@ -1098,7 +1103,7 @@ export default function SalesOrderModule({
                         )}
                       </td>
                       <td className="sv-num">
-                        {currentQuote && qLine ? qLine.available : '—'}
+                        {(() => { const qty = prod ? stockById.get(prod.id) : undefined; return <span style={{ color: qty == null ? '#64748b' : qty > 0 ? '#15803d' : '#b91c1c', fontWeight: 600 }}>{qty == null ? '—' : qty.toLocaleString('en-IN') + ' ' + (prod?.baseUnit?.shortName ?? prod?.unitShortName ?? '')}</span>; })()}
                       </td>
                       <td style={{ minWidth: 120 }}>
                         <Select

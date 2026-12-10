@@ -116,6 +116,9 @@ export interface ProductLookupRecord extends LineWeight {
   prices?: { priceType: string; price: number }[];
   taxRate?: { name: string; rate: number } | number | null;
   stockOnHand?: number;
+  locationStock?: number | null;
+  primaryBarcode?: string | null;
+  purchasePrice?: number | null;
 }
 
 export function ProductLookup({
@@ -125,6 +128,8 @@ export function ProductLookup({
   disabled,
   placeholder = 'Search product by name, code, SKU or barcode…',
   fallbackLabel,
+  valueBy = 'code',
+  purpose,
 }: {
   products: ProductLookupRecord[];
   value: string;
@@ -132,21 +137,26 @@ export function ProductLookup({
   disabled?: boolean;
   placeholder?: string;
   fallbackLabel?: string;
+  valueBy?: 'code' | 'id';
+  purpose?: 'purchase' | 'sale';
 }) {
   const options: SearchableOption<ProductLookupRecord>[] = useMemo(
     () =>
       products.map((p) => {
-        const barcodes = (p.barcodes ?? []).map((b) => b.barcode).join(' ');
-        const selling = p.sellingPrice ?? p.prices?.find((pr) => pr.priceType === 'SELLING')?.price;
+        const barcodes = [...new Set([p.primaryBarcode, ...(p.barcodes ?? []).map(b => b.barcode)].filter(Boolean))].join(' ');
+        const selling = purpose === 'purchase' ? p.purchasePrice ?? undefined : p.sellingPrice ?? p.prices?.find((pr) => pr.priceType === 'SELLING')?.price;
+        const qty = p.locationStock;
         return {
-          value: p.productCode,
+          value: valueBy === 'id' ? p.id : p.productCode,
           label: p.name,
           sublabel: `${p.productCode}${p.sku ? ` · SKU ${p.sku}` : ''}${barcodes ? ` · ${barcodes}` : ''}`,
           meta: selling !== undefined ? `₹${selling.toFixed(2)}` : p.baseUnit?.shortName ?? p.unitShortName ?? undefined,
+          stockLabel: purpose ? (qty == null ? 'Stock: —' : `Stock: ${qty.toLocaleString('en-IN')} ${p.baseUnit?.shortName ?? p.unitShortName ?? ''}`) : undefined,
+          stockTone: qty == null ? 'unknown' : qty > 0 ? 'positive' : 'zero',
           data: p,
         };
       }),
-    [products],
+    [products, valueBy, purpose],
   );
   return (
     <SearchableSelect

@@ -8,6 +8,11 @@ import { ProductCategoryService }  from '../services/product-category.service';
 import { BrandService }            from '../services/brand.service';
 import { TaxRateService }          from '../services/tax-rate.service';
 import { PriceBookRepository } from '../database/repositories/price-book.repository';
+import { branchContextService } from '../services/branch-context.service';
+import { getDmsSession } from '../services/dms-session.service';
+import { featureAccessAllowed } from '../services/feature-control.service';
+import { inventoryWriteLocationId } from '../database/repositories/inventory-branch-scope';
+import { InventoryTransactionRepository } from '../database/repositories/inventory-transaction.repository';
 import { ProductService }          from '../services/product.service';
 
 const unitService     = new UnitOfMeasureService();
@@ -182,6 +187,27 @@ export function registerProductIpc() {
         sortDirection: payload.sortDirection === 'DESC' ? 'DESC' : 'ASC',
       };
       const result = await productService.listProducts(filter);
+      if (payload.stockLocationId !== undefined || payload.stockPurpose !== undefined) {
+        if (typeof payload.stockLocationId !== 'string' || !payload.stockLocationId.trim() ||
+            !['purchase', 'sale'].includes(payload.stockPurpose)) throw new Error('Invalid stock lookup.');
+        const user = getDmsSession(event.sender.id).user;
+        if (!user || !featureAccessAllowed(user, payload.stockPurpose === 'purchase' ? 'purchase.view' : 'salesOrders.view')) {
+          throw new Error('Transaction stock lookup access is required.');
+        }
+        const context = branchContextService.getContext(event.sender.id);
+        if (!context || context.isAllBranches) throw new Error('Select an individual branch.');
+        const scope = branchContextService.requireInventoryScope(event.sender.id);
+        const locationId = inventoryWriteLocationId(context.shopId, scope,
+          payload.stockPurpose === 'purchase' ? 'allowPurchaseReceipt' : 'allowSales', payload.stockLocationId);
+        const inventory = new InventoryTransactionRepository(scope);
+        for (const item of result.items) {
+          item.locationStock = item.trackInventory
+            ? (payload.stockPurpose === 'sale'
+              ? inventory.currentSellableStock(context.shopId, item.id, locationId)
+              : inventory.currentStock(context.shopId, item.id, locationId))
+            : null;
+        }
+      }
       return { success: true, data: result };
     } catch (err: any) {
       logError('IPC product:list failed', err);
