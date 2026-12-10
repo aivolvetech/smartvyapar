@@ -54,6 +54,7 @@ export const IMPORT_CATALOG: ImportCatalogItem[] = [
     iconKey: 'book',
   },
   // Business Data
+  {type:'CUSTOMER',section:'Business Data',title:'Customers / Retailers',description:'Import customer master, addresses, GST and price book assignments.',iconKey:'book'},
   {
     type: 'SUPPLIER',
     section: 'Business Data',

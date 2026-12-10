@@ -1,4 +1,8 @@
-import { dialog, BrowserWindow } from 'electron';
+import { getDmsSession } from '../services/dms-session.service';
+import { featureAccessAllowed } from '../services/feature-control.service';
+import { branchContextService } from '../services/branch-context.service';
+import { getDatabaseConnection } from '../database/database-connection';
+import { dialog, BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { BulkImportService } from '../services/import/bulk-import.service';
@@ -10,6 +14,13 @@ import { ImportFileParserService } from '../services/import/import-file-parser.s
 export function registerImportIpc(): void {
   ImportFileParserService.initialize();
   const service = new BulkImportService();
+  function authorizeCustomer(event:IpcMainInvokeEvent,type:unknown){
+    if(type!=='CUSTOMER')return;
+    const user=getDmsSession(event.sender.id).user;
+    if(!user||user.role!=='ADMIN'||user.mustChangePassword||!(['customers.create','customers.editDraft','customers.activate'] as const).every(c=>featureAccessAllowed(user,c)))throw new Error('Customer import requires company administrator and customer management permissions.');
+    branchContextService.assertLegacyOperations(event.sender.id);
+  }
+  function authorizeJob(event:IpcMainInvokeEvent,id:string){const job=getDatabaseConnection().prepare('SELECT importType FROM ImportJob WHERE id=?').get(id) as {importType:string}|undefined;authorizeCustomer(event,job?.importType);}
 
   // 1. Select Import File (Native Dialog)
   handleBusinessIpc(IPC_CHANNELS.IMPORT_SELECT_FILE, async (event) => {
@@ -96,6 +107,7 @@ export function registerImportIpc(): void {
   }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
+      authorizeCustomer(event,payload.importType);
       return { success: true, data: service.createImportJob(payload) };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -128,6 +140,7 @@ export function registerImportIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.IMPORT_VALIDATE, async (event, payload: { jobId: string; mapping: ImportMapping }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
+      authorizeJob(event,payload.jobId);
       const validation = service.validateJob(payload.jobId, payload.mapping);
       return { success: true, data: validation };
     } catch (err: any) {
@@ -150,9 +163,14 @@ export function registerImportIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.IMPORT_EXECUTE, async (event, payload: { jobId: string; transactionMode: ImportTransactionMode }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
+      authorizeJob(event,payload.jobId);
+      const db=getDatabaseConnection(), user=getDmsSession(event.sender.id).user;
       // Execute import is asynchronous to avoid freezing renderer
       setTimeout(() => {
         try {
+          if(db!==getDatabaseConnection()||user!==getDmsSession(event.sender.id).user||!user||!featureAccessAllowed(user,'import.import'))return;
+          branchContextService.assertLegacyOperations(event.sender.id);
+          authorizeJob(event,payload.jobId);
           service.executeImport(payload.jobId, payload.transactionMode);
         } catch {}
       }, 0);

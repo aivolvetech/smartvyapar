@@ -276,7 +276,9 @@ export class DataExportService {
       addSheet('CUSTOMERS', query(`
         SELECT
           customerCode           AS "Customer Code",
-          name                   AS "Customer Name",
+          c.name                 AS "Customer Name",
+          c.customerType         AS "Customer Type",
+          c.contactPerson        AS "Contact Person",
           phone                  AS "Phone",
           alternatePhone         AS "Alternate Phone",
           email                  AS "Email",
@@ -284,15 +286,19 @@ export class DataExportService {
           panNumber              AS "PAN Number",
           billingAddressLine1    AS "Billing Address 1",
           billingAddressLine2    AS "Billing Address 2",
+          shippingAddressLine1   AS "Shipping Address 1",
+          shippingAddressLine2   AS "Shipping Address 2",
           city                   AS "City",
           state                  AS "State",
           postalCode             AS "Postal Code",
           country                AS "Country",
           paymentTermsDays       AS "Payment Terms Days",
           creditLimit            AS "Credit Limit",
-          notes                  AS "Notes",
-          CASE WHEN isActive = 1 THEN 'TRUE' ELSE 'FALSE' END AS "Active"
-        FROM Customer
+          defaultDiscountPercent AS "Default Discount %",
+          pb.code                AS "Price Book Code",
+          c.notes                AS "Notes",
+          CASE WHEN c.isActive = 1 THEN 'TRUE' ELSE 'FALSE' END AS "Active"
+        FROM Customer c LEFT JOIN PriceBook pb ON pb.id=c.priceBookId
         ORDER BY customerCode
       `));
     }

@@ -1,3 +1,4 @@
+import { normalizeCustomerCode, prepareCustomerImport } from './customer-import-fields';
 import { normalizeProductCode } from './product-import-fields';
 import { ImportType, ImportDuplicateType, ImportRowAction, ImportDuplicatePolicy } from '../../../shared/types/import';
 import { ValidationContext } from './import-validation.service';
@@ -38,6 +39,14 @@ export class ImportDuplicateService {
 
       // Perform checking by type
       switch (importType) {
+        case 'CUSTOMER': {
+          const code=String(data.customerCode??'').trim(), key=normalizeCustomerCode(code);
+          const first=fileCodes.get(key);
+          if(first!==undefined){results.set(rowNum,{rowNumber:rowNum,duplicateType:'FILE_DUPLICATE',duplicateKey:code,originalRowNumber:first,message:`Duplicate Customer Code; first occurrence is row ${first}.`,recommendedAction:policy==='FAIL_ON_DUPLICATE'?'REJECT':'SKIP'});break;}
+          fileCodes.set(key,rowNum);
+          try {const {existing}=prepareCustomerImport(data);if(existing)results.set(rowNum,{rowNumber:rowNum,duplicateType:'DATABASE_DUPLICATE',duplicateKey:code,message:'Customer Code already exists.',recommendedAction:this.resolveAction(policy,'DATABASE_DUPLICATE',false)});}catch{/* Validation reports invalid rows. */}
+          break;
+        }
         case 'UNIT': {
           const code = String(data.unitCode || '').trim();
           const normCode = code.toLowerCase();

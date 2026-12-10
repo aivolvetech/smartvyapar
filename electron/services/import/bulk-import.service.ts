@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { saveCustomerImport } from './customer-import-fields';
 import { normalizeProductCode, assertNoProductCodeCollisions } from './product-import-fields';
 import { normalizeSupplierText } from '../../database/repositories/supplier.repository';
 import { app } from 'electron';
@@ -669,6 +670,8 @@ export class BulkImportService {
         return price.process(data, action as any, context);
       case 'OPENING_STOCK':
         return stock.process(data, context);
+      case 'CUSTOMER':
+        return saveCustomerImport(data,action);
       case 'SUPPLIER':
         return supplier.processSync(data, action as any);
       case 'SUPPLIER_OPENING_BALANCE':
@@ -812,6 +815,8 @@ export class BulkImportService {
         return `${mappedRow.productCode || ''}-${mappedRow.priceBookCode || ''}-${mappedRow.effectiveFrom || ''}`;
       case 'OPENING_STOCK':
         return `${mappedRow.referenceNumber || ''}-${mappedRow.productCode || ''}`;
+      case 'CUSTOMER':
+        return mappedRow.customerCode || null;
       case 'SUPPLIER':
         return mappedRow.supplierCode || null;
       case 'SUPPLIER_OPENING_BALANCE':

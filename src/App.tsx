@@ -1820,7 +1820,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
 
           {/* Masters Routes */}
-          {dmsRoute === 'masters-customers' && <CustomerModule />}
+          {dmsRoute === 'masters-customers' && <CustomerModule onNavigateToImport={has('import.import')&&has('customers.create')&&has('customers.editDraft')?()=>{setPreselectedImportType('CUSTOMER');navigateDms('settings-import');}:undefined} />}
           {dmsRoute === 'masters-suppliers' && (
             <SupplierModule
               onNavigateToImport={() => {
@@ -2419,7 +2419,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           )}
 
           {activeTab === 'customers' && (
-            <CustomerModule />
+            <CustomerModule onNavigateToImport={()=>{setPreselectedImportType('CUSTOMER');setActiveTab('import');}} />
           )}
 
           {activeTab === 'billing' && shop && (

@@ -5,7 +5,7 @@ import CustomerList from './CustomerList';
 import CustomerForm from './CustomerForm';
 import CustomerView from './CustomerView';
 
-export default function CustomerModule() {
+export default function CustomerModule({onNavigateToImport}:{onNavigateToImport?:()=>void}={}) {
   const workspace = useRef<HTMLDivElement>(null);
   const [viewId, setViewId] = useState<string>();
   const [editor, setEditor] = useState<{ customer?: Customer }>();
@@ -35,7 +35,7 @@ export default function CustomerModule() {
     {loading && <p role="status">Loading customer…</p>}
     <div hidden={!!viewId}>
       <CustomerList onView={setViewId} onEdit={(item) => void edit(item.id)}
-        onCreate={() => setEditor({})} refreshTrigger={refreshTrigger} />
+        onCreate={() => setEditor({})} onImport={onNavigateToImport} refreshTrigger={refreshTrigger} />
     </div>
     {viewId && <CustomerView key={viewId + ':' + refreshTrigger} customerId={viewId}
       onBack={() => { setViewId(undefined); setRefreshTrigger((value) => value + 1); }}

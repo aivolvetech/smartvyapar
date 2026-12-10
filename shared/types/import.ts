@@ -10,6 +10,7 @@ export type ImportType =
   | 'PRODUCT_BARCODE'
   | 'PRODUCT_PRICE'
   | 'OPENING_STOCK'
+  | 'CUSTOMER'
   | 'SUPPLIER'
   | 'SUPPLIER_OPENING_BALANCE'
   | 'DATA_MANAGEMENT';

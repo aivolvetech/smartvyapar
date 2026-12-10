@@ -1,5 +1,6 @@
 import { normalizeProductCode, assertNoProductCodeCollisions, resolveImportedProduct, importedProductFields, optionalImportText } from './import/product-import-fields';
 import { normalizeSupplierText } from '../database/repositories/supplier.repository';
+import { normalizeCustomerCode, prepareCustomerImport, saveCustomerImport, workbookCustomerFields } from './import/customer-import-fields';
 import { DEFAULT_PRICE_BOOK_ID } from '../database/repositories/price-book.repository';
 import { parseImportedWeight } from '../../shared/models/weight';
 import * as XLSX from 'xlsx';
@@ -510,18 +511,20 @@ export class DataImportService {
     });
 
     // 9. CUSTOMERS
-    rawCustomers.forEach((row, idx) => {
-      const code = String(row['Customer Code'] || '').trim();
-      const name = String(row['Customer Name'] || '').trim();
-      const phone = String(row['Phone'] || '').trim();
-      const existing = existingCustomers.get(code.toLowerCase());
-      const isIdentical = existing ? (existing.name === name && existing.phone === phone) : false;
-
-      const preview = evaluateAction('CUSTOMERS', idx + 2, code, !!existing, isIdentical, () => {
-        if (!code) return 'Customer Code is required.';
-        if (!name) return 'Customer Name is required.';
-        return null;
-      });
+    const firstCustomerRows=new Map<string,number>();
+    rawCustomers.forEach((row,idx)=>{
+      const code=String(row['Customer Code']??'').trim(), key=normalizeCustomerCode(code);
+      const first=firstCustomerRows.get(key);
+      if(first===undefined)firstCustomerRows.set(key,idx+2);
+      const data=workbookCustomerFields(row);
+      let result:ReturnType<typeof prepareCustomerImport>|undefined;
+      let problem:string|null=null;
+      try{result=prepareCustomerImport(data);}catch(error){problem=error instanceof Error?error.message:'Invalid customer.';}
+      // System-managed exported Walk-In row is read-only.
+      if(key==='walk-in'){
+        previewRows.push({sheet:'CUSTOMERS',rowNumber:idx+2,businessKey:code,action:'SKIP',status:'SKIPPED',message:'System Walk-In Customer is protected.'});return;
+      }
+      const preview=evaluateAction('CUSTOMERS',idx+2,code,!!result?.existing,result?.identical??false,()=>first!==undefined?'Duplicate Customer Code; first occurrence is row '+first:problem);
       previewRows.push(preview);
     });
 
@@ -1035,64 +1038,14 @@ export class DataImportService {
     }
 
     // 6. CUSTOMERS
-    const custRows = rowsBySheet.get('CUSTOMERS') || [];
-    const custDataRows = XLSX.utils.sheet_to_json(workbook.Sheets['CUSTOMERS'] || {}) as any[];
-    for (const r of custRows) {
-      try {
-        const rowData = custDataRows[r.rowNumber - 2];
-        const code = String(rowData['Customer Code']).trim();
-        const name = String(rowData['Customer Name']).trim();
-        const phone = String(rowData['Phone'] || '').trim();
-        const altPhone = String(rowData['Alternate Phone'] || '').trim();
-        const email = String(rowData['Email'] || '').trim();
-        const gst = String(rowData['GST Number'] || '').trim();
-        const pan = String(rowData['PAN Number'] || '').trim();
-        const add1 = String(rowData['Billing Address 1'] || '').trim();
-        const add2 = String(rowData['Billing Address 2'] || '').trim();
-        const city = String(rowData['City'] || '').trim();
-        const state = String(rowData['State'] || '').trim();
-        const pin = String(rowData['Postal Code'] || '').trim();
-        const country = String(rowData['Country'] || 'India').trim();
-        const payDays = rowData['Payment Terms Days'] !== '' ? Number(rowData['Payment Terms Days']) : 0;
-        const limit = rowData['Credit Limit'] !== '' ? Number(rowData['Credit Limit']) : 0;
-        const notes = String(rowData['Notes'] || '').trim();
-        const active = String(rowData['Active']).trim().toUpperCase() !== 'FALSE';
-
-        const payload = {
-          customerCode: code,
-          name,
-          customerType: 'RETAIL' as any,
-          phone: phone || undefined,
-          alternatePhone: altPhone || undefined,
-          email: email || undefined,
-          gstNumber: gst || undefined,
-          panNumber: pan || undefined,
-          billingAddressLine1: add1 || undefined,
-          billingAddressLine2: add2 || undefined,
-          city: city || undefined,
-          state: state || undefined,
-          postalCode: pin || undefined,
-          country,
-          paymentTermsDays: payDays,
-          creditLimit: limit,
-          notes: notes || undefined,
-          isActive: active
-        };
-
-        if (r.action === 'CREATE') {
-          await this.customerService.createCustomer(payload);
-          createdCount++;
-        } else if (r.action === 'UPDATE') {
-          const existing = db.prepare('SELECT id FROM Customer WHERE customerCode = ?').get(code) as any;
-          if (existing) {
-            await this.customerService.updateCustomer(existing.id, payload);
-            updatedCount++;
-          }
-        }
-      } catch (err: any) {
-        failedCount++;
-        throw new Error(`Execution error at CUSTOMERS Row ${r.rowNumber}: ${err.message}`);
-      }
+    const custRows=rowsBySheet.get('CUSTOMERS')||[];
+    const custDataRows=XLSX.utils.sheet_to_json<Record<string,unknown>>(workbook.Sheets['CUSTOMERS']||{}, {defval:''});
+    for(const r of custRows){
+      if(r.action!=='CREATE'&&r.action!=='UPDATE')continue;
+      try{
+        saveCustomerImport(workbookCustomerFields(custDataRows[r.rowNumber-2]),r.action==='CREATE'?'INSERT':'UPDATE');
+        if(r.action==='CREATE')createdCount++;else updatedCount++;
+      }catch(error){failedCount++;throw new Error('Execution error at CUSTOMERS Row '+r.rowNumber+': '+(error instanceof Error?error.message:'Invalid customer.'));}
     }
 
     // 7. SUPPLIERS

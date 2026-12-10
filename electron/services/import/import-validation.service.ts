@@ -1,3 +1,4 @@
+import { prepareCustomerImport } from './customer-import-fields';
 import { normalizeSupplierText } from '../../database/repositories/supplier.repository';
 import { parseImportedWeight } from '../../../shared/models/weight';
 import { ImportType } from '../../../shared/types/import';
@@ -44,6 +45,9 @@ export class ImportValidationService {
         break;
       case 'OPENING_STOCK':
         this.validateOpeningStock(data, context, errors);
+        break;
+      case 'CUSTOMER':
+        try { const result=prepareCustomerImport(data); if(result.warning)warnings.push(result.warning); } catch(error){errors.push(error instanceof Error?error.message:'Invalid customer.');}
         break;
       case 'SUPPLIER':
         this.validateSupplier(data, context, errors, warnings);

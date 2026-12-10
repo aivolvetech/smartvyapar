@@ -9,9 +9,10 @@ interface ListProps {
   onEdit: (item: any) => void;
   onCreate: () => void;
   refreshTrigger: number;
+  onImport?:()=>void;
 }
 
-export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger }: ListProps) {
+export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,onImport }: ListProps) {
   const [items, setItems] = useState<CustomerListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -112,7 +113,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger 
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       {/* Filters card */}
       <div className="card-surface" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div className="sv-master-list-actions"><Button variant="primary" onClick={onCreate}><Plus size={16} /> New Customer</Button></div>
+        <div className="sv-master-list-actions">{onImport&&<Button onClick={onImport}>Import Customers</Button>}<Button variant="primary" onClick={onCreate}><Plus size={16} /> New Customer</Button></div>
 
         <div className="sv-master-filters">
           <div>
