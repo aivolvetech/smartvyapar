@@ -1697,22 +1697,23 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Sales Routes */}
           {dmsRoute === 'sales-orders-all' && (
-            <SalesOrderModule initialStatus="" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-draft' && (
-            <SalesOrderModule initialStatus="DRAFT" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="DRAFT" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-confirmed' && (
-            <SalesOrderModule initialStatus="CONFIRMED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="CONFIRMED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-invoiced' && (
-            <SalesOrderModule initialStatus="INVOICED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="INVOICED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-cancelled' && (
-            <SalesOrderModule initialStatus="CANCELLED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="CANCELLED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-invoices' && shop && (
             <SalesHistoryModule
+              canExport={has('data.export')}
               shopId={shop.id}
               invoiceWorkspace
               initialStatus="POSTED"
@@ -1728,6 +1729,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           )}
           {dmsRoute === 'sales-invoices-cancelled' && shop && (
             <SalesHistoryModule
+              canExport={has('data.export')}
               shopId={shop.id}
               invoiceWorkspace
               initialStatus="CANCELLED"
@@ -1776,13 +1778,13 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Accounts Routes */}
           {(dmsRoute === 'accounts-customer-ledger' || dmsRoute === 'accounts-customer-outstanding') && (
-            <AccountsModule initialParty="customer" />
+            <AccountsModule initialParty="customer" canExport={has('data.export')} />
           )}
           {(dmsRoute === 'accounts-supplier-ledger' || dmsRoute === 'accounts-supplier-outstanding') && (
-            <AccountsModule initialParty="supplier" parties={['supplier']} />
+            <AccountsModule initialParty="supplier" parties={['supplier']} canExport={has('data.export')} />
           )}
-          {dmsRoute === 'accounts-credit-notes' && <CommercialNotesModule key="credit" kind="CREDIT" />}
-          {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" />}
+          {dmsRoute === 'accounts-credit-notes' && <CommercialNotesModule key="credit" kind="CREDIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
+          {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
 
           {/* Masters Routes */}
           {dmsRoute === 'masters-customers' && <CustomerModule />}

@@ -684,7 +684,7 @@ export default function SalesOrderModule({
                     <span>POS Billing</span>
                   </Button>
                 )}
-                {!orderEntryOnly && (
+                {!orderEntryOnly && (!capabilities || capabilities.includes('data.export')) && (
                   <Button disabled={busy} onClick={exportOrders}>
                     <FileSpreadsheet size={15} />
                     <span>Export</span>

@@ -9,7 +9,8 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
 import { getDmsSession } from '../services/dms-session.service';
-import { resolveSalesOrderScope } from '../services/sales-order-scope.service';
+import { assertCustomerVisible, resolveCustomerFinanceScope, resolveSalesOrderScope } from '../services/sales-order-scope.service';
+import { authorizeWorkbookExport } from '../services/workbook-export-access.service';
 import { logError } from '../utils/logger';
 
 export function isTrustedSender(event: IpcMainInvokeEvent): boolean {
@@ -20,12 +21,13 @@ export function isTrustedSender(event: IpcMainInvokeEvent): boolean {
   }
 
   if (event.senderFrame !== event.sender.mainFrame) return false;
-  const origin = new URL(url);
+  let origin: URL;
+  try { origin = new URL(url); } catch { return false; }
   const application = pathToFileURL(path.join(app.getAppPath(), 'dist', 'index.html'));
   if (!app.isPackaged && origin.origin === 'http://localhost:5173') return true;
   if (origin.protocol === 'file:' && origin.pathname === application.pathname && origin.host === application.host) return true;
 
-  logError('Security Alert', new Error(`Unauthorized IPC sender blocked: ${url}`));
+  logError('Security Alert', new Error('Unauthorized IPC sender blocked.'));
   return false;
 }
 
@@ -98,6 +100,22 @@ const salesMasterReads = new Set<string>([
   IPC_CHANNELS.PRODUCT_GET_BY_ID, IPC_CHANNELS.PRODUCT_GET_BY_BARCODE, IPC_CHANNELS.UNIT_LIST,
   IPC_CHANNELS.TAX_RATE_LIST,
 ]);
+const customerFinanceById = new Set<string>([
+  IPC_CHANNELS.CUSTOMER_GET_BY_ID, IPC_CHANNELS.CUSTOMER_LEDGER, IPC_CHANNELS.CUSTOMER_OUTSTANDING,
+  IPC_CHANNELS.CUSTOMER_PAYMENT_OPTIONS, IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT,
+]);
+
+export function authorizeFinancialReport(senderId: number, capability: Capability) {
+  const user = getDmsSession(senderId).user;
+  if (!user || user.mustChangePassword || !featureAccessAllowed(user, capability) ||
+      (capability.startsWith('reports.') && !featureAccessAllowed(user, 'reports.view')) ||
+      (user.role !== 'ADMIN' && !(['reports.viewFinancialReports', 'reports.viewProfitMargin',
+        'reports.viewStockValuation'] as const).every(right => featureAccessAllowed(user, right)))) {
+    throw new Error('Financial report access is required.');
+  }
+  if (resolveCustomerFinanceScope(user) !== undefined) throw new Error('These reports require branch-wide sales visibility.');
+  return { user, scope: branchContextService.requireInventoryScope(senderId) };
+}
 
 export function handleBusinessIpc(
   channel: string,
@@ -129,7 +147,10 @@ export function handleBusinessIpc(
     } catch {
       return { success: false, error: 'Company authorization is unavailable.' };
     }
-    if (branchInventoryReads.has(channel) || branchInventoryWrites.has(channel)) {
+    if (channel === IPC_CHANNELS.DATA_EXPORT) {
+      try { authorizeWorkbookExport(event.sender.id, args[0]?.scope); }
+      catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Export authorization is unavailable.' }; }
+    } else if (branchInventoryReads.has(channel) || branchInventoryWrites.has(channel)) {
       try {
         if (!session.user || !featureAccessAllowed(session.user, 'inventory.view') ||
             (role !== 'ADMIN' && !featureAccessAllowed(session.user, 'inventory.viewValuation'))) {
@@ -152,10 +173,13 @@ export function handleBusinessIpc(
         }
         const user = session.user!;
         const visibility = resolveSalesOrderScope(user);
-        if (visibility.customerIds !== undefined && channel === IPC_CHANNELS.CUSTOMER_GET_BY_ID &&
-            !visibility.customerIds.includes(args[0])) throw new Error('This customer is outside your access.');
+        if (customerFinanceById.has(channel)) {
+          const customerId = channel === IPC_CHANNELS.CUSTOMER_LEDGER || channel === IPC_CHANNELS.CUSTOMER_RECORD_PAYMENT
+            ? args[0]?.customerId : args[0];
+          assertCustomerVisible(resolveCustomerFinanceScope(user), customerId);
+        }
         if ((visibility.ownerUserIds !== undefined || visibility.customerIds !== undefined) &&
-            (branchSalesReads.has(channel) || branchSalesWrites.has(channel) || channel === IPC_CHANNELS.DMS_ACCOUNTS) &&
+            (branchSalesReads.has(channel) || branchSalesWrites.has(channel)) && !customerFinanceById.has(channel) &&
             !(user.roleTemplate === 'POS_CASHIER' && channel.startsWith('pos:'))) {
           throw new Error('This operation requires branch-wide sales visibility.');
         }
@@ -166,30 +190,15 @@ export function handleBusinessIpc(
     } else if (channel === IPC_CHANNELS.DMS_REPORT || channel === IPC_CHANNELS.REPORT_WORKSPACE_READ ||
         channel === IPC_CHANNELS.REPORT_WORKSPACE_EXPORT || channel === IPC_CHANNELS.REPORT_WORKSPACE_DOCUMENT) {
       try {
-        // These sources share the authenticated branch filter. Preserve all financial access gates.
-        if (role !== 'ADMIN' && (!featureAccessAllowed(session.user!, 'reports.viewFinancialReports') ||
-            !featureAccessAllowed(session.user!, 'reports.viewProfitMargin') ||
-            !featureAccessAllowed(session.user!, 'reports.viewStockValuation'))) {
-          throw new Error('Financial report access is required.');
-        }
-        const visibility = resolveSalesOrderScope(session.user!);
-        if (visibility.ownerUserIds !== undefined || visibility.customerIds !== undefined) {
-          throw new Error('These reports require branch-wide sales visibility.');
-        }
-        branchContextService.requireInventoryScope(event.sender.id, false);
+        authorizeFinancialReport(event.sender.id, capability!);
       } catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Report branch authorization is unavailable.' }; }
     } else if (branchPurchaseReads.has(channel) || branchPurchaseWrites.has(channel) ||
         (purchaseMasterReads.has(channel) && session.user && featureAccessAllowed(session.user,'purchase.view')) ||
-        (channel === IPC_CHANNELS.DATA_EXPORT && args[0]?.scope === 'PURCHASES') ||
-        (channel === IPC_CHANNELS.DMS_ACCOUNTS && args[0]?.party === 'supplier') ||
-        ((channel === IPC_CHANNELS.REPORT_WORKSPACE_READ || channel === IPC_CHANNELS.REPORT_WORKSPACE_EXPORT) &&
-          (args[0]?.report === 'purchase' || (args[0]?.report === 'gst' && args[0]?.view === 'purchase'))) ||
-        (channel === IPC_CHANNELS.REPORT_WORKSPACE_DOCUMENT && args[0]?.kind === 'purchase')) {
+        (channel === IPC_CHANNELS.DMS_ACCOUNTS && args[0]?.party === 'supplier')) {
       try {
         const scope = branchContextService.requireInventoryScope(event.sender.id, branchPurchaseWrites.has(channel));
         if (branchPurchaseWrites.has(channel) && args[0]?.branchId !== undefined && args[0].branchId !== scope.writeBranchId)
           throw new Error('Requested branch does not match the active branch.');
-        if (channel === IPC_CHANNELS.DATA_EXPORT && role !== 'ADMIN' && (!featureAccessAllowed(session.user!, 'purchase.view') || !featureAccessAllowed(session.user!, 'products.viewPurchasePrice') || !featureAccessAllowed(session.user!, 'outstanding.supplierBalance'))) throw new Error('Purchase financial export access is required.');
         if (capability?.startsWith('purchase.') && role !== 'ADMIN' &&
           (!featureAccessAllowed(session.user!, 'products.viewPurchasePrice') || !featureAccessAllowed(session.user!, 'outstanding.supplierBalance')))
           throw new Error('Purchase price and supplier balance access are required.');
@@ -197,6 +206,10 @@ export function handleBusinessIpc(
     } else if (!companyContextChannels.has(channel)) {
       try {
         branchContextService.assertLegacyOperations(event.sender.id);
+        if ([IPC_CHANNELS.CUSTOMER_UPDATE, IPC_CHANNELS.CUSTOMER_SET_ACTIVE, IPC_CHANNELS.CUSTOMER_POST_OPENING].some(value => value === channel)) {
+          const customerId = channel === IPC_CHANNELS.CUSTOMER_POST_OPENING ? args[0]?.customerId : args[0]?.id;
+          assertCustomerVisible(resolveCustomerFinanceScope(session.user!), customerId);
+        }
       } catch {
         return { success: false, error: 'This operation is only available in the Main Branch context.' };
       }
@@ -284,6 +297,10 @@ function limitOrderLookup(channel: string, value: { success?: boolean; data?: Re
 }
 
 function bankingSensitiveAccess(channel: string, payload: unknown): Capability[] {
+  if (channel === IPC_CHANNELS.REPORT_PRODUCT_RATES) return ['products.viewPurchasePrice', 'priceBooks.view'];
+  if (channel === IPC_CHANNELS.DMS_COMMERCIAL_NOTES || channel === IPC_CHANNELS.CUSTOMER_POST_OPENING) {
+    return ['outstanding.customerBalance'];
+  }
   if (channel === IPC_CHANNELS.DMS_ACCOUNTS) {
     const party = typeof payload === 'object' && payload !== null ? (payload as { party?: unknown }).party : undefined;
     return party === 'customer' ? ['outstanding.customerBalance'] : ['outstanding.supplierBalance'];

@@ -4,10 +4,11 @@ import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchSco
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { DocumentSequenceRepository } from '../database/repositories/document-sequence.repository';
 import type { CommercialNote, CommercialNoteRequest } from '../../shared/models/commercial-note';
+import { assertCustomerVisible } from './sales-order-scope.service';
 
 export class CommercialNoteService {
   constructor(private readonly scope?: InventoryBranchScope) {}
-  run(shopId: string, actor: string, request: CommercialNoteRequest): CommercialNote[] {
+  run(shopId: string, actor: string, request: CommercialNoteRequest, customerIds?: readonly string[]): CommercialNote[] {
     const db = getDatabaseConnection();
     const kind = request?.kind;
     if (kind !== 'CREDIT' && kind !== 'DEBIT') throw new Error('Select a note type.');
@@ -16,6 +17,7 @@ export class CommercialNoteService {
       const branches = JSON.stringify(inventoryReadBranchIds(shopId, this.scope));
       const branchId = request.action === 'list' ? null : inventoryWriteBranchId(shopId, this.scope);
       if (request.action === 'draft') {
+        assertCustomerVisible(customerIds, request.customerId);
         const reason = typeof request.reason === 'string' ? request.reason.trim() : '';
         if (!reason || reason.length > 500) throw new Error('Enter a reason of up to 500 characters.');
         if (!Number.isSafeInteger(request.amountPaise) || request.amountPaise <= 0 || request.amountPaise > 100000000000) {
@@ -31,6 +33,7 @@ export class CommercialNoteService {
         const note = db.prepare('SELECT * FROM CommercialNote WHERE id = ? AND shopId = ? AND kind = ? AND branchId = ?').get(request.id, shopId, kind, branchId) as
           (CommercialNote & { customerId: string }) | undefined;
         if (!note) throw new Error('Note not found.');
+        assertCustomerVisible(customerIds, note.customerId);
         const reverse = request.action === 'reverse';
         if (note.status !== (reverse ? 'POSTED' : 'DRAFT')) throw new Error('This note cannot be changed in its current status.');
         const reason = request.action === 'reverse' ? (typeof request.reason === 'string' ? request.reason.trim() : '') : note.reason;
@@ -56,8 +59,11 @@ export class CommercialNoteService {
       } else if (request.action !== 'list') {
         throw new Error('Unknown note action.');
       }
-      return db.prepare(`SELECT n.*, c.name customerName FROM CommercialNote n JOIN Customer c ON c.id = n.customerId
-        WHERE n.shopId = ? AND n.kind = ? AND n.branchId IN (SELECT value FROM json_each(?)) ORDER BY n.createdAt DESC, n.id`).all(shopId, kind, branches) as CommercialNote[];
+      const customers = customerIds === undefined ? null : JSON.stringify(customerIds);
+      return db.prepare(`SELECT n.*, c.name customerName FROM CommercialNote n JOIN Customer c ON c.id = n.customerId AND c.shopId = n.shopId
+        WHERE n.shopId = ? AND n.kind = ? AND n.branchId IN (SELECT value FROM json_each(?))
+          AND (? IS NULL OR n.customerId IN (SELECT value FROM json_each(?)))
+        ORDER BY n.createdAt DESC, n.id`).all(shopId, kind, branches, customers, customers) as CommercialNote[];
     }).immediate();
   }
 }

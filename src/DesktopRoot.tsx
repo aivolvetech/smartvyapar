@@ -286,7 +286,7 @@ export default function DesktopRoot() {
         ? <PageHeader title="Workspace view unavailable" description="No transaction workspace is available for this account or branch." />
         : <div key={branchContext.activeBranchId}>
           {activeTab.id === 'banking' && <BankingModule capabilities={effective} assignedAccountsOnly={user.assignedBankAccountsOnly} />}
-          {activeTab.id === 'accounts' && <AccountsModule parties={accountParties} />}
+          {activeTab.id === 'accounts' && <AccountsModule parties={accountParties} canExport={effective.includes('data.export')} />}
           {activeTab.id === 'salesOrders' && <SalesOrderModule orderEntryOnly capabilities={effective} />}
         </div>}
 

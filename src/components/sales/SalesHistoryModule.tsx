@@ -18,6 +18,7 @@ interface Props {
   onCreateReturn?: (invoiceId: string) => void;
   onPrint?: (printData: any) => void;
   invoiceWorkspace?: boolean;
+  canExport?: boolean;
   onNewInvoice?: () => void;
   initialStatus?: '' | SalesInvoiceStatus;
   onNavigateNote?: (kind: 'CREDIT' | 'DEBIT') => void;
@@ -32,6 +33,7 @@ export default function SalesHistoryModule({
   onResume,
   onPrint,
   invoiceWorkspace,
+  canExport = true,
   onNewInvoice,
   initialStatus,
   onNavigateNote,
@@ -265,10 +267,10 @@ export default function SalesHistoryModule({
           description="Track posted credit and cash invoices, collect outstanding payments, and print receipts."
           actions={
             <>
-              <Button onClick={exportInvoices} disabled={!displayedItems.length}>
+              {canExport && <Button onClick={exportInvoices} disabled={!displayedItems.length}>
                 <Download size={15} />
                 <span>Export</span>
-              </Button>
+              </Button>}
               {onNewInvoice && (
                 <Button variant="primary" onClick={onNewInvoice}>
                   <Plus size={15} />

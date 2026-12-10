@@ -1,4 +1,5 @@
-import { inventoryReadBranchIds, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import { inventoryReadBranchIds } from '../database/repositories/inventory-branch-scope';
+import { authorizeWorkbookExport } from './workbook-export-access.service';
 import * as XLSX from 'xlsx';
 import fs from 'fs';
 import { getDatabaseConnection } from '../database/database-connection';
@@ -63,22 +64,21 @@ const IMPORT_GUIDE_ROWS = [
 ];
 
 export class DataExportService {
-  constructor(private readonly branchScope?: InventoryBranchScope) {}
   private shopRepo = new ShopRepository();
 
-  public async exportBusinessData(destinationPath: string, scope: string): Promise<boolean> {
+  public async exportBusinessData(destinationPath: string, scope: unknown, senderId: number): Promise<boolean> {
+    const { scope: normalizedScope, branchScope } = authorizeWorkbookExport(senderId, scope);
     const db = getDatabaseConnection();
     const wb = XLSX.utils.book_new();
 
     const shop = this.shopRepo.getShop();
     const nowStr = new Date().toISOString();
     if (!shop) throw new Error('Company profile is required.');
-    const branchIds = JSON.stringify(inventoryReadBranchIds(shop.id, this.branchScope));
+    const branchIds = JSON.stringify(inventoryReadBranchIds(shop.id, branchScope));
 
     // ── Scope resolution ─────────────────────────────────────────────────
     // UI sends: 'FULL', 'PRODUCTS', 'CUSTOMERS', 'SUPPLIERS', 'INVENTORY'
     // Normalise to boolean flags so each sheet's inclusion is explicit.
-    const normalizedScope = scope.toUpperCase().trim();
     const isFull     = normalizedScope === 'FULL' || normalizedScope === 'COMPLETE' || normalizedScope === 'ALL';
     const isProd     = isFull || normalizedScope === 'PRODUCTS';
     const isCust     = isFull || normalizedScope === 'CUSTOMERS';

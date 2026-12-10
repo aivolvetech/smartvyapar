@@ -15,6 +15,7 @@ import { AccountsRepository } from '../database/repositories/accounts.repository
 import type { AccountsRequest } from '../../shared/models/accounts';
 import type { CommercialNoteRequest } from '../../shared/models/commercial-note';
 import { CommercialNoteService } from '../services/commercial-note.service';
+import { resolveCustomerFinanceScope } from '../services/sales-order-scope.service';
 
 
 
@@ -49,10 +50,11 @@ export function registerDmsSessionIpc() {
   handleBusinessIpc(IPC_CHANNELS.DMS_COMMERCIAL_NOTES, (event, request: CommercialNoteRequest) => {
     try {
       const session = getDmsSession(event.sender.id);
-      if (session.user?.role !== 'ADMIN') throw new Error('Administrator access required.');
+      if (!session.user) throw new Error('Sign in to continue.');
       const shop = new ShopRepository().getShop();
       if (!shop) throw new Error('Set up your company profile first.');
-      return { success: true, data: new CommercialNoteService(branchContextService.requireInventoryScope(event.sender.id, request.action !== 'list')).run(shop.id, session.user.username, request) };
+      const customerIds = resolveCustomerFinanceScope(session.user);
+      return { success: true, data: new CommercialNoteService(branchContextService.requireInventoryScope(event.sender.id, request.action !== 'list')).run(shop.id, session.user.username, request, customerIds) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Could not save the note.' };
     }
@@ -61,7 +63,10 @@ export function registerDmsSessionIpc() {
     try {
       const shop = new ShopRepository().getShop();
       if (!shop) return { success: false, error: 'Set up your company profile first.' };
-      return { success: true, data: new AccountsRepository(branchContextService.requireInventoryScope(_event.sender.id)).read(shop.id, request) };
+      const user = getDmsSession(_event.sender.id).user;
+      if (!user) throw new Error('Sign in to continue.');
+      const customerIds = request.party === 'customer' ? resolveCustomerFinanceScope(user) : undefined;
+      return { success: true, data: new AccountsRepository(branchContextService.requireInventoryScope(_event.sender.id)).read(shop.id, request, customerIds) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Could not load accounts.' };
     }

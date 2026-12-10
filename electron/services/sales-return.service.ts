@@ -76,10 +76,6 @@ export class SalesReturnService {
       let accountId = header.bankAccountId;
       if (header.refundMode !== 'ADJUST_OUTSTANDING' && amountPaise) {
         accountId ??= ensureDefaultBankAccount(this.db, shopId, header.refundMode === 'CASH' ? 'CASH' : 'BANK');
-        this.db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate,
-          salesReturnId, recordedBy, reason, branchId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .run(randomUUID(), accountId, header.refundMode, -amountPaise, header.returnDate, id, actor,
-            header.refundReference ? `${header.reason} (${header.refundReference})` : header.reason, branchId);
       }
       this.replaceLines(id, lines);
       for (const line of lines) {
@@ -89,6 +85,12 @@ export class SalesReturnService {
       this.db.prepare(`UPDATE SalesReturn SET status = 'POSTED', returnNumber = @number, salesOrderId = @salesOrderId,
         bankAccountId = @accountId, appliedPaise = @applied, ${TOTALS}, postedAt = @now, updatedAt = @now,
         version = version + 1 WHERE id = @id`).run({ ...header, id, number, accountId, applied, now });
+      if (header.refundMode !== 'ADJUST_OUTSTANDING' && amountPaise) {
+        this.db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate,
+          salesReturnId, recordedBy, reason, branchId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(randomUUID(), accountId, header.refundMode, -amountPaise, header.returnDate, id, actor,
+            header.refundReference ? `${header.reason} (${header.refundReference})` : header.reason, branchId);
+      }
       if (!invoice.isWalkIn && amountPaise) this.ledger(shopId, invoice.customerId, draft, number, now, header.grandTotal);
       return this.repository.get(shopId, id);
     }).immediate();

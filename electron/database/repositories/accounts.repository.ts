@@ -4,10 +4,14 @@ import { AccountBalance, AccountEntry, AccountsRequest, AccountsResult } from '.
 
 export class AccountsRepository {
   constructor(private readonly scope?: InventoryBranchScope) {}
-  read(shopId: string, request: AccountsRequest): AccountsResult {
+  read(shopId: string, request: AccountsRequest, customerIds?: readonly string[]): AccountsResult {
     const db = getDatabaseConnection();
     if (request?.party !== 'customer' && request?.party !== 'supplier') throw new Error('Select a customer or supplier account.');
     const customer = request.party === 'customer';
+    if (customer && request.partyId && customerIds !== undefined && !customerIds.includes(request.partyId)) {
+      throw new Error('This customer is outside your access.');
+    }
+    const visibleCustomers = customerIds === undefined ? null : JSON.stringify(customerIds);
     const branchIds = JSON.stringify(inventoryReadBranchIds(shopId, this.scope));
     const party = customer ? 'Customer' : 'Supplier';
     const key = customer ? 'customerId' : 'supplierId';
@@ -18,9 +22,9 @@ export class AccountsRepository {
     const balances = db.prepare(`
       SELECT p.id, p.name, ROUND(COALESCE(SUM(${signed}),0),2) balance
       FROM ${party} p LEFT JOIN ${party}LedgerEntry l ON l.${key} = p.id AND l.shopId = ? AND l.branchId IN (SELECT value FROM json_each(?))
-      WHERE instr(lower(p.name), ?) > 0 ${customer ? 'AND p.shopId = ? AND p.isWalkIn = 0' : ''}
+      WHERE instr(lower(p.name), ?) > 0 ${customer ? 'AND p.shopId = ? AND p.isWalkIn = 0 AND (? IS NULL OR p.id IN (SELECT value FROM json_each(?)))' : ''}
       GROUP BY p.id ORDER BY p.name COLLATE NOCASE, p.id
-    `).all(shopId, branchIds, search, ...(customer ? [shopId] : [])) as AccountBalance[];
+    `).all(shopId, branchIds, search, ...(customer ? [shopId, visibleCustomers, visibleCustomers] : [])) as AccountBalance[];
     const partyId = request.partyId;
     if (!partyId) return { balances, entries: [], page, totalEntries: 0 };
     if (typeof partyId !== 'string' || partyId.length > 100) throw new Error('Invalid account.');

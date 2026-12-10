@@ -33,3 +33,10 @@ The v0.1.2 NSIS x64 installer build passed. The artifact is 86,423,464 bytes and
 - [Sales CSV preview](evidence/03-sales-import-preview.png)
 - [Banking ledger](evidence/04-banking-ledger.png)
 - [Posted purchase](evidence/05-posted-purchase.png)
+
+### v0.2.0 multi-branch security verification
+
+- Sales orders apply OWN, TEAM, CUSTOMERS and COMPANY visibility within the authenticated branch. Customer-level finance uses COMPANY or assigned-customer visibility. OWN and TEAM finance requests fail closed because payments and ledger entries do not consistently identify a salesperson.
+- Banking applies assigned-customer visibility before account aggregation, movement listing and mutation. Commercial note posting and reversal remain administrator operations. The workbook service and IPC both check export permissions and branch scope, including after the save dialog.
+- Migration `20261210000300_bank_movement_integrity` validates new settlements against their financial source and protects posted movement references and amounts. It preserves existing bank rows. The two-branch fixture covers unauthorized reads, reversals, workbook exports, branch changes and session invalidation, and then verifies encrypted restart and restore.
+- The installer is deferred. Schemes remain a pending feature.

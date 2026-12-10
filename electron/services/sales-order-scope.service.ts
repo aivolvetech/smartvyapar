@@ -3,7 +3,7 @@ import type { SalesOrderScope } from '../../shared/models/sales-order';
 import { getDatabaseConnection } from '../database/database-connection';
 
 export function resolveSalesOrderScope(user: NonNullable<DmsSession['user']>): SalesOrderScope {
-  if (user.role === 'ADMIN' || (user.role === 'BANKING' && !user.customRoleId)) return {};
+  if (user.role === 'ADMIN') return {};
   if (user.salesOrderVisibility === undefined && user.customRoleId && user.role === 'BANKING') {
     return { ownerUserIds: [user.userId] };
   }
@@ -21,7 +21,7 @@ export function resolveSalesOrderScope(user: NonNullable<DmsSession['user']>): S
       WITH RECURSIVE team(userId) AS (
         SELECT ?
         UNION
-        SELECT u.userId FROM DmsUser u JOIN team t ON u.managerId = t.userId
+        SELECT u.userId FROM DmsUser u JOIN team t ON u.managerId = t.userId WHERE u.isActive = 1
       )
       SELECT userId FROM team
     `).all(user.userId) as { userId: string }[];
@@ -31,4 +31,18 @@ export function resolveSalesOrderScope(user: NonNullable<DmsSession['user']>): S
     throw new Error('Sales order visibility is unavailable for this account.');
   }
   return {};
+}
+
+export function resolveCustomerFinanceScope(user: NonNullable<DmsSession['user']>): string[] | undefined {
+  const visibility = resolveSalesOrderScope(user);
+  if (visibility.ownerUserIds !== undefined) {
+    throw new Error('Customer finance requires company or assigned-customer visibility.');
+  }
+  return visibility.customerIds;
+}
+
+export function assertCustomerVisible(customerIds: readonly string[] | undefined, id: unknown): void {
+  if (customerIds !== undefined && (typeof id !== 'string' || !customerIds.includes(id))) {
+    throw new Error('This customer is outside your access.');
+  }
 }

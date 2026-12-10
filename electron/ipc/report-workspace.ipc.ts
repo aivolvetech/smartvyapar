@@ -6,7 +6,7 @@ import { IPC_CHANNELS } from '../../shared/types/ipc';
 import type { ReportCell, ReportReference, ReportRequest } from '../../shared/models/report-workspace';
 import { ReportWorkspaceRepository } from '../database/repositories/report-workspace.repository';
 import { ShopRepository } from '../database/repositories/shop.repository';
-import { handleBusinessIpc } from './security';
+import { authorizeFinancialReport, handleBusinessIpc, isTrustedSender } from './security';
 import { logError } from '../utils/logger';
 
 function result<T>(action: () => T) {
@@ -43,7 +43,7 @@ export function registerReportWorkspaceIpc() {
     try {
       if (format !== 'csv' && format !== 'xlsx') throw new Error('Choose CSV or Excel.');
       const date = today();
-      const scope = branchContextService.requireInventoryScope(_event.sender.id);
+      const { user, scope } = authorizeFinancialReport(_event.sender.id, 'reports.export');
       const company = shopId();
       const page = new ReportWorkspaceRepository(scope).read(company, date, input, true);
       if (page.pending) throw new Error(page.pending);
@@ -53,8 +53,9 @@ export function registerReportWorkspaceIpc() {
         filters: [{ name: format === 'csv' ? 'CSV' : 'Excel workbook', extensions: [format] }],
       });
       if (destination.canceled || !destination.filePath) return { success: true, data: { saved: false } };
-      const currentScope = branchContextService.requireInventoryScope(_event.sender.id);
-      if (shopId() !== company || JSON.stringify(scope) !== JSON.stringify(currentScope)) {
+      const current = authorizeFinancialReport(_event.sender.id, 'reports.export');
+      if (!isTrustedSender(_event) || current.user !== user || shopId() !== company ||
+          JSON.stringify(scope) !== JSON.stringify(current.scope)) {
         throw new Error('The company or branch changed during export. Retry from the active workspace.');
       }
 

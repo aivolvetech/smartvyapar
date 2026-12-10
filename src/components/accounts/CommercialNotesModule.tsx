@@ -5,7 +5,9 @@ import { SummaryCards } from '../workspace/Workspace';
 import { saveCsv } from '../import/saveCsv';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
-export default function CommercialNotesModule({ kind }: { kind: NoteKind }) {
+export default function CommercialNotesModule({ kind, readOnly = false, canExport = true }: {
+  kind: NoteKind; readOnly?: boolean; canExport?: boolean;
+}) {
   const [notes, setNotes] = useState<CommercialNote[]>([]);
   const [customers, setCustomers] = useState<AccountBalance[]>([]);
   const [error, setError] = useState('');
@@ -15,15 +17,16 @@ export default function CommercialNotesModule({ kind }: { kind: NoteKind }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([window.smartVyapar.commercialNotes({ action: 'list', kind }), window.smartVyapar.accounts({ party: 'customer' })])
+    Promise.all([window.smartVyapar.commercialNotes({ action: 'list', kind }),
+      readOnly ? undefined : window.smartVyapar.accounts({ party: 'customer' })])
       .then(([result, accounts]) => {
         if (!active) return;
-        if (!result.success || !accounts.success) throw new Error(result.error || accounts.error || 'Could not load notes.');
+        if (!result.success || accounts?.success === false) throw new Error(result.error || accounts?.error || 'Could not load notes.');
         setNotes(result.data ?? []);
-        setCustomers(accounts.data?.balances ?? []);
+        setCustomers(accounts?.data?.balances ?? []);
       }).catch(failure => { if (active) setError(String(failure)); });
     return () => { active = false; };
-  }, [kind]);
+  }, [kind, readOnly]);
 
   async function save(request: CommercialNoteRequest) {
     setError('');
@@ -57,7 +60,7 @@ export default function CommercialNotesModule({ kind }: { kind: NoteKind }) {
       { label: 'Posted notes', value: active.length },
       { label: 'Posted adjustment value', value: currency.format(active.reduce((sum, note) => sum + note.amountPaise, 0) / 100) },
     ]} />
-    <div className="card-surface">
+    {!readOnly && <div className="card-surface">
       <h2>New Commercial {kind === 'CREDIT' ? 'Credit' : 'Debit'} Note</h2>
       <p>Account adjustment with no stock movement or GST change.</p>
       <form className="module-toolbar" onSubmit={create}>
@@ -68,14 +71,14 @@ export default function CommercialNotesModule({ kind }: { kind: NoteKind }) {
         <label>Reason <input className="form-input" name="reason" required maxLength={500} /></label>
         <button className="app-btn btn-primary" disabled={busy}>Save Draft</button>
       </form>
-    </div>
+    </div>}
     <div className="card-surface">
       <div className="module-toolbar">
         <label>Search notes <input className="form-input" value={search} onChange={event => setSearch(event.target.value)} /></label>
-        <button className="app-btn" onClick={() => saveCsv(`commercial-${kind.toLowerCase()}-notes.csv`, [
+        {canExport && <button className="app-btn" onClick={() => saveCsv(`commercial-${kind.toLowerCase()}-notes.csv`, [
           ['Number', 'Customer', 'Amount', 'Status', 'Reason'],
           ...filtered.map(note => [note.number ?? '', note.customerName, note.amountPaise / 100, note.status, note.reason]),
-        ])}>Export CSV</button>
+        ])}>Export CSV</button>}
       </div>
       {error && <p role="alert">{error}</p>}
       <div className="table-scroll"><table className="data-table">
@@ -84,10 +87,10 @@ export default function CommercialNotesModule({ kind }: { kind: NoteKind }) {
           <td>{note.number ?? 'Draft'}</td><td>{note.customerName}</td><td>{note.createdAt.slice(0, 10)}</td>
           <td>{currency.format(note.amountPaise / 100)}</td><td>{note.reason}{note.reversalReason && <div>Reversal: {note.reversalReason}</div>}</td>
           <td>{note.status.toLowerCase()}</td>
-          <td>{note.status === 'DRAFT' && <button className="app-btn" disabled={busy} onClick={() => {
+          <td>{!readOnly && note.status === 'DRAFT' && <button className="app-btn" disabled={busy} onClick={() => {
             if (window.confirm('Post this note to the customer ledger?')) void save({ action: 'post', kind, id: note.id });
           }}>Post Note</button>}
-          {note.status === 'POSTED' && <button className="app-btn" disabled={busy} onClick={() => setReversal(note.id)}>Reverse</button>}</td>
+          {!readOnly && note.status === 'POSTED' && <button className="app-btn" disabled={busy} onClick={() => setReversal(note.id)}>Reverse</button>}</td>
         </tr>)}</tbody>
       </table></div>
       {!filtered.length && <p>No notes match your search.</p>}

@@ -94,6 +94,8 @@ export class BranchContextService {
   }
 
   public selectBranch(senderId: number, branchId: string): BranchContextState {
+    const user = getDmsSession(senderId).user;
+    if (!user || user.mustChangePassword) throw new Error('Sign in to this company to continue.');
     const shop = this.shops.getShop();
     if (!shop) {
       throw new Error('Set up the company profile before selecting a branch.');
@@ -104,8 +106,7 @@ export class BranchContextService {
       throw new Error('Select a valid branch.');
     }
 
-    const session = getDmsSession(senderId);
-    const canSelectAllBranches = !session.enabled || session.user?.role === 'ADMIN';
+    const canSelectAllBranches = user.role === 'ADMIN';
 
     if (branchId === ALL_BRANCHES_ID) {
       if (!canSelectAllBranches) {

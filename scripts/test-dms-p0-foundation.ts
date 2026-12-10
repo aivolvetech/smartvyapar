@@ -180,6 +180,12 @@ async function main() {
       INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, recordedBy, supplierId)
       VALUES (?, ?, ?, -10000, ?, ?, ?)
     `);
+    const addSupplierLedger = getDatabaseConnection().prepare(`INSERT INTO SupplierLedgerEntry
+      (id, shopId, branchId, supplierId, entryType, referenceType, referenceId, debitAmount, creditAmount, occurredAt, createdAt)
+      VALUES (?, ?, ?, ?, 'PAYMENT', 'BANK_MOVEMENT', ?, 100, 0, ?, ?)`);
+    for (const id of ['P0-CASH-MOVEMENT', 'P0-BANK-MOVEMENT']) {
+      addSupplierLedger.run(id + '-ledger', shop.id, mainBranch.id, supplier.id, id, orderInput.orderDate, orderInput.orderDate);
+    }
     addMovement.run('P0-CASH-MOVEMENT', cash.id, 'CASH', orderInput.orderDate, admin.username, supplier.id);
     addMovement.run('P0-BANK-MOVEMENT', bank.id, 'NEFT', orderInput.orderDate, admin.username, supplier.id);
     manageDmsUsers(1, { action: 'create', username: 'cashier', role: 'BANKING', password: 'Cashier-Password!' });

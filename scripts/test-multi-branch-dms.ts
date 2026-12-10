@@ -1,4 +1,5 @@
 import './mock-electron';
+import { manageCustomRoles } from '../electron/services/feature-control.service';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -167,7 +168,9 @@ async function main() {
     assert.equal(new InventoryService(all).getProductStock(product.id).quantityOnHand, 30);
     assert.equal(outstanding(all), a.detail.invoice.grandTotal + b.detail.invoice.grandTotal);
     const exportPath = path.join(workspace, 'branch-business-data.xlsx');
-    await new DataExportService(b.scope).exportBusinessData(exportPath, 'FULL');
+    branchContextService.selectBranch(1, remote.id);
+    await new DataExportService().exportBusinessData(exportPath, 'FULL', 1);
+    branchContextService.selectBranch(1, ALL_BRANCHES_ID);
     const sheets = XLSX.read(fs.readFileSync(exportPath)).Sheets;
     const salesSheet = XLSX.utils.sheet_to_csv(sheets.SALES);
     assert(salesSheet.includes(b.detail.invoice.invoiceNumber!));
@@ -214,6 +217,7 @@ async function main() {
       success: boolean; error?: string; data?: unknown;
     }>>();
     let output = '';
+    let beforeSave: (() => void) | undefined;
     Module.prototype.require = function (id: string) {
       const real = originalRequire.apply(this, arguments);
       return id === 'electron' ? {
@@ -221,11 +225,14 @@ async function main() {
         app: { ...real.app, getAppPath: () => workspace },
         ipcMain: { handle: (channel: string, callback: typeof handlers extends Map<string, infer Value> ? Value : never) =>
           handlers.set(channel, callback) },
-        dialog: { showSaveDialog: async () => ({ canceled: false, filePath: output }) },
+        dialog: { showSaveDialog: async () => { beforeSave?.(); return { canceled: false, filePath: output }; } },
       } : real;
     };
     try {
       require('../electron/ipc/sales.ipc').registerSalesIpc();
+      require('../electron/ipc/customer.ipc').registerCustomerIpc();
+      require('../electron/ipc/dms-session.ipc').registerDmsSessionIpc();
+      require('../electron/ipc/data-management.ipc').registerDataManagementIpc();
       require('../electron/ipc/report-workspace.ipc').registerReportWorkspaceIpc();
       const invoke = async (sender: number, channel: string, ...args: unknown[]) => {
         const frame = { url: 'http://localhost:5173' };
@@ -258,6 +265,95 @@ async function main() {
         assert(values.includes(b.detail.invoice.invoiceNumber!));
         assert(!values.includes(a.detail.invoice.invoiceNumber!));
       }
+      const restrictedRole = manageCustomRoles(owner, {
+        action: 'save', name: 'Assigned customer finance', baseRole: 'BANKING', isActive: true,
+        permissions: ['customers.view', 'outstanding.customerBalance', 'banking.view', 'banking.viewCashBalance',
+          'banking.post', 'banking.editDraft', 'banking.reverse', 'accounts.view', 'creditNotes.view',
+          'data.export', 'salesOrders.view'],
+      }).find(role => role.name === 'Assigned customer finance')!;
+      const other = new CustomerService().createCustomer({
+        name: 'Unassigned Retailer', customerCode: 'UNASSIGNED', customerType: 'RETAIL', phone: '9000000022', state: 'Karnataka',
+      });
+      const seededLedger = new CustomerLedgerService(b.scope);
+      const allowedReceipt = seededLedger.recordCustomerDirectPayment({ customerId: customer.id, amount: 10, paymentMode: 'CASH', isAdvance: true });
+      const hiddenReceipt = seededLedger.recordCustomerDirectPayment({ customerId: other.id, amount: 30, paymentMode: 'CASH', isAdvance: true });
+      const db = getDatabaseConnection();
+      const movementFor = (receiptId: string) => (db.prepare('SELECT id, accountId FROM BankMovement WHERE customerReceiptId = ?').get(receiptId) as { id: string; accountId: string });
+      const allowedMovement = movementFor(allowedReceipt.id);
+      const hiddenMovement = movementFor(hiddenReceipt.id);
+      assert.throws(() => db.prepare(`INSERT INTO BankMovement
+        (id, accountId, mode, amountPaise, transactionDate, supplierId, recordedBy, branchId)
+        VALUES ('unbacked-supplier', ?, 'CASH', -1000, ?, ?, 'fixture', ?)`).run(account.id, date, supplier.id, remote.id), /financial source/);
+      assert.throws(() => db.prepare('UPDATE BankMovement SET amountPaise=1 WHERE id=?').run(hiddenMovement.id), /cannot change/);
+      manageDmsUsers(1, {
+        action: 'create', username: 'assigned-finance', role: 'BANKING', password: 'Temp-Finance-Password!',
+        customRoleId: restrictedRole.id, branchIds: [remote.id], defaultBranchId: remote.id,
+        customerCodes: [customer.customerCode], profile: { salesOrderVisibility: 'CUSTOMERS' },
+      });
+      loginCompany(3, 'assigned-finance', 'Temp-Finance-Password!');
+      changeCompanyPassword(3, 'Temp-Finance-Password!', 'Actual-Finance-Password!');
+      const restrictedBank = await invoke(3, IPC_CHANNELS.BANKING_WORKSPACE, { action: 'list' });
+      assert.equal(restrictedBank.success, true, restrictedBank.error);
+      const finance = restrictedBank.data as ReturnType<DmsBankingService['run']>;
+      assert(finance.movements.some(row => row.id === allowedMovement.id));
+      assert(!finance.movements.some(row => row.id === hiddenMovement.id));
+      assert.equal(finance.accounts.find(row => row.id === allowedMovement.accountId)?.balancePaise, 1000);
+      assert.equal((await invoke(3, IPC_CHANNELS.BANKING_WORKSPACE, { action: 'reconcile', id: hiddenMovement.id })).success, false);
+      assert.equal((await invoke(3, IPC_CHANNELS.BANKING_WORKSPACE, { action: 'reverse', id: hiddenMovement.id, reason: 'Denied' })).success, false);
+      for (const [channel, allowed, denied] of [
+        [IPC_CHANNELS.CUSTOMER_LEDGER, { customerId: customer.id }, { customerId: other.id }],
+        [IPC_CHANNELS.CUSTOMER_OUTSTANDING, customer.id, other.id],
+        [IPC_CHANNELS.DMS_ACCOUNTS, { party: 'customer', partyId: customer.id }, { party: 'customer', partyId: other.id }],
+      ] as const) {
+        const result = await invoke(3, channel, allowed);
+        assert.equal(result.success, true, result.error);
+        assert.equal((await invoke(3, channel, denied)).success, false);
+      }
+      assert.equal((await invoke(3, IPC_CHANNELS.DMS_COMMERCIAL_NOTES,
+        { action: 'draft', kind: 'CREDIT', customerId: other.id, amountPaise: 100, reason: 'Denied' })).success, false);
+      const noteService = new CommercialNoteService(b.scope);
+      const notes = noteService.run(shop.id, 'owner', { action: 'draft', kind: 'CREDIT', customerId: other.id, amountPaise: 100, reason: 'Outside scope' });
+      const hiddenNote = notes.find(note => note.customerName === other.name)!;
+      assert.equal((await invoke(3, IPC_CHANNELS.DMS_COMMERCIAL_NOTES, { action: 'post', kind: 'CREDIT', id: hiddenNote.id })).success, false);
+      const visibleNotes = await invoke(3, IPC_CHANNELS.DMS_COMMERCIAL_NOTES, { action: 'list', kind: 'CREDIT' });
+      assert.equal(visibleNotes.success, true, visibleNotes.error);
+      assert(!(visibleNotes.data as typeof notes).some(note => note.id === hiddenNote.id));
+      output = path.join(workspace, 'denied-workbook.xlsx');
+      for (const scope of ['FULL', ' all ', 'complete', 'CUSTOMERS']) {
+        assert.equal((await invoke(3, IPC_CHANNELS.DATA_EXPORT, { scope })).success, false);
+        await assert.rejects(new DataExportService().exportBusinessData(output, scope, 3));
+      }
+      assert(!fs.existsSync(output));
+      assert.throws(() => db.prepare(`INSERT INTO BankMovement
+        (id, accountId, mode, amountPaise, transactionDate, reversalOf, recordedBy, branchId)
+        VALUES ('cross-branch-reversal', ?, 'CASH', -3000, ?, ?, 'fixture', ?)`)
+        .run(hiddenMovement.accountId, date, hiddenMovement.id, mainBranch.id), /branch or reference/);
+      for (const salesOrderVisibility of ['OWN', 'TEAM', 'COMPANY'] as const) {
+        manageDmsUsers(1, { action: 'update', username: 'assigned-finance', role: 'BANKING', isActive: true,
+          profile: { salesOrderVisibility } });
+        assert.equal((await invoke(3, IPC_CHANNELS.BANKING_WORKSPACE, { action: 'list' })).success, false);
+        loginCompany(3, 'assigned-finance', 'Actual-Finance-Password!');
+        const canReadBranch = salesOrderVisibility === 'COMPANY';
+        assert.equal((await invoke(3, IPC_CHANNELS.CUSTOMER_OUTSTANDING, other.id)).success, canReadBranch);
+        assert.equal((await invoke(3, IPC_CHANNELS.BANKING_WORKSPACE, { action: 'list' })).success, canReadBranch);
+      }
+      assert.equal((await invoke(3, IPC_CHANNELS.DATA_EXPORT, { scope: 'SUPPLIERS' })).success, false);
+      assert(!fs.existsSync(output));
+      beforeSave = () => {
+        manageDmsUsers(1, { action: 'update', username: 'assigned-finance', role: 'BANKING', isActive: true,
+          profile: { salesOrderVisibility: 'CUSTOMERS' } });
+      };
+      assert.equal((await invoke(3, IPC_CHANNELS.DATA_EXPORT, { scope: 'CUSTOMERS' })).success, false);
+      assert(!fs.existsSync(output));
+      beforeSave = () => { branchContextService.selectBranch(1, mainBranch.id); };
+      assert.equal((await invoke(1, IPC_CHANNELS.DATA_EXPORT, { scope: 'FULL' })).success, false);
+      branchContextService.selectBranch(1, remote.id);
+      assert.equal((await invoke(1, IPC_CHANNELS.REPORT_WORKSPACE_EXPORT, salesQuery, 'xlsx')).success, false);
+      assert(!fs.existsSync(output));
+      beforeSave = undefined;
+      branchContextService.selectBranch(1, remote.id);
+      bank.run({ action: 'reverse', id: allowedMovement.id, reason: 'Fixture cleanup' }, 'owner');
+      bank.run({ action: 'reverse', id: hiddenMovement.id, reason: 'Fixture cleanup' }, 'owner');
       const draft = await invoke(1, IPC_CHANNELS.POS_CREATE_DRAFT, { shopId: shop.id, customerId: customer.id });
       assert.equal(draft.success, true, draft.error);
       const draftId = (draft.data as POSDraftViewModel).id;

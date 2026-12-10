@@ -7,6 +7,7 @@
  */
 
 import './mock-electron';
+import { setupCompanyAdministrator } from '../electron/services/dms-session.service';
 import { initializeDatabase } from '../electron/database/database-initializer';
 import { closeDatabaseConnection, getDatabaseConnection } from '../electron/database/database-connection';
 import { ShopRepository } from '../electron/database/repositories/shop.repository';
@@ -96,7 +97,8 @@ async function main() {
   // ── STEP 3: Export FULL workbook ──────────────────────────────────────────
   section('Step 3: Export FULL workbook');
   const exportPath = path.join(testDataDir, 'export-662-v2.xlsx');
-  await exportService.exportBusinessData(exportPath, 'FULL');
+  setupCompanyAdministrator(1, 'workbook-owner', 'Local-Workbook-Test-Password!');
+  await exportService.exportBusinessData(exportPath, 'FULL', 1);
   ok(fs.existsSync(exportPath), 'Export file created on disk');
 
   const wb = XLSX.readFile(exportPath, { cellFormula: false });

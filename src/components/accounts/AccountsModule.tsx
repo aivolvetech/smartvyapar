@@ -10,9 +10,11 @@ const label = (value: string) => value.toLowerCase().replaceAll('_', ' ').replac
 export default function AccountsModule({
   initialParty = 'customer',
   parties = allParties,
+  canExport = true,
 }: {
   initialParty?: AccountParty;
   parties?: AccountParty[];
+  canExport?: boolean;
 }) {
   const firstParty = parties.includes(initialParty) ? initialParty : parties[0];
   const [party, setParty] = useState<AccountParty>(firstParty ?? 'customer');
@@ -57,7 +59,7 @@ export default function AccountsModule({
           <option value="">Outstanding by account</option>
           {balances.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
-        {!selected && data && <button className="app-btn" onClick={() => saveCsv(`${party}-outstanding.csv`, [
+        {canExport && !selected && data && <button className="app-btn" onClick={() => saveCsv(`${party}-outstanding.csv`, [
           ['Account', 'Balance'], ...balances.map(item => [item.name, item.balance]),
         ])}>Export Outstanding</button>}
       </div>

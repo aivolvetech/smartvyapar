@@ -1,12 +1,29 @@
-import { branchContextService } from '../services/branch-context.service';
+import { authorizeWorkbookExport } from '../services/workbook-export-access.service';
 import { dialog } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { DataExportService } from '../services/data-export.service';
 import { DataImportService } from '../services/data-import.service';
+import { branchContextService } from '../services/branch-context.service';
+import { getDmsSession } from '../services/dms-session.service';
+import { featureAccessAllowed } from '../services/feature-control.service';
+
+function authorizeWorkbookImport(senderId: number) {
+  const user = getDmsSession(senderId).user;
+  if (user?.role !== 'ADMIN' || user.mustChangePassword || !featureAccessAllowed(user, 'data.import')) {
+    throw new Error('Workbook import requires administrator access.');
+  }
+  branchContextService.assertLegacyOperations(senderId);
+  return user;
+}
 
 export function registerDataManagementIpc(): void {
   const importService = new DataImportService();
+  const importOwners = new Map<string, ReturnType<typeof authorizeWorkbookImport>>();
+  const requireOwnedImport = (senderId: number, jobId: string) => {
+    const user = authorizeWorkbookImport(senderId);
+    if (importOwners.get(jobId) !== user) throw new Error('Validate the workbook again in the active session.');
+  };
 
   // 1. Export Data
   handleBusinessIpc(IPC_CHANNELS.DATA_EXPORT, async (event, payload: { scope: string }): Promise<any> => {
@@ -15,7 +32,7 @@ export function registerDataManagementIpc(): void {
     }
 
     try {
-      const branchScope = branchContextService.requireInventoryScope(event.sender.id);
+      const initial = authorizeWorkbookExport(event.sender.id, payload?.scope);
       const { filePath } = await dialog.showSaveDialog({
         title: 'Export Business Data',
         defaultPath: `Smart_Vyapar_Data_${new Date().toISOString().slice(0, 10)}.xlsx`,
@@ -26,9 +43,12 @@ export function registerDataManagementIpc(): void {
         return { success: false, error: 'Export cancelled' };
       }
 
-      const current = branchContextService.requireInventoryScope(event.sender.id);
-      if (JSON.stringify(current) !== JSON.stringify(branchScope)) throw new Error('Branch changed during export. Retry.');
-      await new DataExportService(branchScope).exportBusinessData(filePath, payload.scope);
+      const current = authorizeWorkbookExport(event.sender.id, initial.scope);
+      if (!isTrustedSender(event) || current.user !== initial.user ||
+          JSON.stringify(current.branchScope) !== JSON.stringify(initial.branchScope)) {
+        throw new Error('Authorization or branch changed during export. Retry.');
+      }
+      await new DataExportService().exportBusinessData(filePath, current.scope, event.sender.id);
       return { success: true, data: true };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -42,6 +62,7 @@ export function registerDataManagementIpc(): void {
     }
 
     try {
+      const user = authorizeWorkbookImport(event.sender.id);
       const { filePaths } = await dialog.showOpenDialog({
         title: 'Select Import Excel File',
         properties: ['openFile'],
@@ -51,9 +72,13 @@ export function registerDataManagementIpc(): void {
       if (!filePaths || filePaths.length === 0) {
         return { success: false, error: 'Import cancelled' };
       }
+      if (!isTrustedSender(event) || authorizeWorkbookImport(event.sender.id) !== user) {
+        throw new Error('Authorization changed during workbook selection.');
+      }
 
       const filePath = filePaths[0];
       const summary = await importService.validateImportFile(filePath, payload.mode, payload.skipUnchanged);
+      importOwners.set(summary.jobId, user);
       return { success: true, data: summary };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -67,7 +92,9 @@ export function registerDataManagementIpc(): void {
     }
 
     try {
+      requireOwnedImport(event.sender.id, payload.jobId);
       const result = await importService.executeImportPlan(payload.jobId);
+      importOwners.delete(payload.jobId);
       return { success: true, data: result };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -81,6 +108,7 @@ export function registerDataManagementIpc(): void {
     }
 
     try {
+      requireOwnedImport(event.sender.id, payload.jobId);
       const { filePath } = await dialog.showSaveDialog({
         title: 'Save Validation Errors',
         defaultPath: 'Import_Errors.xlsx',
@@ -90,6 +118,8 @@ export function registerDataManagementIpc(): void {
       if (!filePath) {
         return { success: false, error: 'Download cancelled' };
       }
+      if (!isTrustedSender(event)) throw new Error('Access denied.');
+      requireOwnedImport(event.sender.id, payload.jobId);
 
       importService.downloadImportErrors(payload.jobId, filePath);
       return { success: true, data: true };

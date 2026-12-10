@@ -1,4 +1,5 @@
 import type { BankingScope } from './dms-banking.service';
+import { resolveCustomerFinanceScope } from './sales-order-scope.service';
 import { randomUUID } from 'node:crypto';
 import { invalidateCustomRoleSessions } from './dms-session.service';
 import type { CustomDmsRole, CustomRoleRequest } from '../../shared/models/feature-control';
@@ -61,6 +62,7 @@ export function resolveBankingScope(user: NonNullable<DmsSession['user']>): Bank
   if (featureAccessAllowed(user, 'banking.viewCashBalance')) accountKinds.push('CASH');
   if (featureAccessAllowed(user, 'banking.viewBankBalance')) accountKinds.push('BANK');
   const scope: BankingScope = {
+    customerIds: resolveCustomerFinanceScope(user),
     accountKinds,
     customerBalances: featureAccessAllowed(user, 'outstanding.customerBalance'),
     supplierBalances: featureAccessAllowed(user, 'outstanding.supplierBalance'),
