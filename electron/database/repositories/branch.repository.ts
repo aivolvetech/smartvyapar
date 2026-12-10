@@ -34,13 +34,26 @@ interface StockLocationRow {
   id: string;
   shopId: string;
   branchId: string;
+  branchName?: string;
+  branchCode?: string;
   code: string;
   name: string;
   locationType: StockLocationType;
+  description: string | null;
+  address: string | null;
+  contactPerson: string | null;
+  contactNumber: string | null;
   isActive: number;
   isDefault: number;
+  allowSales: number;
+  allowPurchaseReceipt: number;
+  allowSalesReturn: number;
+  allowStockAdjustment: number;
+  createdBy: string | null;
   createdAt: string;
+  modifiedBy: string | null;
   updatedAt: string;
+  version: number;
 }
 
 function mapBranch(row: BranchRow): Branch {
@@ -68,13 +81,26 @@ function mapLocation(row: StockLocationRow): StockLocation {
     id: row.id,
     shopId: row.shopId,
     branchId: row.branchId,
+    branchName: row.branchName,
+    branchCode: row.branchCode,
     code: row.code,
     name: row.name,
     locationType: row.locationType,
+    description: row.description ?? null,
+    address: row.address ?? null,
+    contactPerson: row.contactPerson ?? null,
+    contactNumber: row.contactNumber ?? null,
     isActive: Boolean(row.isActive),
     isDefault: Boolean(row.isDefault),
+    allowSales: Boolean(row.allowSales ?? 1),
+    allowPurchaseReceipt: Boolean(row.allowPurchaseReceipt ?? 1),
+    allowSalesReturn: Boolean(row.allowSalesReturn ?? 1),
+    allowStockAdjustment: Boolean(row.allowStockAdjustment ?? 1),
+    createdBy: row.createdBy ?? null,
     createdAt: row.createdAt,
+    modifiedBy: row.modifiedBy ?? null,
     updatedAt: row.updatedAt,
+    version: row.version ?? 1,
   };
 }
 
@@ -362,18 +388,24 @@ export class BranchRepository {
 
   public listLocationsByBranch(shopId: string, branchId?: string): StockLocation[] {
     try {
+      const cols = `l.id, l.shopId, l.branchId, b.name AS branchName, b.code AS branchCode,
+        l.code, l.name, l.locationType, l.description, l.address, l.contactPerson, l.contactNumber,
+        l.isActive, l.isDefault, l.allowSales, l.allowPurchaseReceipt, l.allowSalesReturn, l.allowStockAdjustment,
+        l.createdBy, l.createdAt, l.modifiedBy, l.updatedAt, l.version`;
       const rows = branchId
         ? this.db.prepare(`
-            SELECT id, shopId, branchId, code, name, locationType, isActive, isDefault, createdAt, updatedAt
-            FROM StockLocation
-            WHERE shopId = ? AND branchId = ?
-            ORDER BY isDefault DESC, name ASC
+            SELECT ${cols}
+            FROM StockLocation l
+            JOIN Branch b ON b.id = l.branchId
+            WHERE l.shopId = ? AND l.branchId = ?
+            ORDER BY l.isDefault DESC, l.name ASC
           `).all(shopId, branchId) as StockLocationRow[]
         : this.db.prepare(`
-            SELECT id, shopId, branchId, code, name, locationType, isActive, isDefault, createdAt, updatedAt
-            FROM StockLocation
-            WHERE shopId = ?
-            ORDER BY isDefault DESC, name ASC
+            SELECT ${cols}
+            FROM StockLocation l
+            JOIN Branch b ON b.id = l.branchId
+            WHERE l.shopId = ?
+            ORDER BY l.isDefault DESC, l.name ASC
           `).all(shopId) as StockLocationRow[];
 
       return rows.map(mapLocation);
@@ -392,10 +424,23 @@ export class BranchRepository {
     const taken = this.db.prepare('SELECT 1 FROM StockLocation WHERE shopId = ? AND name = ?').get(shopId, baseName);
     const locName = taken ? `${baseName} (${branchCode})` : baseName;
 
-    this.db.prepare(`
-      INSERT INTO StockLocation (
-        id, shopId, branchId, code, name, locationType, isActive, isDefault, createdAt, updatedAt
-      ) VALUES (?, ?, ?, ?, ?, 'GODOWN', 1, 1, ?, ?)
-    `).run(crypto.randomUUID(), shopId, branchId, locCode, locName, now, now);
+    const hasCapabilities = (this.db.prepare("PRAGMA table_info(StockLocation)").all() as { name: string }[])
+      .some((col) => col.name === 'allowSales');
+
+    if (hasCapabilities) {
+      this.db.prepare(`
+        INSERT INTO StockLocation (
+          id, shopId, branchId, code, name, locationType,
+          isDefault, allowSales, allowPurchaseReceipt, allowSalesReturn, allowStockAdjustment,
+          isActive, createdBy, createdAt, modifiedBy, updatedAt, version
+        ) VALUES (?, ?, ?, ?, ?, 'GODOWN', 1, 1, 1, 1, 1, 1, 'System', ?, 'System', ?, 1)
+      `).run(crypto.randomUUID(), shopId, branchId, locCode, locName, now, now);
+    } else {
+      this.db.prepare(`
+        INSERT INTO StockLocation (
+          id, shopId, branchId, code, name, locationType, isActive, isDefault, createdAt, updatedAt
+        ) VALUES (?, ?, ?, ?, ?, 'GODOWN', 1, 1, ?, ?)
+      `).run(crypto.randomUUID(), shopId, branchId, locCode, locName, now, now);
+    }
   }
 }

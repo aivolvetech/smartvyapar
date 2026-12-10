@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
-import { inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import { inventoryWriteBranchId, inventoryWriteLocationId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import { InventoryTransactionRepository } from '../database/repositories/inventory-transaction.repository';
 import { CustomerLedgerRepository } from '../database/repositories/customer-ledger.repository';
 import { DocumentSequenceRepository } from '../database/repositories/document-sequence.repository';
 import { SalesReturnRepository } from '../database/repositories/sales-return.repository';
@@ -34,15 +35,15 @@ export class SalesReturnService {
       const returnId = existing?.id ?? randomUUID();
       if (existing) {
         this.db.prepare(`UPDATE SalesReturn SET salesInvoiceId = @salesInvoiceId, salesOrderId = @salesOrderId,
-          customerId = @customerId, returnDate = @returnDate, reason = @reason, notes = @notes,
+          stockLocationId = @stockLocationId, customerId = @customerId, returnDate = @returnDate, reason = @reason, notes = @notes,
           refundMode = @refundMode, refundReference = @refundReference, bankAccountId = @bankAccountId,
           ${TOTALS}, updatedAt = @now, version = version + 1 WHERE id = @id`)
           .run({ ...data.header, id: returnId, now });
       } else {
-        this.db.prepare(`INSERT INTO SalesReturn (id, shopId, branchId, salesInvoiceId, salesOrderId, customerId, returnDate,
+        this.db.prepare(`INSERT INTO SalesReturn (id, shopId, branchId, stockLocationId, salesInvoiceId, salesOrderId, customerId, returnDate,
           reason, notes, refundMode, refundReference, bankAccountId, subtotal, discountTotal, taxableAmount,
           cgstTotal, sgstTotal, igstTotal, cessTotal, roundOff, grandTotal, createdBy, createdAt, updatedAt)
-          VALUES (@id, @shopId, @branchId, @salesInvoiceId, @salesOrderId, @customerId, @returnDate, @reason, @notes,
+          VALUES (@id, @shopId, @branchId, @stockLocationId, @salesInvoiceId, @salesOrderId, @customerId, @returnDate, @reason, @notes,
           @refundMode, @refundReference, @bankAccountId, @subtotal, @discountTotal, @taxableAmount,
           @cgstTotal, @sgstTotal, @igstTotal, @cessTotal, @roundOff, @grandTotal, @actor, @now, @now)`)
           .run({ ...data.header, id: returnId, shopId, branchId, actor, now });
@@ -79,11 +80,11 @@ export class SalesReturnService {
       }
       this.replaceLines(id, lines);
       for (const line of lines) {
-        if (line.itemCondition === 'RESALEABLE') this.restock(shopId, id, number, header.returnDate, now, line);
+        if (line.itemCondition === 'RESALEABLE') this.restock(shopId, id, number, header.returnDate, now, line, header.stockLocationId);
       }
       if (applied) this.updateBalance(invoice.id, outstanding - applied, now);
       this.db.prepare(`UPDATE SalesReturn SET status = 'POSTED', returnNumber = @number, salesOrderId = @salesOrderId,
-        bankAccountId = @accountId, appliedPaise = @applied, ${TOTALS}, postedAt = @now, updatedAt = @now,
+        stockLocationId = @stockLocationId, bankAccountId = @accountId, appliedPaise = @applied, ${TOTALS}, postedAt = @now, updatedAt = @now,
         version = version + 1 WHERE id = @id`).run({ ...header, id, number, accountId, applied, now });
       if (header.refundMode !== 'ADJUST_OUTSTANDING' && amountPaise) {
         this.db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate,
@@ -106,28 +107,28 @@ export class SalesReturnService {
       const invoice = this.repository.invoice(shopId, note.salesInvoiceId);
       const shop = new ShopRepository().getShop();
       if (!shop || shop.id !== shopId) throw new Error('Sales return company is unavailable.');
-      const stock = new InventoryService(this.scope);
+      const stockTx = new InventoryTransactionRepository(this.scope);
       const products = new ProductRepository();
       const restorations = this.db.prepare(`
-        SELECT t.productId, SUM(t.quantity) AS quantity
+        SELECT t.productId, t.stockLocationId, SUM(t.quantity) AS quantity
         FROM SalesReturnLine l JOIN InventoryTransaction t ON t.id=l.inventoryTransactionId
         WHERE l.salesReturnId=? AND t.shopId=? AND t.branchId=?
-        GROUP BY t.productId
-      `).all(id, shopId, branchId) as { productId: string; quantity: number }[];
+        GROUP BY t.productId, t.stockLocationId
+      `).all(id, shopId, branchId) as { productId: string; stockLocationId: string; quantity: number }[];
       for (const restoration of restorations) {
         const product = products.findById(restoration.productId);
         if (!product || (!resolveEffectiveNegativeStock(product, shop) &&
-            stock.getProductStock(product.id).quantityOnHand < restoration.quantity - 1e-8)) {
-          throw new Error('Insufficient stock in this branch to cancel the return.');
+            stockTx.currentStock(shopId, product.id, restoration.stockLocationId) < restoration.quantity - 1e-8)) {
+          throw new Error('Insufficient stock in the return location to cancel the return.');
         }
       }
       const now = new Date().toISOString();
       const stored = this.db.prepare('SELECT appliedPaise FROM SalesReturn WHERE id = ?').get(id) as { appliedPaise: number };
       if (stored.appliedPaise) this.updateBalance(invoice.id, toPaise(invoice.outstandingAmount) + stored.appliedPaise, now);
-      this.db.prepare(`INSERT INTO InventoryTransaction (id, shopId, branchId, productId, transactionType, quantity, unitCost,
+      this.db.prepare(`INSERT INTO InventoryTransaction (id, shopId, branchId, stockLocationId, productId, transactionType, quantity, unitCost,
         totalCost, referenceType, referenceId, referenceNumber, reversalOfTransactionId, notes,
         occurredAt, postedAt, createdAt, updatedAt)
-        SELECT lower(hex(randomblob(16))), shopId, branchId, productId, 'REVERSAL', -quantity, unitCost, totalCost,
+        SELECT lower(hex(randomblob(16))), shopId, branchId, stockLocationId, productId, 'REVERSAL', -quantity, unitCost, totalCost,
           'SALES_RETURN_REVERSAL', referenceId, referenceNumber, id, ?, ?, ?, ?, ?
         FROM InventoryTransaction WHERE shopId=? AND branchId=? AND id IN (SELECT inventoryTransactionId FROM SalesReturnLine WHERE salesReturnId = ?)`)
         .run(cancellationReason, now, now, now, now, shopId, branchId, id);
@@ -190,9 +191,15 @@ export class SalesReturnService {
       if (itemCondition !== 'RESALEABLE' && itemCondition !== 'DAMAGED') throw new Error('Select a condition for each returned item.');
       return { ...source, ...calculateReturnLine(source, returnedQty), id: randomUUID(), salesInvoiceLineId, returnedQty, itemCondition };
     });
+    const stockLocationId = inventoryWriteLocationId(
+      shopId,
+      this.scope,
+      'allowSalesReturn',
+      input.stockLocationId ?? invoice.stockLocationId,
+    );
     const header = {
       salesInvoiceId: invoice.id, salesOrderId: invoice.salesOrderId, customerId: invoice.customerId,
-      returnDate, reason, notes: this.readText(input.notes, 2000), refundMode, bankAccountId,
+      stockLocationId, returnDate, reason, notes: this.readText(input.notes, 2000), refundMode, bankAccountId,
       refundReference: refundMode === 'ADJUST_OUTSTANDING' ? null : this.readText(input.refundReference, 100) || null,
       ...sumReturnLines(lines),
     };
@@ -206,19 +213,20 @@ export class SalesReturnService {
     for (const line of lines) insert.run({ ...line, salesReturnId: id });
   }
 
-  private restock(shopId: string, id: string, number: string, date: string, now: string, line: SalesReturnLine) {
+  private restock(shopId: string, id: string, number: string, date: string, now: string, line: SalesReturnLine, stockLocationId: string) {
     const transactionId = randomUUID();
-    const result = this.db.prepare(`INSERT INTO InventoryTransaction (id, shopId, branchId, productId, transactionType,
+    const branchId = this.branch(shopId);
+    const result = this.db.prepare(`INSERT INTO InventoryTransaction (id, shopId, branchId, stockLocationId, productId, transactionType,
       quantity, unitCost, totalCost, referenceType, referenceId, referenceNumber, sourceTransactionId,
       occurredAt, postedAt, createdAt, updatedAt)
-      SELECT @transactionId, @shopId, @branchId, p.id, 'SALE_RETURN_IN',
+      SELECT @transactionId, @shopId, @branchId, @stockLocationId, p.id, 'SALE_RETURN_IN',
         @qty * COALESCE(ABS(t.quantity) / l.quantity, l.baseQuantity / l.quantity, l.conversionFactor, 1),
         COALESCE(t.unitCost, 0), ROUND(COALESCE(t.totalCost, 0) * @qty / l.quantity, 2),
         'SALES_RETURN', @id, @number, t.id, @date, @now, @now, @now
       FROM SalesInvoiceLine l JOIN Product p ON p.id = l.productId
       LEFT JOIN InventoryTransaction t ON t.id = l.inventoryTransactionId AND t.shopId=@shopId AND t.branchId=@branchId
       WHERE l.id = @lineId AND l.productTypeSnapshot = 'GOODS' AND p.trackInventory = 1`)
-       .run({ transactionId, shopId, branchId: this.branch(shopId), qty: line.returnedQty, id, number, date: date + 'T00:00:00.000Z', now, lineId: line.salesInvoiceLineId });
+      .run({ transactionId, shopId, branchId, stockLocationId, qty: line.returnedQty, id, number, date: date + 'T00:00:00.000Z', now, lineId: line.salesInvoiceLineId });
     if (result.changes) this.db.prepare('UPDATE SalesReturnLine SET inventoryTransactionId = ? WHERE id = ?').run(transactionId, line.id);
   }
 

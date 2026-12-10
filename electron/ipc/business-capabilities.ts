@@ -131,6 +131,12 @@ const byChannel: Readonly<Record<string, Capability>> = {
   [channel.SHOP_CREATE]: 'companyProfile.create',
   [channel.SHOP_GET]: 'companyProfile.view',
   [channel.STOCK_LOCATION_LIST]: 'branches.view',
+  [channel.STOCK_LOCATION_DETAIL]: 'stockLocations.view',
+  [channel.STOCK_LOCATION_CREATE]: 'stockLocations.create',
+  [channel.STOCK_LOCATION_UPDATE]: 'stockLocations.edit',
+  [channel.STOCK_LOCATION_TOGGLE_ACTIVE]: 'stockLocations.deactivate',
+  [channel.STOCK_LOCATION_SET_DEFAULT]: 'stockLocations.setDefault',
+  [channel.STOCK_LOCATION_CONTEXT_SELECT]: 'branches.view',
   [channel.SUPPLIER_CREATE]: 'suppliers.create',
   [channel.SUPPLIER_GET_BY_ID]: 'suppliers.view',
   [channel.SUPPLIER_LIST]: 'suppliers.view',
@@ -178,6 +184,8 @@ export function capabilityFor(registeredChannel: string, payload: unknown): Capa
       const feature = request.kind === 'CREDIT' ? 'creditNotes' : request.kind === 'DEBIT' ? 'debitNotes' : undefined;
       return action && feature ? `${feature}.${action}` : undefined;
     }
+    case channel.STOCK_LOCATION_TOGGLE_ACTIVE:
+      return request.isActive === true ? 'stockLocations.activate' : 'stockLocations.deactivate';
     default:
       return lookup(byChannel, registeredChannel);
   }

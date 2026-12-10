@@ -10,7 +10,7 @@ import type { DmsSession } from '../../shared/models/dms-session';
 
 const mandatory = new Set<FeatureId>(['users', 'companyWorkspace', 'companyProfile', 'branches', 'application']);
 const locationScopedCapabilities = new Set<Capability>(['application.view', 'companyProfile.view', 'branches.view',
-  'products.view', 'customers.view', 'suppliers.view']);
+  'products.view', 'customers.view', 'suppliers.view', 'stockLocations.view', 'stockLocations.viewStock']);
 const dependencies: Partial<Record<FeatureId, FeatureId[]>> = {
   salesOrders: ['customers', 'products'], purchase: ['suppliers', 'products'], pos: ['products', 'customers'],
 };

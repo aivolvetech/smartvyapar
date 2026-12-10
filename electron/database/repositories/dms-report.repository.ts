@@ -1,5 +1,5 @@
 import { getDatabaseConnection } from '../database-connection';
-import { inventoryReadBranchIds, type InventoryBranchScope } from './inventory-branch-scope';
+import { inventoryReadBranchIds, inventoryReadLocationIds, type InventoryBranchScope } from './inventory-branch-scope';
 import { InventoryReportRepository } from './inventory-report.repository';
 import {
   DmsReport,
@@ -378,6 +378,70 @@ export class DmsReportRepository {
         to,
         ...spArgs,
       ),
+      ...(() => {
+        const locIds = JSON.stringify(inventoryReadLocationIds(shopId, this.scope));
+        const breakdown = db.prepare(`
+          SELECT
+            l.id AS locationId,
+            l.code AS locationCode,
+            l.name AS locationName,
+            b.name AS branchName,
+            l.locationType,
+            CASE WHEN l.allowSales = 1 AND l.locationType NOT IN ('DAMAGED_LOCATION', 'QUARANTINE_LOCATION', 'DAMAGED', 'TRANSIT') THEN 1 ELSE 0 END AS isSellable,
+            COALESCE(SUM(prod.qty), 0) AS stockQuantity,
+            ROUND(COALESCE(SUM(prod.qty * prod.unitCostAvg), 0), 2) AS stockValue
+          FROM StockLocation l
+          JOIN Branch b ON b.id = l.branchId
+          LEFT JOIN (
+            SELECT
+              t.stockLocationId,
+              t.productId,
+              SUM(t.quantity) AS qty,
+              CASE
+                WHEN SUM(CASE WHEN t.quantity > 0 THEN t.quantity ELSE 0 END) > 0
+                  THEN SUM(CASE WHEN t.quantity > 0 THEN COALESCE(t.totalCost, t.quantity * t.unitCost) ELSE 0 END)
+                       / SUM(CASE WHEN t.quantity > 0 THEN t.quantity ELSE 0 END)
+                ELSE COALESCE((SELECT p2.cachedPurchasePrice FROM Product p2 WHERE p2.id = t.productId), 0)
+              END AS unitCostAvg
+            FROM InventoryTransaction t
+            WHERE t.shopId = ? AND t.branchId IN (SELECT value FROM json_each(?))
+              AND t.stockLocationId IN (SELECT value FROM json_each(?))
+            GROUP BY t.stockLocationId, t.productId
+          ) prod ON prod.stockLocationId = l.id
+          WHERE l.shopId = ? AND l.branchId IN (SELECT value FROM json_each(?))
+            AND l.id IN (SELECT value FROM json_each(?))
+          GROUP BY l.id
+          ORDER BY b.name ASC, l.isDefault DESC, l.name ASC
+        `).all(shopId, branches, locIds, shopId, branches, locIds) as {
+          locationId: string;
+          locationCode: string;
+          locationName: string;
+          branchName: string;
+          locationType: string;
+          isSellable: number;
+          stockQuantity: number;
+          stockValue: number;
+        }[];
+        const locCounts = db.prepare(`
+          SELECT COUNT(*) AS total, SUM(CASE WHEN isActive = 1 THEN 1 ELSE 0 END) AS active
+          FROM StockLocation
+          WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?))
+            AND id IN (SELECT value FROM json_each(?))
+        `).get(shopId, branches, locIds) as { total: number; active: number };
+        const sellableStockValue = breakdown
+          .filter((r) => Boolean(r.isSellable))
+          .reduce((acc, r) => acc + Number(r.stockValue || 0), 0);
+        const nonSellableStockValue = breakdown
+          .filter((r) => !r.isSellable)
+          .reduce((acc, r) => acc + Number(r.stockValue || 0), 0);
+        return {
+          totalStockLocations: Number(locCounts?.total ?? 0),
+          activeStockLocations: Number(locCounts?.active ?? 0),
+          sellableStockValue: Math.round(sellableStockValue * 100) / 100,
+          nonSellableStockValue: Math.round(nonSellableStockValue * 100) / 100,
+          locationStockBreakdown: breakdown.map((r) => ({ ...r, isSellable: Boolean(r.isSellable) })),
+        };
+      })(),
     };
   }
 }

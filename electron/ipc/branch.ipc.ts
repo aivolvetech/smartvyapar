@@ -4,16 +4,22 @@ import type {
   BranchCreateInput,
   BranchFilter,
   BranchUpdateInput,
+  StockLocationCreateInput,
+  StockLocationFilter,
+  StockLocationUpdateInput,
 } from '../../shared/models/branch';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
 import { BranchRepository } from '../database/repositories/branch.repository';
 import { ShopRepository } from '../database/repositories/shop.repository';
+import { StockLocationService } from '../services/stock-location.service';
 import { branchContextService } from '../services/branch-context.service';
+import { getDmsSession } from '../services/dms-session.service';
 import { logError } from '../utils/logger';
 import { handleBusinessIpc } from './security';
 
 const branchRepo = new BranchRepository();
 const shopRepo = new ShopRepository();
+const stockLocationService = new StockLocationService();
 
 function validateBranchInput(input: BranchCreateInput | BranchUpdateInput, requireAll: boolean) {
   if (!input || typeof input !== 'object') {
@@ -148,15 +154,96 @@ export function registerBranchIpc() {
     }
   });
 
-  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_LIST, (event, branchId?: string) => {
+  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_LIST, (event, branchIdOrFilter?: string | StockLocationFilter) => {
     try {
       const shop = shopRepo.getShop();
       if (!shop) return { success: true, data: [] };
       branchRepo.ensureMainBranchForShop(shop.id);
-      return { success: true, data: branchContextService.listLocations(event.sender.id, shop.id, branchId) };
+      if (typeof branchIdOrFilter === 'string' || branchIdOrFilter === undefined) {
+        return { success: true, data: branchContextService.listLocations(event.sender.id, shop.id, branchIdOrFilter) };
+      }
+      const allowedLocations = branchContextService.authorizedLocationIds(event.sender.id);
+      const allowedBranches = branchContextService.authorizedBranchIds(event.sender.id);
+      let items = stockLocationService.list(allowedLocations, branchIdOrFilter);
+      if (allowedBranches !== null) {
+        items = items.filter((loc) => allowedBranches.includes(loc.branchId));
+      }
+      return { success: true, data: items };
     } catch (err) {
       logError('IPC stockLocation:list failed', err);
       return { success: false, error: err instanceof Error ? err.message : 'Could not load stock locations.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_DETAIL, (event, id: string) => {
+    try {
+      const allowedLocations = branchContextService.authorizedLocationIds(event.sender.id);
+      const detail = stockLocationService.getDetail(allowedLocations, String(id || ''));
+      const allowedBranches = branchContextService.authorizedBranchIds(event.sender.id);
+      if (allowedBranches !== null && !allowedBranches.includes(detail.location.branchId)) {
+        throw new Error('This stock location belongs to an unassigned branch.');
+      }
+      return { success: true, data: detail };
+    } catch (err) {
+      logError('IPC stockLocation:detail failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not load stock location details.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_CREATE, (event, payload: StockLocationCreateInput) => {
+    try {
+      const user = getDmsSession(event.sender.id).user;
+      const created = stockLocationService.create(user?.userId ?? null, user?.username ?? 'System', payload);
+      return { success: true, data: created };
+    } catch (err) {
+      logError('IPC stockLocation:create failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not create stock location.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_UPDATE, (event, payload: { id: string; input: StockLocationUpdateInput }) => {
+    try {
+      const user = getDmsSession(event.sender.id).user;
+      if (!payload?.id || !payload?.input) throw new Error('Stock location ID and update fields are required.');
+      const updated = stockLocationService.update(user?.userId ?? null, user?.username ?? 'System', payload.id, payload.input);
+      return { success: true, data: updated };
+    } catch (err) {
+      logError('IPC stockLocation:update failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not update stock location.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_TOGGLE_ACTIVE, (event, payload: { id: string; isActive: boolean }) => {
+    try {
+      const user = getDmsSession(event.sender.id).user;
+      if (!payload?.id || typeof payload.isActive !== 'boolean') {
+        throw new Error('Stock location ID and status are required.');
+      }
+      const updated = stockLocationService.setActiveStatus(user?.userId ?? null, user?.username ?? 'System', payload.id, payload.isActive);
+      return { success: true, data: updated };
+    } catch (err) {
+      logError('IPC stockLocation:toggleActive failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not update stock location status.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_SET_DEFAULT, (event, id: string) => {
+    try {
+      const user = getDmsSession(event.sender.id).user;
+      const updated = stockLocationService.setDefault(user?.userId ?? null, user?.username ?? 'System', String(id || ''));
+      return { success: true, data: updated };
+    } catch (err) {
+      logError('IPC stockLocation:setDefault failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not set default stock location.' };
+    }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_CONTEXT_SELECT, (event, locationId: string) => {
+    try {
+      return { success: true, data: branchContextService.selectLocation(event.sender.id, locationId) };
+    } catch (err) {
+      logError('IPC stockLocation:contextSelect failed', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not switch stock location.' };
     }
   });
 }

@@ -2,7 +2,7 @@ import { calculateLineWeight, type LineWeight } from '../../shared/models/weight
 import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
-import { inventoryReadBranchIds, inventoryWriteBranchId, legacyInventoryBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import { inventoryReadBranchIds, inventoryWriteBranchId, inventoryWriteLocationId, legacyInventoryBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { SalesInvoiceRepository } from '../database/repositories/sales-invoice.repository';
 import { SalesLineRepository } from '../database/repositories/sales-line.repository';
 import { CustomerRepository } from '../database/repositories/customer.repository';
@@ -225,15 +225,13 @@ export class SalesService {
 
       const lineTotal = money(allocatedTaxableAmount + cgstAmount + sgstAmount + igstAmount + cessAmount);
 
-      // Advisory stock
+      // Advisory stock at fulfillment location
       const db = getDatabaseConnection();
-      const stockRow = db.prepare(`
-        SELECT COALESCE(SUM(quantity), 0) AS q
-        FROM InventoryTransaction
-        WHERE shopId = ? AND productId = ?
-          AND branchId IN (SELECT value FROM json_each(?))
-      `).get(invoice.shopId, line.productId, JSON.stringify(inventoryReadBranchIds(invoice.shopId, this.scope))) as { q: number } | undefined;
-      const advisoryStock = stockRow ? stockRow.q : 0;
+      const advisoryStock = this.inventoryTxRepo.currentSellableStock(
+        invoice.shopId,
+        line.productId,
+        invoice.stockLocationId || undefined,
+      );
 
       // Resolve warnings and priceSource for line item
       let priceSource: POSPriceSource = 'STANDARD_PRICE_BOOK';
@@ -608,7 +606,7 @@ export class SalesService {
   /**
    * Creates a new draft sales invoice for POS.
    */
-  public createDraftForPOS(shopId: string, customerId: string, posOwnerUserId?: string): POSDraftViewModel {
+  public createDraftForPOS(shopId: string, customerId: string, posOwnerUserId?: string, stockLocationId?: string | null): POSDraftViewModel {
     const db = getDatabaseConnection();
     return db.transaction(() => {
       // Validate customer
@@ -628,6 +626,7 @@ export class SalesService {
         invoiceDate,
         status: 'DRAFT',
         posOwnerUserId,
+        stockLocationId,
         createdAt: now,
         updatedAt: now
       });
@@ -1648,19 +1647,27 @@ export class SalesService {
       const grandTotalRounded = Math.round(grandTotalPaise / 100);
       const roundOffPaise = (grandTotalRounded * 100) - grandTotalPaise;
 
-      // 4. Validate Stock
+      // 4. Validate Fulfillment Location & Stock
+      const fulfillmentLocationId = inventoryWriteLocationId(
+        invoice.shopId,
+        this.scope,
+        'allowSales',
+        invoice.stockLocationId,
+      );
+      if (invoice.stockLocationId !== fulfillmentLocationId) {
+        db.prepare('UPDATE SalesInvoice SET stockLocationId = ? WHERE id = ?').run(fulfillmentLocationId, invoice.id);
+        invoice.stockLocationId = fulfillmentLocationId;
+      }
+
       for (const line of processedLines) {
         if (line.productTypeSnapshot === 'GOODS') {
           const product = this.productRepo.findById(line.productId);
           if (product && product.trackInventory) {
-            // Calculate current stock
-            const stockRow = db.prepare(`
-              SELECT COALESCE(SUM(quantity), 0) AS q
-              FROM InventoryTransaction
-              WHERE shopId = ? AND productId = ?
-          AND branchId IN (SELECT value FROM json_each(?))
-            `).get(invoice.shopId, line.productId, JSON.stringify(inventoryReadBranchIds(invoice.shopId, this.scope))) as { q: number } | undefined;
-            const currentStock = stockRow ? stockRow.q : 0;
+            const currentStock = this.inventoryTxRepo.currentSellableStock(
+              invoice.shopId,
+              line.productId,
+              fulfillmentLocationId,
+            );
 
             const shop = this.shopRepo.getShop();
             const allowNegativeStock = resolveEffectiveNegativeStock(product, shop || { allowNegativeStockGlobally: false });
@@ -1770,6 +1777,8 @@ export class SalesService {
             const invTx = this.inventoryTxRepo.create({
               shopId: invoice.shopId,
               productId: line.productId,
+              stockLocationId: fulfillmentLocationId,
+              requiredCapability: 'allowSales',
               transactionType: 'SALE_OUT',
               quantity: -line.quantity,
               unitCost: product.cachedPurchasePrice || 0,
@@ -2226,13 +2235,14 @@ export class SalesService {
               const reversalQty = -origTx.quantity;
               db.prepare(`
                 INSERT INTO InventoryTransaction (
-                  id, shopId, branchId, productId, transactionType, quantity, unitCost, totalCost,
+                  id, shopId, branchId, stockLocationId, productId, transactionType, quantity, unitCost, totalCost,
                   referenceType, referenceId, referenceNumber, reversalOfTransactionId, occurredAt, postedAt, createdAt, updatedAt, version
-                ) VALUES (?, ?, ?, ?, 'REVERSAL', ?, ?, ?, 'SALES_INVOICE', ?, ?, ?, ?, ?, ?, ?, 1)
+                ) VALUES (?, ?, ?, ?, ?, 'REVERSAL', ?, ?, ?, 'SALES_INVOICE', ?, ?, ?, ?, ?, ?, ?, 1)
               `).run(
                 crypto.randomUUID(),
                 invoice.shopId,
                 inventoryWriteBranchId(invoice.shopId, this.scope),
+                origTx.stockLocationId,
                 line.productId,
                 reversalQty,
                 origTx.unitCost || 0,

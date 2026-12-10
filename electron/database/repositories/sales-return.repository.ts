@@ -1,4 +1,4 @@
-﻿import { getDatabaseConnection } from '../database-connection';
+import { getDatabaseConnection } from '../database-connection';
 import { inventoryReadBranchIds, type InventoryBranchScope } from './inventory-branch-scope';
 import { toPaise } from '../../../shared/models/sales-return';
 import type {
@@ -10,14 +10,15 @@ export interface ReturnInvoiceRow extends ReturnInvoiceOption {
   customerId: string;
   isWalkIn: number;
   salesOrderId: string | null;
+  stockLocationId: string | null;
   outstandingAmount: number;
   grandTotal: number;
   roundOff: number;
 }
 
 const invoiceFields = 'i.id, i.invoiceNumber, i.invoiceDate, c.name AS customerName';
-const returnFields = 'r.*, i.invoiceNumber, c.name AS customerName';
-const returnJoin = 'FROM SalesReturn r JOIN SalesInvoice i ON i.id = r.salesInvoiceId AND i.shopId=r.shopId AND i.branchId=r.branchId JOIN Customer c ON c.id = r.customerId';
+const returnFields = 'r.*, i.invoiceNumber, c.name AS customerName, sl.name AS stockLocationName';
+const returnJoin = 'FROM SalesReturn r JOIN SalesInvoice i ON i.id = r.salesInvoiceId AND i.shopId=r.shopId AND i.branchId=r.branchId JOIN Customer c ON c.id = r.customerId LEFT JOIN StockLocation sl ON sl.id = r.stockLocationId';
 const searchTerm = (search?: string) => '%' + (search || '').trim().replace(/[!%_]/g, '!$&') + '%';
 
 export class SalesReturnRepository {
@@ -57,7 +58,7 @@ export class SalesReturnRepository {
 
   invoice(shopId: string, id: string): ReturnInvoiceRow {
     const invoice = this.db.prepare(`SELECT ${invoiceFields}, i.customerId, c.isWalkIn,
-      o.id AS salesOrderId, i.outstandingAmount, i.grandTotal, i.roundOff
+      o.id AS salesOrderId, i.stockLocationId, i.outstandingAmount, i.grandTotal, i.roundOff
       FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId
       LEFT JOIN SalesOrder o ON o.invoiceId = i.id AND o.shopId = i.shopId AND o.branchId=i.branchId
       WHERE i.shopId = ? AND i.id = ? AND i.branchId IN (SELECT value FROM json_each(?)) AND i.status = 'POSTED'`)

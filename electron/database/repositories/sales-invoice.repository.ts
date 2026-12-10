@@ -1,5 +1,5 @@
 import { getDatabaseConnection } from '../database-connection';
-import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from './inventory-branch-scope';
+import { inventoryReadBranchIds, inventoryWriteBranchId, inventoryWriteLocationId, type InventoryBranchScope } from './inventory-branch-scope';
 import { SalesHistoryFilter, SalesHistoryItem, SalesHistoryResult, SalesInvoice, SalesInvoiceStatus, SalesInvoiceDiscountType } from '../../../shared/models/sales';
 import { mapRowToSalesInvoice } from './row-mappers/sales.mapper';
 import { RepositoryError } from './repository-errors';
@@ -88,7 +88,12 @@ export class SalesInvoiceRepository {
     try {
       const db = getDatabaseConnection();
       const shopId = this.activeShopId();
-      const row = db.prepare('SELECT * FROM SalesInvoice WHERE id = ? AND shopId = ? AND branchId IN (SELECT value FROM json_each(?))').get(id, shopId, this.branches(shopId));
+      const row = db.prepare(`
+        SELECT si.*, sl.name AS stockLocationName
+        FROM SalesInvoice si
+        LEFT JOIN StockLocation sl ON sl.id = si.stockLocationId
+        WHERE si.id = ? AND si.shopId = ? AND si.branchId IN (SELECT value FROM json_each(?))
+      `).get(id, shopId, this.branches(shopId));
       return row ? mapRowToSalesInvoice(row) : null;
     } catch (err: any) {
       throw new RepositoryError(`Failed to find sales invoice by id: ${err.message}`);
@@ -114,11 +119,14 @@ export class SalesInvoiceRepository {
     status: SalesInvoiceStatus;
     notes?: string | null;
     posOwnerUserId?: string;
+    stockLocationId?: string | null;
     createdAt: string;
     updatedAt: string;
   }): SalesInvoice {
     try {
       const db = getDatabaseConnection();
+      const branchId = inventoryWriteBranchId(input.shopId, this.scope);
+      const stockLocationId = inventoryWriteLocationId(input.shopId, this.scope, 'allowSales', input.stockLocationId);
       db.prepare(`
         INSERT INTO SalesInvoice (
           id, shopId, customerId, draftReference, invoiceNumber, invoiceDate, dueDate,
@@ -126,14 +134,14 @@ export class SalesInvoiceRepository {
           invoiceDiscountType, invoiceDiscountValue, invoiceDiscountTotal,
           taxableAmount, cgstTotal, sgstTotal, igstTotal, cessTotal, roundOff, grandTotal,
           paidAmount, outstandingAmount, changeAmount, notes, heldAt, postedAt, cancelledAt,
-          cancellationReason, createdAt, updatedAt, version, posOwnerUserId, branchId
+          cancellationReason, createdAt, updatedAt, version, posOwnerUserId, branchId, stockLocationId
         ) VALUES (
           ?, ?, ?, ?, NULL, ?, NULL,
           ?, 'UNPAID', 'POS', 0, 0,
           'NONE', 0, 0,
           0, 0, 0, 0, 0, 0, 0,
           0, 0, 0, ?, NULL, NULL, NULL,
-          NULL, ?, ?, 1, ?, ?
+          NULL, ?, ?, 1, ?, ?, ?
         )
       `).run(
         input.id,
@@ -146,12 +154,11 @@ export class SalesInvoiceRepository {
         input.createdAt,
         input.updatedAt,
         input.posOwnerUserId ?? null,
-        inventoryWriteBranchId(input.shopId, this.scope)
+        branchId,
+        stockLocationId
       );
 
-      const row = db.prepare('SELECT * FROM SalesInvoice WHERE id = ?').get(input.id);
-      if (!row) throw new Error('Inserted row not found');
-      return mapRowToSalesInvoice(row);
+      return this.findById(input.id)!;
     } catch (err: any) {
       throw new RepositoryError(`Failed to create sales invoice: ${err.message}`);
     }

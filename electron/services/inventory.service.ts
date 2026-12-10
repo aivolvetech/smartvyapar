@@ -5,7 +5,11 @@ import { resolveEffectiveNegativeStock } from './stock-policy';
 import { InventoryAdjustmentRepository } from '../database/repositories/inventory-adjustment.repository';
 import { InventoryReportRepository } from '../database/repositories/inventory-report.repository';
 import { InventoryTransactionRepository } from '../database/repositories/inventory-transaction.repository';
-import { inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
+import {
+  inventoryWriteBranchId,
+  inventoryWriteLocationId,
+  type InventoryBranchScope,
+} from '../database/repositories/inventory-branch-scope';
 import {
   CreateInventoryAdjustmentInput,
   InventoryDashboardSummary,
@@ -70,6 +74,8 @@ export class InventoryService {
       notes: input.notes ?? null,
       occurredAt: input.occurredAt,
       referenceType: 'MANUAL_OPENING',
+      stockLocationId: input.stockLocationId,
+      requiredCapability: 'allowStockAdjustment',
     });
   }
 
@@ -89,6 +95,7 @@ export class InventoryService {
       reasonCode: input.reason,
       notes: input.notes ?? null,
       occurredAt: input.occurredAt,
+      stockLocationId: input.stockLocationId,
     });
   }
 
@@ -100,6 +107,7 @@ export class InventoryService {
       reasonCode: input.reason,
       notes: input.notes ? `${input.notes} | Expiry date: ${input.expiryDate}` : `Expiry date: ${input.expiryDate}`,
       occurredAt: input.expiryDate,
+      stockLocationId: input.stockLocationId,
     });
   }
 
@@ -111,6 +119,7 @@ export class InventoryService {
       reasonCode: input.reason,
       notes: input.notes ?? null,
       occurredAt: input.occurredAt,
+      stockLocationId: input.stockLocationId,
     });
   }
 
@@ -122,6 +131,7 @@ export class InventoryService {
     referenceId: string;
     referenceNumber: string;
     occurredAt: string;
+    stockLocationId?: string;
   }): InventoryTransaction {
     return this.postInbound({
       productId: input.productId,
@@ -134,6 +144,8 @@ export class InventoryService {
       referenceType: input.referenceType,
       referenceId: input.referenceId,
       referenceNumber: input.referenceNumber,
+      stockLocationId: input.stockLocationId,
+      requiredCapability: 'allowPurchaseReceipt',
     });
   }
 
@@ -156,12 +168,13 @@ export class InventoryService {
       const product = this.requireInventoryProduct(original.productId);
       const reversalQuantity = -original.quantity;
       if (reversalQuantity < 0) {
-        this.ensureNegativeStockAllowed(shop.id, product.id, Math.abs(reversalQuantity));
+        this.ensureNegativeStockAllowed(shop.id, product.id, Math.abs(reversalQuantity), original.stockLocationId);
       }
 
       return this.transactionRepo.create({
         shopId: shop.id,
         productId: original.productId,
+        stockLocationId: original.stockLocationId,
         transactionType: 'REVERSAL',
         quantity: reversalQuantity,
         unitCost: original.unitCost,
@@ -182,13 +195,15 @@ export class InventoryService {
     return db.transaction(() => {
       const product = this.requireInventoryProduct(input.productId);
       const shop = this.requireShop();
-      const current = this.transactionRepo.currentStock(shop.id, product.id);
+      const stockLocationId = inventoryWriteLocationId(shop.id, this.scope, 'allowStockAdjustment', input.stockLocationId);
+      const current = this.transactionRepo.currentStock(shop.id, product.id, stockLocationId);
       if (signedQuantity < 0) {
-        this.ensureNegativeStockAllowed(shop.id, product.id, Math.abs(signedQuantity));
+        this.ensureNegativeStockAllowed(shop.id, product.id, Math.abs(signedQuantity), stockLocationId);
       }
       const unitCost = this.resolveUnitCost(shop.id, product.id, signedQuantity, suppliedUnitCost);
       const adjustment = this.adjustmentRepo.createPosted({
         branchId: inventoryWriteBranchId(shop.id, this.scope),
+        stockLocationId,
         adjustmentType: input.adjustmentType,
         reasonCode: input.reason.trim(),
         notes: input.notes ?? null,
@@ -206,6 +221,8 @@ export class InventoryService {
       return this.transactionRepo.create({
         shopId: shop.id,
         productId: product.id,
+        stockLocationId,
+        requiredCapability: 'allowStockAdjustment',
         transactionType: input.adjustmentType,
         quantity: signedQuantity,
         unitCost,
@@ -230,6 +247,8 @@ export class InventoryService {
     referenceType?: string;
     referenceId?: string;
     referenceNumber?: string | null;
+    stockLocationId?: string;
+    requiredCapability?: 'allowPurchaseReceipt' | 'allowStockAdjustment';
   }): InventoryTransaction {
     if (!Number.isFinite(input.quantity) || input.quantity <= 0) throw new Error('Quantity must be greater than zero.');
     if (!Number.isFinite(input.unitCost) || input.unitCost < 0) throw new Error('Unit cost cannot be negative.');
@@ -240,6 +259,8 @@ export class InventoryService {
       return this.transactionRepo.create({
         shopId: shop.id,
         productId: product.id,
+        stockLocationId: input.stockLocationId,
+        requiredCapability: input.requiredCapability,
         transactionType: input.transactionType,
         quantity: Math.abs(input.quantity),
         unitCost: input.unitCost,
@@ -260,6 +281,7 @@ export class InventoryService {
     reasonCode: string;
     notes: string | null;
     occurredAt?: string;
+    stockLocationId?: string;
   }): InventoryTransaction {
     if (!Number.isFinite(input.quantity) || input.quantity <= 0) throw new Error('Quantity must be greater than zero.');
     if (!input.reasonCode?.trim()) throw new Error('Reason is required.');
@@ -267,10 +289,12 @@ export class InventoryService {
     return db.transaction(() => {
       const product = this.requireInventoryProduct(input.productId);
       const shop = this.requireShop();
-      this.ensureNegativeStockAllowed(shop.id, product.id, Math.abs(input.quantity));
+      const stockLocationId = inventoryWriteLocationId(shop.id, this.scope, 'allowStockAdjustment', input.stockLocationId);
+      this.ensureNegativeStockAllowed(shop.id, product.id, Math.abs(input.quantity), stockLocationId);
       const unitCost = this.resolveUnitCost(shop.id, product.id, -Math.abs(input.quantity));
       const adjustment = this.adjustmentRepo.createPosted({
         branchId: inventoryWriteBranchId(shop.id, this.scope),
+        stockLocationId,
         adjustmentType: input.transactionType,
         reasonCode: input.reasonCode.trim(),
         notes: input.notes,
@@ -279,7 +303,7 @@ export class InventoryService {
       this.adjustmentRepo.createLine({
         adjustmentId: adjustment.id,
         productId: product.id,
-        systemQuantity: this.transactionRepo.currentStock(shop.id, product.id),
+        systemQuantity: this.transactionRepo.currentStock(shop.id, product.id, stockLocationId),
         differenceQuantity: -Math.abs(input.quantity),
         unitCost,
         notes: input.notes,
@@ -287,6 +311,8 @@ export class InventoryService {
       return this.transactionRepo.create({
         shopId: shop.id,
         productId: product.id,
+        stockLocationId,
+        requiredCapability: 'allowStockAdjustment',
         transactionType: input.transactionType,
         quantity: -Math.abs(input.quantity),
         unitCost,
@@ -309,14 +335,14 @@ export class InventoryService {
     return this.transactionRepo.averageCost(shopId, productId) ?? 0;
   }
 
-  private ensureNegativeStockAllowed(shopId: string, productId: string, requestedOut: number): void {
+  private ensureNegativeStockAllowed(shopId: string, productId: string, requestedOut: number, stockLocationId?: string): void {
     const product = this.productRepo.findById(productId);
     if (!product) return;
     const shop = this.shopRepo.getShop();
     if (!shop) return;
     const allowNegativeStock = resolveEffectiveNegativeStock(product, shop);
 
-    const current = this.transactionRepo.currentStock(shopId, productId);
+    const current = this.transactionRepo.currentStock(shopId, productId, stockLocationId);
     if (!allowNegativeStock && current - requestedOut < 0) {
       throw new Error(`Insufficient stock. Available: ${current}, requested: ${requestedOut}.`);
     }

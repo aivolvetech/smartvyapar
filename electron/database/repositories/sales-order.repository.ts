@@ -3,7 +3,9 @@ import { inventoryReadBranchIds } from './inventory-branch-scope';
 import { SalesOrderDetail, SalesOrderInput, SalesOrderLine, SalesOrderStatus, SalesOrderSummary, SalesOrderScope } from '../../../shared/models/sales-order';
 
 const orderColumns = `
-  o.id, o.branchId, o.reference, o.orderDate, o.deliveryDate, o.salesperson, o.paymentTerms, o.notes,
+  o.id, o.branchId, o.stockLocationId,
+  (SELECT sl.name FROM StockLocation sl WHERE sl.id = o.stockLocationId) AS stockLocationName,
+  o.reference, o.orderDate, o.deliveryDate, o.salesperson, o.paymentTerms, o.notes,
   o.status, o.invoiceId, o.totalPaise, o.createdAt, o.placeOfSupply, o.retailerDiscountPercent,
   o.freightAmount, o.freightTaxTreatment, o.freightTaxAmount, o.roundOff
 `;
@@ -98,23 +100,25 @@ export class SalesOrderRepository {
     freightTaxTreatment?: string | null;
     freightTaxAmount?: number;
     roundOff?: number;
+    stockLocationId?: string | null;
   }, totalPaise: number, lines: SalesOrderLine[], editing: boolean, actorUserId?: string, actor?: string, branchId?: string) {
     const db = getDatabaseConnection();
     const fields = [customerId, input.reference, input.orderDate, input.deliveryDate || null, input.salesperson || null,
       input.paymentTerms || null, input.placeOfSupply || null, Number(input.freightAmount ?? 0),
       input.freightTaxTreatment || null, Number(input.freightTaxAmount ?? 0), Number(input.roundOff ?? 0),
-      input.notes || null, input.retailerDiscountPercent ?? 0, totalPaise];
+      input.notes || null, input.retailerDiscountPercent ?? 0, totalPaise, input.stockLocationId ?? null];
     if (editing) {
       db.prepare(`UPDATE SalesOrder SET customerId = ?, reference = ?, orderDate = ?, deliveryDate = ?, salesperson = ?,
         paymentTerms = ?, placeOfSupply = ?, freightAmount = ?, freightTaxTreatment = ?, freightTaxAmount = ?, roundOff = ?,
-        notes = ?, retailerDiscountPercent = ?, totalPaise = ?, modifiedByUserId = COALESCE(?, modifiedByUserId)
+        notes = ?, retailerDiscountPercent = ?, totalPaise = ?, stockLocationId = COALESCE(?, stockLocationId),
+        modifiedByUserId = COALESCE(?, modifiedByUserId)
         WHERE id = ?`).run(...fields, actorUserId ?? null, id);
       db.prepare('DELETE FROM SalesOrderLine WHERE orderId = ?').run(id);
     } else {
       db.prepare(`INSERT INTO SalesOrder (customerId, reference, orderDate, deliveryDate, salesperson, paymentTerms,
-        placeOfSupply, freightAmount, freightTaxTreatment, freightTaxAmount, roundOff, notes, retailerDiscountPercent, totalPaise, id, shopId, status,
-        createdByUserId, ownerUserId, modifiedByUserId, branchId)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?)`)
+        placeOfSupply, freightAmount, freightTaxTreatment, freightTaxAmount, roundOff, notes, retailerDiscountPercent, totalPaise, stockLocationId,
+        id, shopId, status, createdByUserId, ownerUserId, modifiedByUserId, branchId)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?)`)
         .run(...fields, id, shopId, actorUserId ?? null, actorUserId ?? null, actorUserId ?? null, branchId ?? null);
       this.recordEvent(id, 'DRAFT', actor ?? null);
     }

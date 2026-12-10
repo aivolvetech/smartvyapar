@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from './inventory-branch-scope';
+import { inventoryReadBranchIds, inventoryWriteBranchId, inventoryWriteLocationId, type InventoryBranchScope } from './inventory-branch-scope';
 import { ShopRepository } from './shop.repository';
 import { getDatabaseConnection } from '../database-connection';
 import { RepositoryError } from './repository-errors';
@@ -26,6 +26,8 @@ function mapInvoice(row: any): PurchaseInvoice {
     shopId: row.shopId,
     branchId: row.branchId,
     branchName: row.branchName,
+    stockLocationId: row.stockLocationId || null,
+    stockLocationName: row.stockLocationName || null,
     supplierId: row.supplierId,
     purchaseNumber: row.purchaseNumber,
     supplierInvoiceNumber: row.supplierInvoiceNumber || null,
@@ -73,6 +75,7 @@ export class PurchaseInvoiceRepository {
   public createDraft(input: {
     shopId: string;
     supplierId: string;
+    stockLocationId?: string;
     purchaseNumber: string;
     supplierInvoiceNumber?: string | null;
     invoiceDate: string;
@@ -85,16 +88,19 @@ export class PurchaseInvoiceRepository {
       const db = getDatabaseConnection();
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
+      const branchId = inventoryWriteBranchId(input.shopId, this.scope);
+      const stockLocationId = inventoryWriteLocationId(input.shopId, this.scope, 'allowPurchaseReceipt', input.stockLocationId);
       db.prepare(`
         INSERT INTO PurchaseInvoice (
-          id, shopId, branchId, supplierId, purchaseNumber, supplierInvoiceNumber,
+          id, shopId, branchId, stockLocationId, supplierId, purchaseNumber, supplierInvoiceNumber,
           invoiceDate, dueDate, status, invoiceDiscountType, invoiceDiscountValue,
           notes, createdAt, updatedAt, version
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, 1)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, 1)
       `).run(
         id,
         input.shopId,
-        inventoryWriteBranchId(input.shopId, this.scope),
+        branchId,
+        stockLocationId,
         input.supplierId,
         input.purchaseNumber,
         input.supplierInvoiceNumber || null,
@@ -216,8 +222,20 @@ export class PurchaseInvoiceRepository {
 
   public findById(id: string): PurchaseInvoice | null {
     const db = getDatabaseConnection();
-    const row = db.prepare('SELECT p.*, b.name AS branchName FROM PurchaseInvoice p JOIN Branch b ON b.id=p.branchId WHERE p.id=? AND p.branchId IN (SELECT value FROM json_each(?))').get(id, this.readIds());
+    const row = db.prepare(`
+      SELECT p.*, b.name AS branchName, sl.name AS stockLocationName
+      FROM PurchaseInvoice p
+      JOIN Branch b ON b.id=p.branchId
+      LEFT JOIN StockLocation sl ON sl.id=p.stockLocationId
+      WHERE p.id=? AND p.branchId IN (SELECT value FROM json_each(?))
+    `).get(id, this.readIds());
     return row ? mapInvoice(row) : null;
+  }
+
+  public updateDraftLocation(id: string, stockLocationId: string): void {
+    const db = getDatabaseConnection();
+    db.prepare('UPDATE PurchaseInvoice SET stockLocationId = ?, updatedAt = ? WHERE id = ? AND branchId = ? AND status = \'DRAFT\'')
+      .run(stockLocationId, new Date().toISOString(), id, this.writeId());
   }
 
   public duplicateSupplierInvoice(supplierId: string, supplierInvoiceNumber: string, excludeId?: string): boolean {
@@ -256,7 +274,7 @@ export class PurchaseInvoiceRepository {
       params.push(q, q, q, q);
     }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    const fromSql = `FROM PurchaseInvoice pi INNER JOIN Supplier s ON s.id=pi.supplierId INNER JOIN Branch b ON b.id=pi.branchId ${where}`;
+    const fromSql = `FROM PurchaseInvoice pi INNER JOIN Supplier s ON s.id=pi.supplierId INNER JOIN Branch b ON b.id=pi.branchId LEFT JOIN StockLocation sl ON sl.id=pi.stockLocationId ${where}`;
     const count = db.prepare(`SELECT count(*) AS total ${fromSql}`).get(...params) as { total: number };
     const sortColumn = SORT_COLUMN_MAP[filter.sortBy] ?? 'pi.invoiceDate';
     const direction = filter.sortDirection === 'ASC' ? 'ASC' : 'DESC';
@@ -264,7 +282,8 @@ export class PurchaseInvoiceRepository {
     const page = Math.max(filter.page, 1);
     const offset = (page - 1) * pageSize;
     const rows = db.prepare(`
-      SELECT pi.id, pi.branchId, b.name AS branchName, pi.purchaseNumber, pi.supplierId, s.name AS supplierName,
+      SELECT pi.id, pi.branchId, b.name AS branchName, pi.stockLocationId, sl.name AS stockLocationName,
+        pi.purchaseNumber, pi.supplierId, s.name AS supplierName,
         pi.supplierInvoiceNumber, pi.invoiceDate, pi.dueDate, pi.status,
         pi.taxableAmount, (pi.cgstTotal + pi.sgstTotal + pi.igstTotal + pi.cessTotal) AS taxTotal,
         pi.grandTotal, pi.outstandingAmount, pi.updatedAt
@@ -275,7 +294,9 @@ export class PurchaseInvoiceRepository {
     const items: PurchaseListItem[] = rows.map(row => ({
       id: row.id,
       branchId: row.branchId,
-    branchName: row.branchName,
+      branchName: row.branchName,
+      stockLocationId: row.stockLocationId || null,
+      stockLocationName: row.stockLocationName || null,
       purchaseNumber: row.purchaseNumber,
       supplierId: row.supplierId,
       supplierName: row.supplierName,

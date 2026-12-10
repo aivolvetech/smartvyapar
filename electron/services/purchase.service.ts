@@ -16,7 +16,7 @@ import {
   PurchaseListResult,
 } from '../../shared/models/supplier-purchase';
 import { InventoryService } from './inventory.service';
-import { type InventoryBranchScope, inventoryWriteBranchId, legacyInventoryBranchId } from '../database/repositories/inventory-branch-scope';
+import { type InventoryBranchScope, inventoryWriteBranchId, inventoryWriteLocationId, legacyInventoryBranchId } from '../database/repositories/inventory-branch-scope';
 import { PricingService } from './pricing.service';
 import { PurchaseCalculationService } from './purchase-calculation.service';
 import { PurchaseNumberService } from './purchase-number.service';
@@ -33,6 +33,7 @@ function sanitizeDraft(input: PurchaseDraftInput): PurchaseDraftInput {
   if (!input.invoiceDate?.trim()) throw new Error('Invoice date is required.');
   return {
     supplierId: input.supplierId,
+    stockLocationId: input.stockLocationId?.trim() || undefined,
     supplierInvoiceNumber: input.supplierInvoiceNumber?.trim() || undefined,
     invoiceDate: input.invoiceDate,
     dueDate: input.dueDate || undefined,
@@ -95,6 +96,7 @@ export class PurchaseService {
       const invoice = this.invoiceRepo.createDraft({
         shopId: shop.id,
         supplierId: prepared.supplierId,
+        stockLocationId: prepared.stockLocationId,
         purchaseNumber,
         supplierInvoiceNumber: prepared.supplierInvoiceNumber,
         invoiceDate: prepared.invoiceDate,
@@ -110,13 +112,16 @@ export class PurchaseService {
   }
 
   public updatePurchaseDraft(id: string, input: PurchaseDraftInput): PurchaseDetail {
-    inventoryWriteBranchId(this.requireShop().id, this.scope);
+    const shop = this.requireShop();
+    inventoryWriteBranchId(shop.id, this.scope);
     const existing = this.invoiceRepo.findById(id);
     if (!existing) throw new Error('Purchase not found.');
     if (existing.status !== 'DRAFT') throw new Error('Only draft purchases can be edited.');
     const prepared = this.prepareDraft(input, id);
+    const resolvedLoc = inventoryWriteLocationId(shop.id, this.scope, 'allowPurchaseReceipt', prepared.stockLocationId ?? existing.stockLocationId);
     const db = getDatabaseConnection();
     return db.transaction(() => {
+      this.invoiceRepo.updateDraftLocation(id, resolvedLoc);
       this.applyDraftLines(id, prepared);
       return this.getPurchaseById(id)!;
     })();
@@ -142,6 +147,15 @@ export class PurchaseService {
       if (!detail) throw new Error('Purchase not found.');
       if (detail.invoice.status !== 'DRAFT') throw new Error('Only draft purchases can be submitted.');
       if (detail.lines.length === 0) throw new Error('Purchase must have at least one line.');
+      const receivingLocationId = inventoryWriteLocationId(
+        detail.invoice.shopId,
+        this.scope,
+        'allowPurchaseReceipt',
+        detail.invoice.stockLocationId,
+      );
+      if (detail.invoice.stockLocationId !== receivingLocationId) {
+        this.invoiceRepo.updateDraftLocation(id, receivingLocationId);
+      }
 
       const { ConversionEngineService } = require('./conversion-engine.service');
       const conversionEngine = new ConversionEngineService();
@@ -195,6 +209,7 @@ export class PurchaseService {
             referenceId: detail.invoice.id,
             referenceNumber: detail.invoice.purchaseNumber,
             occurredAt: detail.invoice.invoiceDate,
+            stockLocationId: receivingLocationId,
           });
           this.lineRepo.setInventoryTransaction(line.id, tx.id);
         }

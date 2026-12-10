@@ -54,8 +54,20 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   getBranchContext: () => ipcRenderer.invoke(IPC_CHANNELS.BRANCH_CONTEXT_GET),
   selectBranchContext: (branchId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.BRANCH_CONTEXT_SELECT, branchId),
-  listStockLocations: (branchId?: string) =>
+  listStockLocations: (branchId?: string | import('../../shared/models/branch').StockLocationFilter) =>
     ipcRenderer.invoke(IPC_CHANNELS.STOCK_LOCATION_LIST, branchId),
+  getStockLocationDetail: (id: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STOCK_LOCATION_DETAIL, id),
+  createStockLocation: (input: import('../../shared/models/branch').StockLocationCreateInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STOCK_LOCATION_CREATE, input),
+  updateStockLocation: (id: string, input: import('../../shared/models/branch').StockLocationUpdateInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STOCK_LOCATION_UPDATE, { id, input }),
+  toggleStockLocationActive: (id: string, isActive: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STOCK_LOCATION_TOGGLE_ACTIVE, { id, isActive }),
+  setDefaultStockLocation: (id: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STOCK_LOCATION_SET_DEFAULT, id),
+  selectStockLocationContext: (locationId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STOCK_LOCATION_CONTEXT_SELECT, locationId),
   getNumberSeries: (documentType?: string) => ipcRenderer.invoke(IPC_CHANNELS.NUMBER_SERIES_GET, documentType),
   saveNumberSeries: (payload: any) => ipcRenderer.invoke(IPC_CHANNELS.NUMBER_SERIES_SAVE, payload),
 

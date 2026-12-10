@@ -2,7 +2,8 @@ import { calculateLineWeight } from '../../shared/models/weight';
 import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import { randomUUID } from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
-import { inventoryWriteBranchId } from '../database/repositories/inventory-branch-scope';
+import { inventoryWriteBranchId, inventoryWriteLocationId } from '../database/repositories/inventory-branch-scope';
+import { InventoryTransactionRepository } from '../database/repositories/inventory-transaction.repository';
 import { CustomerRepository } from '../database/repositories/customer.repository';
 import { ProductRepository } from '../database/repositories/product.repository';
 import { SalesOrderRepository } from '../database/repositories/sales-order.repository';
@@ -52,8 +53,14 @@ export class SalesOrderService {
   preview(input: SalesOrderInput, existingId?: string, pricingDate = input.orderDate, scope: SalesOrderScope = {}) {
     const shopId = this.shopId();
     inventoryWriteBranchId(shopId, scope.branchScope);
-    if (existingId) this.orders.get(shopId, existingId, scope);
-    const inventory = new InventoryService(scope.branchScope);
+    const existingOrder = existingId ? this.orders.get(shopId, existingId, scope) : undefined;
+    const stockLocationId = inventoryWriteLocationId(
+      shopId,
+      scope.branchScope,
+      'allowSales',
+      input.stockLocationId ?? existingOrder?.stockLocationId,
+    );
+    const inventoryTx = new InventoryTransactionRepository(scope.branchScope);
     const customer = this.customers.findByNormalizedCode(shopId, input.retailerCode.trim().toLowerCase());
     if (!customer?.isActive || customer.isWalkIn ||
         (scope.customerIds !== undefined && !scope.customerIds.includes(customer.id))) {
@@ -101,7 +108,9 @@ export class SalesOrderService {
         if (base <= 0) throw new Error('Quantity rounds to zero in the base unit.');
         const required = (baseByProduct.get(product.id) ?? 0) + base;
         baseByProduct.set(product.id, required);
-        const available = product.trackInventory ? inventory.getProductStock(product.id).quantityOnHand : 0;
+        const available = product.trackInventory
+          ? inventoryTx.currentSellableStock(shopId, product.id, stockLocationId)
+          : 0;
         if (product.trackInventory && required - available > 1e-6) throw new Error(`Insufficient stock. Available base quantity: ${available}.`);
         const resolved = this.pricing.resolvePrice({ shopId, customerId: customer.id, productId: product.id,
           uomId: unit.id, draftDate: pricingDate });
@@ -162,6 +171,7 @@ export class SalesOrderService {
     }
     return {
       shopId,
+      stockLocationId,
       customer,
       reference,
       placeOfSupply,
@@ -190,6 +200,7 @@ export class SalesOrderService {
       this.orders.save(orderId, preview.shopId, preview.customer.id,
         {
           ...input,
+          stockLocationId: preview.stockLocationId,
           reference: preview.reference,
           placeOfSupply: preview.placeOfSupply,
           freightAmount: preview.freightAmount,
@@ -217,7 +228,7 @@ export class SalesOrderService {
       if (status === 'INVOICED') {
         const date = new Date().toISOString().slice(0, 10);
         const preview = this.preview(order, id, date, scope);
-        const draft = sales.createDraftForPOS(preview.shopId, preview.customer.id);
+        const draft = sales.createDraftForPOS(preview.shopId, preview.customer.id, undefined, preview.stockLocationId);
         const due = new Date(date);
         due.setUTCDate(due.getUTCDate() + preview.customer.paymentTermsDays);
         const updated = sales.saveDraftFromPOS(draft.id, {

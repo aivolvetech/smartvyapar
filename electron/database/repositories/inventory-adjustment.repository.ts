@@ -5,6 +5,7 @@ import { InventoryAdjustment } from '../../../shared/models/inventory';
 
 export interface CreateAdjustmentRow {
   branchId: string;
+  stockLocationId: string;
   adjustmentType: 'ADJUSTMENT_IN' | 'ADJUSTMENT_OUT' | 'DAMAGE_OUT' | 'EXPIRY_OUT' | 'LOSS_OUT';
   reasonCode: string;
   notes?: string | null;
@@ -44,9 +45,9 @@ export class InventoryAdjustmentRepository {
       const number = `ADJ-${Date.now()}-${id.slice(0, 8)}`;
       db.prepare(`
         INSERT INTO InventoryAdjustment (
-          id, branchId, adjustmentNumber, adjustmentType, reasonCode, notes, occurredAt, status, createdAt, updatedAt
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'POSTED', ?, ?)
-      `).run(id, input.branchId, number, input.adjustmentType, input.reasonCode, input.notes ?? null, input.occurredAt, now, now);
+          id, branchId, stockLocationId, adjustmentNumber, adjustmentType, reasonCode, notes, occurredAt, status, createdAt, updatedAt
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'POSTED', ?, ?)
+      `).run(id, input.branchId, input.stockLocationId, number, input.adjustmentType, input.reasonCode, input.notes ?? null, input.occurredAt, now, now);
       return mapAdjustment(db.prepare('SELECT * FROM InventoryAdjustment WHERE id = ?').get(id));
     } catch (err: any) {
       throw new RepositoryError(`Failed to create inventory adjustment: ${err.message}`);
