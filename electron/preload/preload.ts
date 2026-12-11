@@ -201,6 +201,8 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   createCustomer: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_CREATE, input),
   updateCustomer: (id: string, input: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_UPDATE, { id, ...input }),
   setCustomerActive: (id: string, isActive: boolean) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_SET_ACTIVE, { id, isActive }),
+  getCustomerRelated:(customerId:string,kind:import('../../shared/models/customer').CustomerRelatedKind,page:number)=>ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_RELATED,{customerId,kind,page}),
+  bulkCustomerStatus:(ids:string[],isActive:boolean)=>ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_BULK_STATUS,{ids,isActive}),
   getCustomerOutstanding: (customerId: string) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_OUTSTANDING, customerId),
   getCustomerLedger: (customerId: string, filter: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_LEDGER, { customerId, ...filter }),
   postCustomerOpeningBalance: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_POST_OPENING, input),

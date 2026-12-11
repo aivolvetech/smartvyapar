@@ -25,6 +25,8 @@ const byChannel: Readonly<Record<string, Capability>> = {
   [channel.CUSTOMER_POST_OPENING]: 'customers.post',
   [channel.CUSTOMER_RECORD_PAYMENT]: 'customers.post',
   [channel.CUSTOMER_SET_ACTIVE]: 'customers.activate',
+  [channel.CUSTOMER_RELATED]: 'customers.view',
+  [channel.CUSTOMER_BULK_STATUS]: 'customers.activate',
   [channel.CUSTOMER_UPDATE]: 'customers.editDraft',
   [channel.DATA_EXPORT]: 'data.export',
   [channel.DATA_IMPORT_DOWNLOAD_ERRORS]: 'data.import',

@@ -69,6 +69,8 @@ declare global {
       createCustomer(input: any): Promise<IPCResponse<any>>;
       updateCustomer(id: string, input: any): Promise<IPCResponse<any>>;
       setCustomerActive(id: string, isActive: boolean): Promise<IPCResponse<any>>;
+      getCustomerRelated(customerId:string,kind:import('../shared/models/customer').CustomerRelatedKind,page:number):Promise<IPCResponse<import('../shared/models/customer').CustomerRelatedResult>>;
+      bulkCustomerStatus(ids:string[],isActive:boolean):Promise<IPCResponse<import('../shared/models/customer').CustomerBulkStatusResult>>;
       getCustomerOutstanding(customerId: string): Promise<IPCResponse<any>>;
       getCustomerLedger(customerId: string, filter: any): Promise<IPCResponse<any>>;
       postCustomerOpeningBalance(input: any): Promise<IPCResponse<any>>;
@@ -794,6 +796,8 @@ if (typeof window !== 'undefined' && !window.smartVyapar) {
       c.updatedAt = new Date().toISOString();
       return { success: true, data: c };
     },
+    getCustomerRelated:async()=>({success:false,error:'Related records require desktop database.'}),
+    bulkCustomerStatus:async()=>({success:false,error:'Bulk status requires desktop database.'}),
     setCustomerActive: async (id: string, isActive: boolean) => {
       const c = mockStorage.customers.find(item => item.id === id);
       if (!c) return { success: false, error: 'Customer not found' };
@@ -1822,7 +1826,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
 
           {/* Masters Routes */}
-          {dmsRoute === 'masters-customers' && <CustomerModule onNavigateToImport={has('import.import')&&has('customers.create')&&has('customers.editDraft')?()=>{setPreselectedImportType('CUSTOMER');navigateDms('settings-import');}:undefined} />}
+          {dmsRoute === 'masters-customers' && <CustomerModule key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} canBulkStatus={has('customers.activate')} relatedKinds={(['orders','invoices','returns','credit','debit','payments'] as const).filter(kind=>has(({orders:'salesOrders.view',invoices:'salesInvoices.view',returns:'salesReturns.view',credit:'creditNotes.view',debit:'debitNotes.view',payments:'outstanding.customerBalance'} as const)[kind]))} onNavigateToImport={has('import.import')&&has('customers.create')&&has('customers.editDraft')?()=>{setPreselectedImportType('CUSTOMER');navigateDms('settings-import');}:undefined} />}
           {dmsRoute === 'masters-suppliers' && (
             <SupplierModule
               onNavigateToImport={() => {

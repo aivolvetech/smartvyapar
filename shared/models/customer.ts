@@ -153,3 +153,9 @@ export interface DuplicateCustomerWarning {
   message: string;
   existingCustomerId: string;
 }
+
+export type CustomerRelatedKind='orders'|'invoices'|'returns'|'credit'|'debit'|'payments';
+export interface CustomerRelatedRow {id:string;reference:string|null;date:string;status:string;amount:number;branchName:string|null;locationName:string|null;description:string|null}
+export interface CustomerRelatedResult {items:CustomerRelatedRow[];totalItems:number;totalPages:number}
+export interface CustomerLedgerPage {items:(CustomerLedgerEntry & {runningBalance?:number})[];totalItems:number;totalPages:number;hasOpeningBalance?:boolean}
+export interface CustomerBulkStatusResult {changed:number;unchanged:number;blocked:{id:string;reason:string}[]}

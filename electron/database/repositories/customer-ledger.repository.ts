@@ -148,7 +148,7 @@ export class CustomerLedgerRepository {
   public listByCustomer(
     customerId: string,
     filter: { page: number; pageSize: number }
-  ): { items: CustomerLedgerEntry[]; totalItems: number; totalPages: number } {
+  ): { items: (CustomerLedgerEntry & {runningBalance?:number})[]; totalItems: number; totalPages: number;hasOpeningBalance?:boolean } {
     try {
       const db = getDatabaseConnection();
       const pageSize = Math.min(Math.max(filter.pageSize || 25, 1), 200);
@@ -164,18 +164,20 @@ export class CustomerLedgerRepository {
 
       const count = db.prepare(`SELECT count(*) AS total ${fromSql}`).get(...bindings) as { total: number };
       const rows = db.prepare(`
-        SELECT *
+        SELECT id,customerId,shopId,entryType,referenceType,referenceId,referenceNumber,debitAmount,creditAmount,occurredAt,notes,idempotencyKey,createdAt,
+          SUM(ROUND(debitAmount*100)-ROUND(creditAmount*100)) OVER (ORDER BY occurredAt,createdAt,id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)/100.0 AS runningBalance
         ${fromSql}
-        ORDER BY occurredAt DESC, createdAt DESC
+        ORDER BY occurredAt DESC, createdAt DESC, id DESC
         LIMIT ? OFFSET ?
       `).all(...bindings, pageSize, offset) as any[];
 
-      const items = rows.map(mapRowToLedger);
+      const items = rows.map(row=>({...mapRowToLedger(row),runningBalance:row.runningBalance}));
 
       return {
         items,
         totalItems: count.total,
         totalPages: Math.max(1, Math.ceil(count.total / pageSize)),
+        hasOpeningBalance: Boolean(this.findOpeningEntry(customerId)),
       };
     } catch (err: any) {
       throw new RepositoryError(`Failed to query customer ledger: ${err.message}`);

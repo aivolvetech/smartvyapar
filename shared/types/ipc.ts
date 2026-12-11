@@ -586,6 +586,8 @@ export const IPC_CHANNELS = {
   CUSTOMER_CREATE: 'customer:create',
   CUSTOMER_UPDATE: 'customer:update',
   CUSTOMER_SET_ACTIVE: 'customer:setActive',
+  CUSTOMER_RELATED: 'customer:related',
+  CUSTOMER_BULK_STATUS: 'customer:bulkStatus',
   CUSTOMER_OUTSTANDING: 'customer:outstanding',
   CUSTOMER_LEDGER: 'customer:ledger',
   CUSTOMER_POST_OPENING: 'customer:postOpening',

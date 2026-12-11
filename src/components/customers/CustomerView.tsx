@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { CustomerDetail } from '../../../shared/models/customer';
+import { CustomerDetail, CustomerRelatedKind } from '../../../shared/models/customer';
 import { Wallet, CreditCard, CalendarDays } from 'lucide-react';
+import CustomerRelatedList from './CustomerRelatedList';
 import CustomerLedgerList from './CustomerLedgerList';
 import CustomerOpeningBalanceDialog from './CustomerOpeningBalanceDialog';
 import CustomerPaymentModal from './CustomerPaymentModal';
@@ -10,12 +11,13 @@ import { useEscapeLayer } from '../../utils/escapeNavigation';
 
 interface ViewProps {
   customerId: string;
+  relatedKinds?:CustomerRelatedKind[];
   onBack: () => void;
   onEdit: () => void;
 }
 
-export default function CustomerView({ customerId, onBack, onEdit }: ViewProps) {
-  const [tab,setTab]=useState<'profile'|'ledger'|'pricing'>('profile');
+export default function CustomerView({ customerId, onBack, onEdit,relatedKinds=[] }: ViewProps) {
+  const [tab,setTab]=useState<'profile'|'ledger'|'pricing'|CustomerRelatedKind>('profile');
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
   const [error, setError] = useState('');
   const [showObDialog, setShowObDialog] = useState(false);
@@ -37,9 +39,7 @@ export default function CustomerView({ customerId, onBack, onEdit }: ViewProps) 
         // Check if opening balance already exists in the ledger
         const ledgerRes = await (window as any).smartVyapar.getCustomerLedger(customerId, { page: 1, pageSize: 50 });
         if (ledgerRes.success) {
-          const hasOb = (ledgerRes.data.items || []).some(
-            (e: any) => e.entryType === 'OPENING_BALANCE'
-          );
+          const hasOb = ledgerRes.data.hasOpeningBalance ?? (ledgerRes.data.items || []).some((e: {entryType:string}) => e.entryType === 'OPENING_BALANCE');
           setHasOpeningBalance(hasOb);
         }
       } else {
@@ -75,7 +75,7 @@ export default function CustomerView({ customerId, onBack, onEdit }: ViewProps) 
         <SummaryCard label="Credit Limit" value={customer.creditLimit?formatINR(customer.creditLimit):'No limit'} icon={<CreditCard size={18}/>}/>
         <SummaryCard label="Payment Terms" value={customer.paymentTermsDays?customer.paymentTermsDays+' days':'Immediate'} icon={<CalendarDays size={18}/>}/>
       </SummaryGrid>
-      <PageSection><Tabs items={[{key:'profile',label:'Profile'},{key:'ledger',label:'Ledger & Payments'},{key:'pricing',label:'Price Book'}]} active={tab} onChange={setTab}/></PageSection>
+      <PageSection><Tabs items={[{key:'profile',label:'Profile'},...relatedKinds.map(key=>({key,label:({orders:'Orders',invoices:'Invoices',returns:'Returns',credit:'Credit Notes',debit:'Debit Notes',payments:'Payments'} as const)[key]})),{key:'ledger',label:'Ledger'},{key:'pricing',label:'Price Book'}]} active={tab} onChange={setTab}/></PageSection>
       {tab==='profile'&&<>
         <div className="sv-master-detail-grid">
           <RecordDetailsCard title="Customer Information" items={[{label:'Customer Code',value:customer.customerCode},{label:'Customer Name',value:customer.name},{label:'Customer Type',value:customer.customerType},{label:'Status',value:customer.isActive?'Active':'Inactive'},{label:'Contact Person',value:customer.contactPerson||null}]}/>
@@ -87,6 +87,7 @@ export default function CustomerView({ customerId, onBack, onEdit }: ViewProps) 
         <RecordDetailsCard title="Additional Information" items={[{label:'Notes',value:customer.notes||null}]}/>
         <PageSection title="Record Activity"><ActivityTimeline items={[{id:customer.id+'-created',action:'Customer created',timestamp:customer.createdAt},{id:customer.id+'-updated',action:'Last profile update',timestamp:customer.updatedAt}]}/></PageSection>
       </>}
+      {tab!=='profile'&&tab!=='ledger'&&tab!=='pricing'&&<CustomerRelatedList key={tab+':'+refreshKey} customerId={customer.id} kind={tab}/>}
       {tab==='ledger'&&<CustomerLedgerList key={refreshKey} customerId={customer.id}/>}
       {tab==='pricing'&&<RecordDetailsCard title="Assigned Price Book" items={[{label:'Price Book',value:priceBookName||(customer.priceBookId?'Assigned price book unavailable':'Default pricing')},{label:'Default Discount',value:customer.defaultDiscountPercent+'%'}]}/>}
       {showObDialog && (

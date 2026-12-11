@@ -1,11 +1,11 @@
 ﻿import { useLayoutEffect, useRef, useState } from 'react';
-import type { Customer } from '../../../shared/models/customer';
+import type { Customer, CustomerRelatedKind } from '../../../shared/models/customer';
 import { Modal } from '../ui';
 import CustomerList from './CustomerList';
 import CustomerForm from './CustomerForm';
 import CustomerView from './CustomerView';
 
-export default function CustomerModule({onNavigateToImport}:{onNavigateToImport?:()=>void}={}) {
+export default function CustomerModule({onNavigateToImport,canBulkStatus=false,relatedKinds=[]}:{onNavigateToImport?:()=>void;canBulkStatus?:boolean;relatedKinds?:CustomerRelatedKind[]}={}) {
   const workspace = useRef<HTMLDivElement>(null);
   const [viewId, setViewId] = useState<string>();
   const [editor, setEditor] = useState<{ customer?: Customer }>();
@@ -35,9 +35,9 @@ export default function CustomerModule({onNavigateToImport}:{onNavigateToImport?
     {loading && <p role="status">Loading customer…</p>}
     <div hidden={!!viewId}>
       <CustomerList onView={setViewId} onEdit={(item) => void edit(item.id)}
-        onCreate={() => setEditor({})} onImport={onNavigateToImport} refreshTrigger={refreshTrigger} />
+        onCreate={() => setEditor({})} onImport={onNavigateToImport} canBulkStatus={canBulkStatus} refreshTrigger={refreshTrigger} />
     </div>
-    {viewId && <CustomerView key={viewId + ':' + refreshTrigger} customerId={viewId}
+    {viewId && <CustomerView key={viewId + ':' + refreshTrigger} customerId={viewId} relatedKinds={relatedKinds}
       onBack={() => { setViewId(undefined); setRefreshTrigger((value) => value + 1); }}
       onEdit={() => void edit(viewId)} />}
     {editor && <Modal open title={editor.customer ? 'Edit Customer' : 'New Customer'} maxWidth={860}

@@ -8,6 +8,10 @@ import type { RecordCustomerPaymentInput } from '../../shared/types/ipc';
 import { featureAccessAllowed } from '../services/feature-control.service';
 import { getDatabaseConnection } from '../database/database-connection';
 import { CustomerService } from '../services/customer.service';
+import { customerRelated } from '../services/customer-related.service';
+import { CustomerRepository } from '../database/repositories/customer.repository';
+import { ShopRepository } from '../database/repositories/shop.repository';
+import type { CustomerRelatedKind, CustomerBulkStatusResult } from '../../shared/models/customer';
 import { CustomerLedgerService } from '../services/customer-ledger.service';
 
 const customerService = new CustomerService();
@@ -35,6 +39,43 @@ function customerFilter(payload: any): CustomerFilter {
 }
 
 export function registerCustomerIpc() {
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_RELATED,(event,payload:unknown)=>{
+    try {
+      const user=getDmsSession(event.sender.id).user;
+      if(!user||user.role!=='ADMIN'||!featureAccessAllowed(user,'outstanding.customerBalance'))throw new Error('Company administrator and customer finance access required.');
+      if(!payload||typeof payload!=='object')throw new Error('Invalid related record request.');
+      const p=payload as {customerId?:unknown;kind?:unknown;page?:unknown};
+      const rights={orders:'salesOrders.view',invoices:'salesInvoices.view',returns:'salesReturns.view',credit:'creditNotes.view',debit:'debitNotes.view',payments:'customers.view'} as const;
+      if(typeof p.kind!=='string'||!Object.hasOwn(rights,p.kind)||typeof p.customerId!=='string'||!Number.isSafeInteger(p.page)||Number(p.page)<1||Number(p.page)>100000)throw new Error('Invalid related record request.');
+      const kind=p.kind as CustomerRelatedKind;
+      if(!featureAccessAllowed(user,rights[kind]))throw new Error('You do not have access to these records.');
+      const scope=branchContextService.requireInventoryScope(event.sender.id);
+      return {success:true,data:customerRelated(p.customerId,kind,scope,Number(p.page))};
+    }catch(error){return {success:false,error:error instanceof Error?error.message:'Unable to load related records.'};}
+  });
+  handleBusinessIpc(IPC_CHANNELS.CUSTOMER_BULK_STATUS,(event,payload:unknown)=>{
+    try {
+      const user=getDmsSession(event.sender.id).user;
+      if(!user||user.role!=='ADMIN')throw new Error('Company administrator required.');
+      if(!payload||typeof payload!=='object')throw new Error('Invalid status request.');
+      const p=payload as {ids?:unknown;isActive?:unknown};
+      if(!Array.isArray(p.ids)||p.ids.length<1||p.ids.length>200||!p.ids.every(id=>typeof id==='string'&&id.length>0)||typeof p.isActive!=='boolean')throw new Error('Select up to 200 customers and a valid status.');
+      const ids=[...new Set(p.ids as string[])],active=p.isActive;
+      const shop=new ShopRepository().getShop();if(!shop)throw new Error('Company unavailable.');
+      const repo=new CustomerRepository();
+      const result:CustomerBulkStatusResult={changed:0,unchanged:0,blocked:[]};
+      getDatabaseConnection().transaction(()=>{
+        for(const id of ids){
+          const customer=repo.findById(id);
+          if(!customer||customer.shopId!==shop.id||customer.isWalkIn){result.blocked.push({id,reason:'Customer unavailable or protected.'});continue;}
+          if(customer.isActive===active){result.unchanged++;continue;}
+          if(active&&customer.gstNumber){const conflict=repo.findActiveByGst(shop.id,customer.gstNumber);if(conflict&&conflict.id!==id){result.blocked.push({id,reason:'GST number already assigned to an active customer.'});continue;}}
+          customerService.setCustomerActive(id,active);result.changed++;
+        }
+      })();
+      return {success:true,data:result};
+    }catch(error){return {success:false,error:error instanceof Error?error.message:'Bulk status update failed.'};}
+  });
   handleBusinessIpc(IPC_CHANNELS.CUSTOMER_LIST, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {

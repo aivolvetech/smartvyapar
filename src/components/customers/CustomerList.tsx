@@ -10,9 +10,12 @@ interface ListProps {
   onCreate: () => void;
   refreshTrigger: number;
   onImport?:()=>void;
+  canBulkStatus?:boolean;
 }
 
-export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,onImport }: ListProps) {
+export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,onImport,canBulkStatus=false }: ListProps) {
+  const [selected,setSelected]=useState<string[]>([]);
+  const [bulkBusy,setBulkBusy]=useState(false);
   const [items, setItems] = useState<CustomerListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -44,6 +47,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
 
   const loadCustomers = async () => {
     setLoading(true);
+    setSelected([]);
     setError('');
     try {
       const filter: CustomerFilter = {
@@ -90,6 +94,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
     }
   };
 
+  const bulkStatus=async(active:boolean)=>{if(bulkBusy||!selected.length||!window.confirm((active?'Activate ':'Deactivate ')+selected.length+' selected customers? Existing transactions will be preserved.'))return;setBulkBusy(true);try{const r=await window.smartVyapar.bulkCustomerStatus(selected,active);if(!r.success||!r.data)throw new Error(r.error||'Bulk update failed.');setPaymentMessage(r.data.changed+' changed; '+r.data.unchanged+' unchanged; '+r.data.blocked.length+' blocked.');await loadCustomers();if(r.data.blocked.length)setError(r.data.blocked.map(b=> (items.find(i=>i.id===b.id)?.customerCode??'Customer')+': '+b.reason).join('; '));}catch(e){setError(e instanceof Error?e.message:'Bulk update failed.');}finally{setBulkBusy(false);}};
   const handleSort = (column: typeof sortBy) => {
     if (sortBy === column) {
       setSortDirection(prev => (prev === 'ASC' ? 'DESC' : 'ASC'));
@@ -116,6 +121,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
       <div className="card-surface" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         <div className="sv-master-list-actions">{onImport&&<Button onClick={onImport}>Import Customers</Button>}<Button variant="primary" onClick={onCreate}><Plus size={16} /> New Customer</Button></div>
 
+        {canBulkStatus&&selected.length>0&&<div className="sv-master-list-actions"><span>{selected.length} selected on this page</span><Button disabled={bulkBusy} onClick={()=>void bulkStatus(true)}>Activate selected</Button><Button disabled={bulkBusy} onClick={()=>void bulkStatus(false)}>Deactivate selected</Button></div>}
         <div className="sv-master-filters">
           <div>
             <label className="form-label" htmlFor="filter-search">Search</label>
@@ -198,6 +204,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
           <table className="sv-table">
             <thead>
               <tr>
+                {canBulkStatus&&<th><input type="checkbox" aria-label="Select eligible customers on page" disabled={loading||bulkBusy} checked={items.some(i=>!i.isWalkIn)&&items.filter(i=>!i.isWalkIn).every(i=>selected.includes(i.id))} onChange={e=>setSelected(e.target.checked?items.filter(i=>!i.isWalkIn).map(i=>i.id):[])}/></th>}
                 {sortHeader('Code', 'customerCode')}
                 {sortHeader('Name', 'name')}
                 {sortHeader('Type', 'customerType')}
@@ -220,6 +227,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
 
                 return (
                   <tr key={item.id}>
+                    {canBulkStatus&&<td><input type="checkbox" aria-label={'Select '+item.name} disabled={item.isWalkIn||loading||bulkBusy} checked={selected.includes(item.id)} onChange={e=>setSelected(old=>e.target.checked?[...old,item.id]:old.filter(id=>id!==item.id))}/></td>}
                     <td>
                       <span className="info-key" style={{ fontSize: '0.8rem' }}>{item.customerCode}</span>
                     </td>
@@ -280,7 +288,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
               })}
               {items.length === 0 && !loading && (
                 <tr>
-                  <td colSpan={10} style={{ textAlign: 'center', padding: '3rem var(--space-md)', color: 'var(--text-muted)' }}>
+                  <td colSpan={canBulkStatus?11:10} style={{ textAlign: 'center', padding: '3rem var(--space-md)', color: 'var(--text-muted)' }}>
                     <EmptyState title="No customers found" />
                   </td>
                 </tr>
