@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CustomerDetail, CustomerRelatedKind } from '../../../shared/models/customer';
-import { Wallet, CreditCard, CalendarDays } from 'lucide-react';
+import { Wallet, CreditCard, CalendarDays, UserRound, Contact, FileCheck, BriefcaseBusiness, MapPin, Building2, Truck, Pencil, NotebookPen } from 'lucide-react';
 import CustomerRelatedList from './CustomerRelatedList';
 import CustomerLedgerList from './CustomerLedgerList';
 import CustomerOpeningBalanceDialog from './CustomerOpeningBalanceDialog';
@@ -62,10 +62,10 @@ export default function CustomerView({ customerId, onBack, onEdit,relatedKinds=[
   const showPostObButton = !customer.isWalkIn && !hasOpeningBalance;
 
   return (
-    <PageLayout>
-      <BackToListButton label="Back to Customers" onClick={onBack}/>
-      <RecordHeader title={customer.name} subtitle={[customer.customerCode,customer.customerType,customer.city,customer.state].filter(Boolean).join(' · ')} status={customer.isActive?'Active':'Inactive'} statusTone={customer.isActive?'success':'neutral'} actions={<>
-        <Button variant="primary" onClick={onEdit}>Edit Profile</Button>
+    <PageLayout className="sv-record-compact">
+      <div className="sv-record-navigation"><div><span className="sv-page-desc">Masters / Customers / Profile</span><h1 className="sv-page-title">Customer 360</h1></div><BackToListButton label="Back to Customers" onClick={onBack}/></div>
+      <RecordHeader avatar={customer.name.trim().split(/\s+/).slice(0,2).map(w=>w.charAt(0).toUpperCase()).join("")||"C"} title={customer.name} subtitle={[customer.customerCode,customer.customerType,customer.city,customer.state].filter(Boolean).join(' · ')} status={customer.isActive?'Active':'Inactive'} statusTone={customer.isActive?'success':'neutral'} actions={<>
+        <Button variant="primary" onClick={onEdit}><Pencil size={15}/> Edit Profile</Button>
         {showPostObButton&&<Button onClick={()=>setShowObDialog(true)}>Post Opening Balance</Button>}
         {!customer.isWalkIn&&customer.isActive&&<Button onClick={()=>setPaymentMode('ADVANCE')}>Advance</Button>}
         {!customer.isWalkIn&&customer.isActive&&outstandingSummary.outstanding>0.001&&<Button onClick={()=>setPaymentMode('DUE')}>Receive Payment</Button>}
@@ -75,16 +75,22 @@ export default function CustomerView({ customerId, onBack, onEdit,relatedKinds=[
         <SummaryCard label="Credit Limit" value={customer.creditLimit?formatINR(customer.creditLimit):'No limit'} icon={<CreditCard size={18}/>}/>
         <SummaryCard label="Payment Terms" value={customer.paymentTermsDays?customer.paymentTermsDays+' days':'Immediate'} icon={<CalendarDays size={18}/>}/>
       </SummaryGrid>
-      <PageSection><Tabs items={[{key:'profile',label:'Profile'},...relatedKinds.map(key=>({key,label:({orders:'Orders',invoices:'Invoices',returns:'Returns',credit:'Credit Notes',debit:'Debit Notes',payments:'Payments'} as const)[key]})),{key:'ledger',label:'Ledger'},{key:'pricing',label:'Price Book'}]} active={tab} onChange={setTab}/></PageSection>
+      <PageSection className="sv-record-tab-strip"><Tabs items={[{key:'profile',label:'Profile'},...relatedKinds.map(key=>({key,label:({orders:'Orders',invoices:'Invoices',returns:'Returns',credit:'Credit Notes',debit:'Debit Notes',payments:'Payments'} as const)[key]})),{key:'ledger',label:'Ledger'},{key:'pricing',label:'Price Book'}]} active={tab} onChange={setTab}/></PageSection>
       {tab==='profile'&&<>
-        <div className="sv-master-detail-grid">
-          <RecordDetailsCard title="Customer Information" items={[{label:'Customer Code',value:customer.customerCode},{label:'Customer Name',value:customer.name},{label:'Customer Type',value:customer.customerType},{label:'Status',value:customer.isActive?'Active':'Inactive'},{label:'Contact Person',value:customer.contactPerson||null}]}/>
-          <RecordDetailsCard title="Contact Details" items={[{label:'Primary Phone',value:customer.phone||null},{label:'Alternate Phone',value:customer.alternatePhone||null},{label:'Email Address',value:customer.email||null}]}/>
-          <RecordDetailsCard title="Tax Registration" items={[{label:'GSTIN',value:customer.gstNumber||null},{label:'PAN',value:customer.panNumber||null}]}/>
-          <RecordDetailsCard title="Commercial Details" items={[{label:'Price Book',value:priceBookName||(customer.priceBookId?'Assigned price book unavailable':'Default pricing')},{label:'Default Discount',value:customer.defaultDiscountPercent+'%'},{label:'Credit Limit',value:formatINR(customer.creditLimit)},{label:'Credit Terms',value:customer.paymentTermsDays+' days'}]}/>
+        <div className="sv-record-grid-two">
+          <RecordDetailsCard columns={2} icon={<UserRound size={18}/>} title="Customer Information" items={[{label:'Customer Code',value:customer.customerCode},{label:'Customer Name',value:customer.name},{label:'Customer Type',value:customer.customerType},{label:'Status',value:customer.isActive?'Active':'Inactive'},{label:'Contact Person',value:customer.contactPerson||null}]}/>
+          <RecordDetailsCard columns={2} icon={<Contact size={18}/>} title="Contact Details" items={[{label:'Primary Phone',value:customer.phone||null},{label:'Alternate Phone',value:customer.alternatePhone||null},{label:'Email Address',value:customer.email||null}]}/>
+          <RecordDetailsCard columns={2} icon={<FileCheck size={18}/>} title="Tax Registration" items={[{label:'GSTIN',value:customer.gstNumber||null},{label:'PAN',value:customer.panNumber||null}]}/>
+          <RecordDetailsCard columns={2} icon={<BriefcaseBusiness size={18}/>} title="Commercial Details" items={[{label:'Price Book',value:priceBookName||(customer.priceBookId?'Assigned price book unavailable':'Default pricing')},{label:'Default Discount',value:customer.defaultDiscountPercent+'%'},{label:'Credit Limit',value:formatINR(customer.creditLimit)},{label:'Credit Terms',value:customer.paymentTermsDays+' days'}]}/>
         </div>
-        <RecordDetailsCard title="Address Information" items={[{label:'Billing Address 1',value:customer.billingAddressLine1||null},{label:'Shipping Address 1',value:customer.shippingAddressLine1||null},{label:'Billing Address 2',value:customer.billingAddressLine2||null},{label:'Shipping Address 2',value:customer.shippingAddressLine2||null},{label:'City',value:customer.city||null},{label:'State',value:customer.state||null},{label:'Postal Code',value:customer.postalCode||null},{label:'Country',value:customer.country||null}]}/>
-        <RecordDetailsCard title="Additional Information" items={[{label:'Notes',value:customer.notes||null}]}/>
+        <PageSection title="Address Information" className="sv-record-address">
+          <div className="sv-record-grid-two">
+            <RecordDetailsCard columns={1} icon={<Building2 size={17}/>} title="Billing Address" items={[{label:'Address Line 1',value:customer.billingAddressLine1||null},{label:'Address Line 2',value:customer.billingAddressLine2||null}]}/>
+            <RecordDetailsCard columns={1} icon={<Truck size={17}/>} title="Shipping Address" items={[{label:'Address Line 1',value:customer.shippingAddressLine1||null},{label:'Address Line 2',value:customer.shippingAddressLine2||null}]}/>
+          </div>
+          <RecordDetailsCard columns={4} icon={<MapPin size={17}/>} title="Location Details" items={[{label:'City',value:customer.city||null},{label:'State',value:customer.state||null},{label:'Postal Code',value:customer.postalCode||null},{label:'Country',value:customer.country||null}]}/>
+        </PageSection>
+        <RecordDetailsCard columns={1} icon={<NotebookPen size={17}/>} title="Additional Information" items={[{label:'Notes',value:customer.notes||null}]}/>
         <PageSection title="Record Activity"><ActivityTimeline items={[{id:customer.id+'-created',action:'Customer created',timestamp:customer.createdAt},{id:customer.id+'-updated',action:'Last profile update',timestamp:customer.updatedAt}]}/></PageSection>
       </>}
       {tab!=='profile'&&tab!=='ledger'&&tab!=='pricing'&&<CustomerRelatedList key={tab+':'+refreshKey} customerId={customer.id} kind={tab}/>}

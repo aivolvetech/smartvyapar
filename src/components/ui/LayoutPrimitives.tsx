@@ -95,21 +95,26 @@ export function RecordHeader({
   status,
   statusTone,
   actions,
+  avatar,
 }: {
   title: string;
   subtitle?: string;
   status?: string;
   statusTone?: BadgeTone;
   actions?: ReactNode;
+  avatar?: ReactNode;
 }) {
   return (
     <div className="sv-card sv-record-header">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+      <div className={avatar ? "sv-record-identity" : undefined} style={{ display: 'flex', gap: avatar ? 12 : 4, flexDirection: avatar ? 'row' : 'column', minWidth: 0 }}>
+        {avatar&&<div className="sv-record-avatar" aria-hidden="true">{avatar}</div>}
+        <div style={{minWidth:0}}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <h2 className="sv-section-title" style={{ margin: 0 }}>{title}</h2>
           {status && <StatusBadge status={status} tone={statusTone} />}
         </div>
         {subtitle && <div className="sv-page-desc" style={{ margin: 0 }}>{subtitle}</div>}
+        </div>
       </div>
       {actions && <div className="sv-page-actions">{actions}</div>}
     </div>
@@ -119,14 +124,18 @@ export function RecordHeader({
 export function RecordDetailsCard({
   title,
   items,
+  icon,
+  columns,
 }: {
   title: string;
   items: { label: string; value: ReactNode }[];
+  icon?: ReactNode;
+  columns?: 1|2|3|4;
 }) {
   return (
     <section className="sv-card">
-      <h3 className="sv-card-title" style={{ marginBottom: 12 }}>{title}</h3>
-      <dl className="sv-details-grid">
+      <h3 className={icon?"sv-card-title sv-record-card-heading":"sv-card-title"} style={{ marginBottom: 12 }}>{icon&&<span className="sv-record-card-icon" aria-hidden="true">{icon}</span>}{title}</h3>
+      <dl className={`sv-details-grid${columns?` sv-details-cols-${columns}`:""}`}>
         {items.map((item) => (
           <div key={item.label} className="sv-details-item">
             <dt>{item.label}</dt>

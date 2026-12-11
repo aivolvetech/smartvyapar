@@ -1608,7 +1608,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       'settings-branches',
       'settings-import',
     ];
-    const hasOwnHeader = selfHeaderRoutes.includes(dmsRoute);
+    const hasOwnHeader = selfHeaderRoutes.includes(dmsRoute) || dmsRoute === 'masters-customers';
 
     return (
       <>
@@ -1826,7 +1826,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
 
           {/* Masters Routes */}
-          {dmsRoute === 'masters-customers' && <CustomerModule key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} canBulkStatus={has('customers.activate')} relatedKinds={(['orders','invoices','returns','credit','debit','payments'] as const).filter(kind=>has(({orders:'salesOrders.view',invoices:'salesInvoices.view',returns:'salesReturns.view',credit:'creditNotes.view',debit:'debitNotes.view',payments:'outstanding.customerBalance'} as const)[kind]))} onNavigateToImport={has('import.import')&&has('customers.create')&&has('customers.editDraft')?()=>{setPreselectedImportType('CUSTOMER');navigateDms('settings-import');}:undefined} />}
+          {dmsRoute === 'masters-customers' && <CustomerModule ownHeader key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} canBulkStatus={has('customers.activate')} relatedKinds={(['orders','invoices','returns','credit','debit','payments'] as const).filter(kind=>has(({orders:'salesOrders.view',invoices:'salesInvoices.view',returns:'salesReturns.view',credit:'creditNotes.view',debit:'debitNotes.view',payments:'outstanding.customerBalance'} as const)[kind]))} onNavigateToImport={has('import.import')&&has('customers.create')&&has('customers.editDraft')?()=>{setPreselectedImportType('CUSTOMER');navigateDms('settings-import');}:undefined} />}
           {dmsRoute === 'masters-suppliers' && (
             <SupplierModule
               onNavigateToImport={() => {

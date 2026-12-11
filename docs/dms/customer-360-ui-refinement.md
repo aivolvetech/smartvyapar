@@ -1,0 +1,2 @@
+# Customer 360 UI refinement
+Base 25e4161. Memory reviewed. Opt-in shared compact record variant, 2x2 profile grid, avatar, section icons, grouped addresses, compact tabs/back navigation and list-specific header. Existing sidebar and backend untouched. Acceptance: 1366x768 and 1920x1080, narrower container collapse, long names wrap, all 23 fields remain, tab navigation and actions unchanged. Typecheck, actual UI and package verification pending.

@@ -1,11 +1,11 @@
 ﻿import { useLayoutEffect, useRef, useState } from 'react';
 import type { Customer, CustomerRelatedKind } from '../../../shared/models/customer';
-import { Modal } from '../ui';
+import { Modal, PageHeader } from '../ui';
 import CustomerList from './CustomerList';
 import CustomerForm from './CustomerForm';
 import CustomerView from './CustomerView';
 
-export default function CustomerModule({onNavigateToImport,canBulkStatus=false,relatedKinds=[]}:{onNavigateToImport?:()=>void;canBulkStatus?:boolean;relatedKinds?:CustomerRelatedKind[]}={}) {
+export default function CustomerModule({onNavigateToImport,canBulkStatus=false,relatedKinds=[],ownHeader=false}:{onNavigateToImport?:()=>void;canBulkStatus?:boolean;relatedKinds?:CustomerRelatedKind[];ownHeader?:boolean}={}) {
   const workspace = useRef<HTMLDivElement>(null);
   const [viewId, setViewId] = useState<string>();
   const [editor, setEditor] = useState<{ customer?: Customer }>();
@@ -34,6 +34,7 @@ export default function CustomerModule({onNavigateToImport,canBulkStatus=false,r
     {error && <p className="sv-field-error" role="alert">{error}</p>}
     {loading && <p role="status">Loading customer…</p>}
     <div hidden={!!viewId}>
+      {ownHeader&&<PageHeader group="Masters" title="Customers" description="Retailer & customer directory, credit limits, and payments."/>}
       <CustomerList onView={setViewId} onEdit={(item) => void edit(item.id)}
         onCreate={() => setEditor({})} onImport={onNavigateToImport} canBulkStatus={canBulkStatus} refreshTrigger={refreshTrigger} />
     </div>
