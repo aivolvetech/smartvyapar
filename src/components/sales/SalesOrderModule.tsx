@@ -131,6 +131,8 @@ export default function SalesOrderModule({
   const [quote, setQuote] = useState<{ result: Preview; form: SalesOrderInput; inputs: SalesOrderLineInput[] }>();
   const [quotedProducts, setQuotedProducts] = useState(new Map<string, SalesOrderLine>());
   const previewSequence = useRef(0);
+  const [quoteFailure,setQuoteFailure]=useState<{form:SalesOrderInput;message:string}>();
+  const [quoteRetry,setQuoteRetry]=useState(0);
   const [rows, setRows] = useState<SalesOrderSummary[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<OrderTab>(initialStatus);
@@ -320,6 +322,7 @@ export default function SalesOrderModule({
     setForm(nextForm);
     previewSequence.current += 1;
     setQuote(undefined);
+    setQuoteFailure(undefined);
     setQuotedProducts(new Map());
     navigate('FORM');
   }
@@ -330,9 +333,8 @@ export default function SalesOrderModule({
   }
 
   function updateLine(index: number, change: Partial<SalesOrderLineInput>) {
-    update({
-      lines: form.lines.map((line, position) => (position === index ? { ...line, ...change } : line)),
-    });
+    previewSequence.current += 1;
+    setForm(previous=>({...previous,lines:previous.lines.map((line,position)=>position===index?{...line,...change}:line)}));
   }
 
   function addLine() {
@@ -394,6 +396,7 @@ export default function SalesOrderModule({
 
   const refreshQuote = useCallback(async (source: SalesOrderInput, lines: SalesOrderLineInput[], id?: string) => {
     const sequence = ++previewSequence.current;
+    setQuoteFailure(undefined);
     try {
       const result = await call<Preview>({ action: 'preview', input: { ...source, lines }, id });
       if (previewSequence.current !== sequence) return;
@@ -404,27 +407,30 @@ export default function SalesOrderModule({
         return next;
       });
     } catch (error) {
-      if (previewSequence.current === sequence) throw error;
+      if (previewSequence.current === sequence) {
+        setQuoteFailure({form:source,message:error instanceof Error?error.message:'Order calculation failed.'});
+        throw error;
+      }
     }
   }, []);
 
   useEffect(() => {
-    if (route !== 'FORM' || !locationValid || !form.retailerCode.trim()) return;
+    if (route !== 'FORM' || !locationValid || !form.retailerCode.trim() || !form.reference.trim() || !form.orderDate) return;
     const completeLines = form.lines.filter((line) => line.productCode.trim());
-    if (!completeLines.length || completeLines.some((line) => !line.uom.trim() || !(line.quantity > 0))) return;
+    if (!completeLines.length || completeLines.some((line) => !line.uom.trim() || !Number.isFinite(line.quantity) || !(line.quantity > 0))) return;
     const scheduledSequence = previewSequence.current;
 
     const timer = window.setTimeout(() => {
       if (previewSequence.current !== scheduledSequence) return;
       void refreshQuote(form, completeLines, details?.id).catch(() => {
-        // The manual refresh and save surface validation errors.
+        // The current request's validation error is displayed beside the summaries.
       });
     }, 350);
     return () => {
       window.clearTimeout(timer);
       previewSequence.current += 1;
     };
-  }, [route, form, details?.id, refreshQuote, locationValid]);
+  }, [route, form, details?.id, refreshQuote, locationValid, quoteRetry]);
 
   const selectedProductIds = products
     .filter((product) => route === 'FORM' && form.lines.some((line) => line.productCode === product.productCode))
@@ -455,6 +461,12 @@ export default function SalesOrderModule({
   }, [selectedProductIds]);
 
   const currentQuote = quote?.form === form ? quote : undefined;
+  const currentQuoteError=quoteFailure?.form===form?quoteFailure.message:undefined;
+  const comparableQuote=locationValid&&quote&&quote.form.retailerCode===form.retailerCode&&quote.form.stockLocationId===form.stockLocationId&&quote.form.orderDate===form.orderDate?quote:undefined;
+  const displayQuote=currentQuote??comparableQuote;
+  const staleQuote=Boolean(displayQuote&&!currentQuote);
+  const calculationReady=Boolean(currentQuote&&!currentQuoteError&&formValid);
+  const quoteCanRun=locationValid&&Boolean(form.retailerCode.trim()&&form.reference.trim()&&form.orderDate)&&form.lines.some(l=>l.productCode.trim())&&form.lines.filter(l=>l.productCode.trim()).every(l=>l.uom.trim()&&Number.isFinite(l.quantity)&&l.quantity>0);
   const orderLines = useMemo(() => form.lines.map((line) => {
     const product = products.find((item) => item.productCode === line.productCode);
     const key = linePriceKey(line);
@@ -489,6 +501,7 @@ export default function SalesOrderModule({
   function save(event: FormEvent, postInvoiceAfterSave = false) {
     event.preventDefault();
     if (!formValid) { setError('Select customer, fulfillment location, order reference, date and valid product lines.'); return; }
+    if (!calculationReady) {setError('Complete the latest order calculation before saving.');return;}
     void perform(async () => {
       const saved = await call<SalesOrderDetail>({ action: 'save', id: details?.id, input: form });
       if (postInvoiceAfterSave && saved.status === 'DRAFT') {
@@ -557,7 +570,7 @@ export default function SalesOrderModule({
     };
   }, [rows]);
 
-  const formTotals = currentQuote?.result.calculated;
+  const formTotals = displayQuote?.result.calculated;
   const formHsnRows = formTotals ? buildHsnGstSummary({
     lines: formTotals.lines.map(line => ({
       hsnSac: line.hsnSacCodeSnapshot || '',
@@ -1035,8 +1048,7 @@ export default function SalesOrderModule({
                     onClick={() =>
                       void perform(async () => {
                         setStockRefresh(v => v + 1);
-                        await refreshQuote(form, form.lines, details?.id);
-                        setToast('Price and stock refreshed.');
+                        await refreshQuote(form, form.lines.filter(line=>line.productCode.trim()), details?.id);
                       })
                     }
                   >
@@ -1171,10 +1183,14 @@ export default function SalesOrderModule({
               </DocumentLineEditor>
             </FormSection>
 
+            <div role="status" className="sv-card">
+              {currentQuoteError ? <><ErrorState message={currentQuoteError}/><Button size="sm" disabled={!quoteCanRun||busy} onClick={()=>{setQuoteFailure(undefined);setQuoteRetry(n=>n+1);}}>Retry Calculation</Button></> : !currentQuote ? <span>{quoteCanRun?'Recalculating order…':'Complete customer, location and valid product lines to calculate.'}</span> : !formValid ? <span>Calculated selected items only. Complete or remove empty lines before saving.</span> : <span>Order calculation up to date.</span>}
+              {staleQuote&&<p className="sv-page-desc">Previous calculated amounts shown below — not the current order total. Saving and invoice conversion are disabled.</p>}
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginBottom: 24 }}>
               <HsnGstSummaryCard
                 rows={formHsnRows}
-                note="HSN / SAC breakdown includes configured freight treatment."
+                note={staleQuote?'Previous calculation — updating or validation required.':'HSN / SAC breakdown includes configured freight treatment.'}
               />
               <DocumentTotals
                 rows={[
@@ -1193,15 +1209,15 @@ export default function SalesOrderModule({
             <StickyActionFooter
               left={
                 <span style={{ fontSize: 13.5, color: '#475569' }}>
-                  Grand Total: <strong style={{ color: '#0F172A', fontSize: 16 }}>{quoteAmount(formTotals?.grandTotal)}</strong>
+                  {staleQuote?'Previous Grand Total':'Grand Total'}: <strong style={{ color: '#0F172A', fontSize: 16 }}>{quoteAmount(formTotals?.grandTotal)}</strong>
                 </span>
               }
               right={
                 <>
                   <Button onClick={() => navigate('LIST')}>Cancel</Button>
-                  <Button type="submit" disabled={busy || !formValid || !(details ? canEdit : canCreate)}>Save Draft</Button>
+                  <Button type="submit" disabled={busy || !calculationReady || !(details ? canEdit : canCreate)}>Save Draft</Button>
                   {!orderEntryOnly && (
-                    <Button variant="primary" disabled={busy || !formValid} onClick={(e) => save(e as unknown as FormEvent, true)}>
+                    <Button variant="primary" disabled={busy || !calculationReady} onClick={(e) => save(e as unknown as FormEvent, true)}>
                       <CheckCircle2 size={15} />
                       <span>Convert to Invoice</span>
                     </Button>
