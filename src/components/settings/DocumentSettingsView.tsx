@@ -25,6 +25,7 @@ export default function DocumentSettingsView({readOnly}:{readOnly:boolean}) {
       setSettings(r.data.settings);setInherited(r.data.inherited);setMessage('PDF settings saved.');
     }catch(e){setError(e instanceof Error?e.message:'Could not save settings.');}finally{setBusy(false);}
   }
+  async function resetBranch(){setBusy(true);setError('');try{const r=await window.smartVyapar.resetBranchDocumentSettings();if(!r.success||!r.data)throw new Error(r.error||'Reset failed.');setSettings(r.data.settings);setInherited(r.data.inherited);setMessage('Company defaults restored.');}catch(e){setError(e instanceof Error?e.message:'Reset failed.');}finally{setBusy(false);}}
   const disabled=readOnly||busy||!ready;
   return <PageLayout><ErrorState message={error}/><div role="status">{message}</div>
     <FormSection title="PDF & Print Settings" description="Sales Order · Premium A4 · Offline document configuration">
@@ -37,12 +38,16 @@ export default function DocumentSettingsView({readOnly}:{readOnly:boolean}) {
         <fieldset disabled={disabled} style={{border:0,padding:0,minWidth:0}}>
           <h3>Watermark and branding</h3>
           <label><input type="checkbox" checked={settings.watermarkEnabled} onChange={e=>change('watermarkEnabled',e.target.checked)}/> Enable custom watermark</label>
+          <FormField label="Watermark mode"><Select value={settings.watermarkMode??'TEXT'} onChange={e=>change('watermarkMode',e.target.value==='LOGO'?'LOGO':'TEXT')}><option value="TEXT">Text</option><option value="LOGO">Company logo</option></Select></FormField>
           <FormField label="Watermark text"><Input maxLength={60} value={settings.watermarkText} onChange={e=>change('watermarkText',e.target.value)}/></FormField>
           <FormField label="Color"><Input type="color" value={settings.watermarkColor} onChange={e=>change('watermarkColor',e.target.value)}/></FormField>
           {([['watermarkOpacity','Opacity (%)',3,30],['watermarkRotation','Rotation (°)',0,60],['watermarkFontSize','Font size (pt)',25,90]] as const).map(([key,label,min,max])=><FormField key={key} label={label}><Input type="range" min={min} max={max} value={settings[key]} onChange={e=>change(key,Number(e.target.value))}/><span>{settings[key]}</span></FormField>)}
           <p><label><input type="checkbox" checked={settings.showLogo} onChange={e=>change('showLogo',e.target.checked)}/> Company logo</label></p>
           <p><label><input type="checkbox" checked={settings.showWeight} onChange={e=>change('showWeight',e.target.checked)}/> Product weight</label></p>
+          <FormField label="Authorized signature (PNG/JPEG/WebP, max 220 KB)"><Input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>220000){setError('Signature is too large.');return;}const reader=new FileReader();reader.onload=()=>{if(typeof reader.result==='string')change('signatureDataUrl',reader.result);};reader.readAsDataURL(file);}}/></FormField>
+          {settings.signatureDataUrl&&<><img alt="Signature preview" src={settings.signatureDataUrl} style={{maxWidth:140,maxHeight:65}}/><Button onClick={()=>change('signatureDataUrl',null)}>Remove signature</Button></>}
           <p>Draft and cancelled status watermarks cannot be disabled.</p>
+          {scope==='branch'&&!inherited&&<Button disabled={disabled} onClick={()=>void resetBranch()}>Restore company defaults</Button>}
           <Button disabled={disabled} onClick={()=>setSettings({...DEFAULT_DOCUMENT_TEMPLATE})}>Reset form</Button>{' '}
           <Button variant="primary" disabled={disabled} onClick={()=>void save()}>{busy?'Saving…':'Save PDF Settings'}</Button>
         </fieldset>

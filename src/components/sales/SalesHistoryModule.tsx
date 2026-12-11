@@ -470,9 +470,7 @@ export default function SalesHistoryModule({
                                   key: 'pdf',
                                   label: 'Download PDF',
                                   icon: <FileDown size={14} />,
-                                  disabled: true,
-                                  reason: 'Direct PDF export is not yet enabled; use Print Invoice -> Save as PDF.',
-                                  onClick: () => {},
+                                  onClick: () => void (async()=>{try{const r=await window.smartVyapar.outputSalesInvoice(item.id,'download');if(!r.success)throw new Error(r.error||'PDF export failed.');}catch(e){alert(e instanceof Error?e.message:'PDF export failed.');}})(),
                                 },
                                 {
                                   key: 'payment',
@@ -549,6 +547,7 @@ export default function SalesHistoryModule({
         {selectedInvoice && (
           <>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginBottom: 14 }}>
+              <Button onClick={()=>void (async()=>{try{const r=await window.smartVyapar.outputSalesInvoice(selectedInvoice.id??selectedInvoice.invoice?.id,'preview');if(!r.success)throw new Error(r.error||'Preview failed.');}catch(e){alert(e instanceof Error?e.message:'Preview failed.');}})()}>Premium PDF Preview</Button>
               <Button variant="primary" onClick={() => handlePrint(selectedInvoice)}>
                 <Printer size={15} />
                 <span>Print / Reprint</span>

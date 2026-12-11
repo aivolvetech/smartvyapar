@@ -11,8 +11,9 @@ import { SalesOrderService } from '../services/sales-order.service';
 import { ShopRepository } from '../database/repositories/shop.repository';
 import { BranchRepository } from '../database/repositories/branch.repository';
 import { inventoryReadLocationIds } from '../database/repositories/inventory-branch-scope';
-import { readDocumentSettings, saveDocumentSettings } from '../services/document-settings.service';
-import { renderSalesOrderDocument } from '../services/document-template.service';
+import { SalesService } from '../services/sales.service';
+import { readDocumentSettings, saveDocumentSettings, resetBranchDocumentSettings } from '../services/document-settings.service';
+import { renderSalesOrderDocument, renderSalesInvoiceDocument } from '../services/document-template.service';
 import type { Capability } from '../../shared/models/feature-control';
 
 const shops = new ShopRepository(), branches = new BranchRepository(), orders = new SalesOrderService();
@@ -44,7 +45,19 @@ function loadOrder(event: IpcMainInvokeEvent, id: string) {
   if (!branch) throw new Error('Order branch unavailable.');
   const settings = readDocumentSettings(shop.id,order.branchId).settings;
   const html = renderSalesOrderDocument(order,{name:shop.name,address:branch.billingAddress ?? shop.billingAddress ?? shop.address,gstin:branch.profile?.gstNumber ?? shop.gstNumber,logoDataUrl:shop.companyProfile?.logoDataUrl},settings);
-  return {user,shop,scope,order,html};
+  return {user,shop,scope,reference:order.reference,html};
+}
+function loadInvoice(event:IpcMainInvokeEvent,id:string){
+ const {user,shop}=authorize(event,'documents.print');
+ // Fail closed until invoice owner/assigned-customer scope is supported here.
+ if(user.role!=='ADMIN'||!featureAccessAllowed(user,'salesInvoices.view'))throw new Error('Company administrator invoice access required.');
+ const scope=branchContextService.requireInventoryScope(event.sender.id);
+ const detail=new SalesService(scope).getDraft(id,shop.id),i=detail.invoice;
+ if(!i.branchId||!scope.branchIds.includes(i.branchId)||!i.stockLocationId||!inventoryReadLocationIds(shop.id,scope).includes(i.stockLocationId))throw new Error('Invoice outside active branch/location.');
+ const branch=branches.findById(shop.id,i.branchId);if(!branch)throw new Error('Invoice branch unavailable.');
+ const settings=readDocumentSettings(shop.id,i.branchId).settings;
+ const html=renderSalesInvoiceDocument(detail,{name:shop.name,address:branch.billingAddress??shop.billingAddress??shop.address,logoDataUrl:shop.companyProfile?.logoDataUrl},settings);
+ return {user,shop,scope,reference:i.invoiceNumber??i.draftReference,html};
 }
 function failure(error: unknown) {return {success:false,error:error instanceof Error ? error.message : 'Document operation failed.'};}
 export function registerDocumentIpc() {
@@ -55,6 +68,7 @@ export function registerDocumentIpc() {
     try {
       if (!payload || typeof payload !== 'object') throw new Error('Invalid settings request.');
       const p=payload as Record<string,unknown>, c=settingsContext(event,p.scope,true);
+      if(p.reset===true){if(!c.branchId||c.user.role!=='ADMIN')throw new Error('Company administrator and individual branch required.');return {success:true,data:{...resetBranchDocumentSettings(c.shop.id,c.branchId,c.user.userId),branchName:c.branchName}};}
       const settings=saveDocumentSettings(c.shop.id,c.branchId,p.settings,c.user.userId);
       return {success:true,data:{settings,inherited:false,branchName:c.branchName}};
     } catch(error){return failure(error);}
@@ -64,15 +78,17 @@ export function registerDocumentIpc() {
     let keep=false;
     try {
       if (!payload || typeof payload !== 'object') throw new Error('Invalid document request.');
-      const {id,mode}=payload as Record<string,unknown>;
+      const {id,mode,kind='order'}=payload as Record<string,unknown>;
+      if(kind!=='order'&&kind!=='invoice')throw new Error('Invalid document type.');
+      const load=kind==='invoice'?loadInvoice:loadOrder;
       if (typeof id !== 'string' || !id || id.length>128 || !['preview','download','print'].includes(String(mode))) throw new Error('Invalid document request.');
-      const original=loadOrder(event,id);
+      const original=load(event,id);
       const verify=()=>{
-        const now=loadOrder(event,id);
+        const now=load(event,id);
         if(now.user!==original.user || now.shop.id!==original.shop.id || JSON.stringify(now.scope)!==JSON.stringify(original.scope) || now.html!==original.html) throw new Error('Workspace or document changed. Retry the action.');
       };
       const parent=BrowserWindow.fromWebContents(event.sender);
-      win=new BrowserWindow({show:false,width:960,height:820,...(parent?{parent}:{}),title:'Sales Order PDF',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,javascript:false}});
+      win=new BrowserWindow({show:false,width:960,height:820,...(parent?{parent}:{}),title:kind==='invoice'?'Invoice PDF':'Sales Order PDF',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,javascript:false}});
       const windowRef=win;
       win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
       win.webContents.on('will-navigate',e=>e.preventDefault());
@@ -88,7 +104,7 @@ export function registerDocumentIpc() {
       }
       if(mode==='download'){
         const pdf=await win.webContents.printToPDF({pageSize:'A4',printBackground:true,preferCSSPageSize:true,displayHeaderFooter:true,headerTemplate:'<span></span>',footerTemplate:'<div style="font-size:8px;width:100%;text-align:center"><span class="pageNumber"></span> / <span class="totalPages"></span></div>'});
-        const options={defaultPath:'Sales-Order-'+original.order.reference.replace(/[^a-zA-Z0-9_-]/g,'_')+'.pdf',filters:[{name:'PDF',extensions:['pdf']}]};
+        const options={defaultPath:(kind==='invoice'?'Invoice-':'Sales-Order-')+original.reference.replace(/[^a-zA-Z0-9_-]/g,'_')+'.pdf',filters:[{name:'PDF',extensions:['pdf']}]};
         const result=parent?await dialog.showSaveDialog(parent,options):await dialog.showSaveDialog(options);
         if(result.canceled||!result.filePath)return {success:true,data:{completed:false}};
         verify();

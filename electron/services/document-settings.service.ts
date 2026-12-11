@@ -22,3 +22,14 @@ export function saveDocumentSettings(shopId: string, branchId: string | null, in
   })();
   return settings;
 }
+
+export function resetBranchDocumentSettings(shopId:string,branchId:string,actor:string){
+ const db=getDatabaseConnection();
+ return db.transaction(()=>{
+ const old=stored(shopId,branchId);
+ db.prepare("DELETE FROM DocumentTemplateSettings WHERE shopId=? AND scopeKey=? AND documentType='SALES_ORDER'").run(shopId,key(branchId));
+ const inherited=readDocumentSettings(shopId,branchId);
+ if(old)db.prepare("INSERT INTO DocumentTemplateHistory (shopId,scopeKey,documentType,previousJson,settingsJson,actorUserId,occurredAt) VALUES (?,?,'SALES_ORDER',?,?,?,?)").run(shopId,key(branchId),old,JSON.stringify(inherited.settings),actor,new Date().toISOString());
+ return inherited;
+ })();
+}

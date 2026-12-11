@@ -94,6 +94,8 @@ declare global {
       getDocumentSettings(scope: import('../shared/models/document-template').DocumentSettingsScope): Promise<IPCResponse<import('../shared/models/document-template').DocumentSettingsState>>;
       saveDocumentSettings(scope: import('../shared/models/document-template').DocumentSettingsScope, settings: import('../shared/models/document-template').DocumentTemplateSettings): Promise<IPCResponse<import('../shared/models/document-template').DocumentSettingsState>>;
       outputSalesOrder(id: string, mode: import('../shared/models/document-template').DocumentOutputMode): Promise<IPCResponse<{completed: boolean}>>;
+      outputSalesInvoice(id:string,mode:import('../shared/models/document-template').DocumentOutputMode):Promise<IPCResponse<{completed:boolean}>>;
+      resetBranchDocumentSettings():Promise<IPCResponse<import('../shared/models/document-template').DocumentSettingsState>>;
 
       // Data Management (Phase 6.6.2)
       exportBusinessData(scope: string): Promise<IPCResponse<any>>;

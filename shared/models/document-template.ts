@@ -8,6 +8,8 @@ export interface DocumentTemplateSettings {
   watermarkFontSize: number;
   showWeight: boolean;
   showLogo: boolean;
+  watermarkMode?: 'TEXT' | 'LOGO';
+  signatureDataUrl?: string | null;
 }
 export const DEFAULT_DOCUMENT_TEMPLATE: Readonly<DocumentTemplateSettings> = Object.freeze({
   watermarkEnabled: true, watermarkText: 'SALES ORDER', watermarkColor: '#245A91',
@@ -33,6 +35,8 @@ export function validateDocumentTemplate(input: unknown): DocumentTemplateSettin
     watermarkColor: v.watermarkColor, watermarkOpacity: bounded('watermarkOpacity', 3, 30),
     watermarkRotation: bounded('watermarkRotation', 0, 60), watermarkFontSize: bounded('watermarkFontSize', 25, 90),
     showWeight: flag('showWeight'), showLogo: flag('showLogo'),
+    watermarkMode: v.watermarkMode === undefined || v.watermarkMode === 'TEXT' ? 'TEXT' : v.watermarkMode === 'LOGO' ? 'LOGO' : (()=>{throw new Error('Invalid watermark mode.');})(),
+    signatureDataUrl: v.signatureDataUrl == null ? null : validateDocumentImage(v.signatureDataUrl),
   };
 }
 export function documentWatermark(status: string, settings: DocumentTemplateSettings) {
@@ -49,4 +53,9 @@ export interface DocumentSettingsState {
   settings: DocumentTemplateSettings;
   inherited: boolean;
   branchName: string | null;
+}
+
+export function validateDocumentImage(value:unknown):string {
+  if(typeof value!=='string'||value.length>300000||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value))throw new Error('Select a PNG, JPEG or WebP image under 220 KB.');
+  return value;
 }
