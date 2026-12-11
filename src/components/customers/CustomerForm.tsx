@@ -218,10 +218,10 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
             )}
           </Select>
         </div>
-      </div>
+      </FormGrid></PageSection>
 
       {/* Contact Details */}
-      <div className="sv-master-filters">
+      <PageSection title="Contact Details"><FormGrid columns={2}>
         <div>
           <label className="form-label" htmlFor="cust-contact">Contact Person</label>
           <Input
@@ -271,10 +271,10 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
             disabled={submitting}
           />
         </div>
-      </div>
+      </FormGrid></PageSection>
 
       {/* Tax Registration */}
-      <div className="sv-master-filters">
+      <PageSection title="Tax Registration & Credit Terms"><FormGrid columns={2}>
         <div>
           <label className="form-label" htmlFor="cust-gst">GSTIN</label>
           <Input
