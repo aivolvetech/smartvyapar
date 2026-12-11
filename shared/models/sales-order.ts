@@ -105,5 +105,14 @@ export type SalesOrderRequest =
   | { action: 'list'; search: string; status: string; page: number }
   | { action: 'get'; id: string }
   | { action: 'preview'; input: SalesOrderInput; id?: string }
+  | { action: 'quickCsv'; csv:string; input:SalesOrderInput; id?:string }
   | { action: 'save'; input: SalesOrderInput; id?: string }
   | { action: 'advance'; id: string; status: SalesOrderStatus; reason?: string };
+
+/** Read-only quick entry resolution. No order is persisted by this request. */
+export interface QuickSalesCsvRow {
+ rowNumber:number;productCode:string;quantity:string;error?:string;
+ line?:SalesOrderLineInput;
+ product?:{id:string;productCode:string;name:string;unitShortName:string;hsnSacCode:string|null;sellingPrice:number|null;weight:number|null;weightUnit:import('./weight').WeightUnit|null};
+}
+export interface QuickSalesCsvResult {rows:QuickSalesCsvRow[]}

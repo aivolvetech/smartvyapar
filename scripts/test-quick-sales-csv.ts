@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {parseQuickSalesCsv} from '../electron/services/import/quick-sales-csv';
+import {appendQuickSalesLines} from '../shared/models/quick-sales-lines';
+assert.equal(parseQuickSalesCsv('ProductCode,Quantity\n000123,6')[0].productCode,'000123');
+assert.equal(parseQuickSalesCsv('Qty,Item Code\n2,A')[0].quantity,'2');
+assert.ok(parseQuickSalesCsv('ProductCode,Quantity\nA,0')[0].error);
+assert.ok(parseQuickSalesCsv('ProductCode,Quantity\nA,-2')[0].error);
+assert.throws(()=>parseQuickSalesCsv('ProductCode,Quantity,Rate\nA,1,10'));
+assert.equal(parseQuickSalesCsv('ProductCode,Quantity\n'+Array.from({length:100},(_,i)=>'P'+i+',1').join('\n')).length,100);
+const line={productCode:'A',uom:'PCS',quantity:6,discountPercent:20};
+const existing=[line,{productCode:'',uom:'',quantity:1}];
+const result=appendQuickSalesLines(existing,[{...line,productCode:'a',quantity:4},{...line,productCode:'B',quantity:2}],20);
+assert.equal(result.length,2);assert.equal(result[0].quantity,10);assert.equal(line.quantity,6);
+assert.equal(appendQuickSalesLines([line],[{...line,discountPercent:10}]).length,2);
+assert.equal(appendQuickSalesLines([{...line,extraDiscountAmount:5}],[line]).length,2);
+console.log('Quick sales CSV parser and append assertions passed');

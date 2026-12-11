@@ -29,6 +29,8 @@ export function registerSalesIpc() {
         }
         case 'get':
           return { success: true, data: orders.get(request.id, scope) };
+        case 'quickCsv':
+          return {success:true,data:orders.quickCsv(request.csv,request.input,request.id,scope)};
         case 'preview': {
           const { totalPaise, lines, calculated } = orders.preview(request.input, request.id, request.input.orderDate, scope);
           return { success: true, data: { totalPaise, lines, calculated } };

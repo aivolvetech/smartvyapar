@@ -174,7 +174,7 @@ export function capabilityFor(registeredChannel: string, payload: unknown): Capa
   const request = typeof payload === 'object' && payload !== null ? payload as Record<string, unknown> : {};
   switch (registeredChannel) {
     case channel.SALES_ORDER:
-      if (request.action === 'save') return request.id === undefined ? 'salesOrders.create' : 'salesOrders.editDraft';
+      if (request.action === 'save' || request.action === 'quickCsv') return request.id === undefined ? 'salesOrders.create' : 'salesOrders.editDraft';
       if (request.action === 'advance') {
         if (request.status === 'CONFIRMED') return 'salesOrders.confirm';
         if (request.status === 'INVOICED') return 'salesOrders.post';

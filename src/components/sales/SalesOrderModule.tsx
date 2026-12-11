@@ -1,6 +1,8 @@
 import type { Capability } from '../../../shared/models/feature-control';
 import { convertToBaseQuantity } from '../../../shared/models/base-quantity';
 import { calculateLineWeight, formatTotalWeight, formatWeight, type LineWeight } from '../../../shared/models/weight';
+import { appendQuickSalesLines } from '../../../shared/models/quick-sales-lines';
+import type {QuickSalesCsvResult} from '../../../shared/models/sales-order';
 import { calculateSalesLineDiscount } from '../../../shared/models/sales-line-discount';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocationProductStock } from '../ui/useLocationProductStock';
@@ -21,7 +23,7 @@ import { saveCsv } from '../import/saveCsv';
 import {
   ActivityTimeline, BackToListButton, Button, ConfirmationDialog, CustomerLookup, CustomerLookupRecord, DataColumn,
   DataTable, DatePicker, DocumentLineEditor, DocumentTotals, DropdownMenu, EmptyState, ErrorState, FilterBar,
-  FinancialSummary, FormField, FormSection, HsnGstSummaryCard, Input, LoadingState, PageHeader, PageLayout, PageSection,
+  FinancialSummary, FormField, FormSection, HsnGstSummaryCard, Input, LoadingState, Modal, PageHeader, PageLayout, PageSection,
   Pagination, PlaceOfSupplyLookup, ProductLookup, ProductLookupRecord, RecordDetailsCard, RecordHeader, Select, StatusBadge,
   StickyActionFooter, SummaryCard, SummaryGrid, Tabs, Textarea, Toast, TransactionLayout, formatDateDisplay,
   formatDateTimeDisplay,
@@ -147,6 +149,12 @@ export default function SalesOrderModule({
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const quickFile=useRef<HTMLInputElement>(null);
+  const quickLock=useRef(false);
+  const [quickBusy,setQuickBusy]=useState(false);
+  const [quickPreview,setQuickPreview]=useState<{source:SalesOrderInput;result:QuickSalesCsvResult}>();
+  const activeOrder=useRef({form,route});
+  activeOrder.current={form,route};
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
   const [cancelling, setCancelling] = useState(false);
@@ -272,6 +280,7 @@ export default function SalesOrderModule({
 
   function navigate(next: typeof route) {
     setCancelling(false);
+    setQuickPreview(undefined);
     setError('');
     setRoute(next);
   }
@@ -330,6 +339,37 @@ export default function SalesOrderModule({
   function update(patch: Partial<SalesOrderInput>) {
     previewSequence.current += 1;
     setForm((previous) => ({ ...previous, ...patch }));
+  }
+
+  async function uploadQuickCsv(file:File){
+    if(quickLock.current||busy||!locationValid||!form.retailerCode.trim())return;
+    quickLock.current=true;setQuickBusy(true);setError('');
+    const source=form;
+    try{
+      if(!/\.csv$/i.test(file.name)||file.size>2_000_000)throw new Error('Select a CSV file up to 2 MB.');
+      const result=await call<QuickSalesCsvResult>({action:'quickCsv',csv:await file.text(),input:source,id:details?.id});
+      if(activeOrder.current.route!=='FORM'||activeOrder.current.form!==source)return;
+      setQuickPreview({source,result});
+    }catch(error){if(activeOrder.current.route==='FORM'&&activeOrder.current.form===source)setError(error instanceof Error?error.message:'CSV upload failed.');}
+    finally{quickLock.current=false;setQuickBusy(false);}
+  }
+
+  function applyQuickCsv(){
+    if(!quickPreview||quickPreview.source!==form||quickLock.current)return;
+    const valid=quickPreview.result.rows.filter(row=>row.line&&!row.error);
+    if(!valid.length)return;
+    try{
+      const lines=appendQuickSalesLines(form.lines,valid.map(row=>row.line!),form.retailerDiscountPercent);
+      setProducts(previous=>{
+        const map=new Map(previous.map(product=>[product.id,product]));
+        for(const row of valid)if(row.product&&!map.has(row.product.id))map.set(row.product.id,row.product);
+        return [...map.values()];
+      });
+      update({lines});
+      setStockRefresh(v=>v+1);
+      setQuickPreview(undefined);
+      setToast(valid.length+' CSV rows added to the editable order. Review stock and calculated totals before saving.');
+    }catch(error){setError(error instanceof Error?error.message:'Could not add CSV lines.');setQuickPreview(undefined);}
   }
 
   function updateLine(index: number, change: Partial<SalesOrderLineInput>) {
@@ -483,7 +523,8 @@ export default function SalesOrderModule({
       ?? (sellingPrice == null ? undefined : Math.round(sellingPrice * (factor ?? 1) * 100));
     const currentLineQuote = currentQuote?.result.lines[currentQuote.inputs.indexOf(line)];
     const amounts = calculateOrderLineAmounts(line, pricePaise ?? 0, form.retailerDiscountPercent);
-    const taxRate = typeof product?.taxRate === 'number' ? product.taxRate : product?.taxRate?.rate ?? saved?.gstRate ?? 0;
+    const calculatedLine=currentQuote?.result.calculated.lines[currentQuote.inputs.indexOf(line)];
+    const taxRate = calculatedLine?.taxRateSnapshot ?? (typeof product?.taxRate === 'number' ? product.taxRate : product?.taxRate?.rate ?? saved?.gstRate ?? 0);
     let weight: LineWeight | undefined = currentLineQuote ?? (saved?.quantity === line.quantity ? saved : undefined);
     if (!currentLineQuote && product && factor && line.quantity > 0) {
       try {
@@ -494,7 +535,7 @@ export default function SalesOrderModule({
         // The quantity control and server preview handle invalid UOM quantities.
       }
     }
-    return { product, quoted, currentLineQuote, pricePaise, ...amounts, taxRate, weight: weight ?? {} };
+    return { product, quoted, currentLineQuote, pricePaise, ...amounts, taxable:calculatedLine?.taxableAmount??amounts.taxable, taxRate, weight: weight ?? {} };
   }), [form, products, quotedProducts, currentQuote, details]);
   const totalWeight = formatTotalWeight(orderLines.map((line) => line.weight));
 
@@ -877,7 +918,7 @@ export default function SalesOrderModule({
 
           <ErrorState message={error} />
 
-          <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0 }}>
+          <fieldset disabled={busy||quickBusy} style={{ border: 0, margin: 0, padding: 0 }}>
             <FormSection title="Customer Details" description="Search by customer name, code, or phone number.">
               <div className="sv-form-grid">
                 <FormField label="Customer" required>
@@ -1041,9 +1082,12 @@ export default function SalesOrderModule({
 
             <FormSection
               title="Product Lines"
-              description="Search products by name, code, SKU, or barcode. UOMs and prices populate automatically."
+              description="Search products manually or upload ProductCode and Quantity. All imported lines remain editable."
               actions={
-                <div style={{ display: 'flex', gap: 8 }}>
+                <div className="sv-page-actions">
+                  <input ref={quickFile} type="file" accept=".csv,text/csv" hidden aria-label="Upload product lines CSV" onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)void uploadQuickCsv(file);}}/>
+                  <Button onClick={()=>saveCsv("sales_order_items.csv",[["ProductCode","Quantity"]])}><Download size={14}/> Download Template</Button>
+                  <Button variant="primary" disabled={quickBusy||!locationValid||!form.retailerCode.trim()||!(details?canEdit:canCreate)} onClick={()=>quickFile.current?.click()}><Upload size={14}/> {quickBusy?"Reading CSV…":"Upload CSV"}</Button>
                   <Button
                     onClick={() =>
                       void perform(async () => {
@@ -1060,6 +1104,12 @@ export default function SalesOrderModule({
               }
             >
               {locationStock.error && <ErrorState message={locationStock.error} />}
+              {quickPreview&&<Modal open title="Upload Product Lines" maxWidth={900} onClose={()=>setQuickPreview(undefined)}>
+                <p>Valid rows are added to this order only. Existing products are preserved. Stock, credit limit and prices are checked by the full order calculation after adding.</p>
+                <SummaryGrid><SummaryCard label="CSV Rows" value={quickPreview.result.rows.length}/><SummaryCard label="Ready to Add" value={quickPreview.result.rows.filter(r=>r.line&&!r.error).length}/><SummaryCard label="Invalid Rows" value={quickPreview.result.rows.filter(r=>r.error).length}/></SummaryGrid>
+                <DataTable rows={quickPreview.result.rows} rowKey={r=>String(r.rowNumber)} columns={[{key:'row',header:'CSV Row',render:r=>r.rowNumber},{key:'code',header:'Product Code',render:r=>r.productCode},{key:'name',header:'Product',render:r=>r.product?.name||'—'},{key:'qty',header:'Quantity',align:'right',render:r=>r.quantity},{key:'uom',header:'UOM',render:r=>r.line?.uom||'—'},{key:'status',header:'Validation',render:r=>r.error?<span className="sv-field-error">{r.error}</span>:<StatusBadge status="VALID"/>}]}/>
+                <div className="sv-page-actions">{quickPreview.result.rows.some(r=>r.error)&&<Button onClick={()=>saveCsv('sales_order_items_errors.csv',[['Row','ProductCode','Quantity','Error'],...quickPreview.result.rows.filter(r=>r.error).map(r=>[r.rowNumber,r.productCode,r.quantity,r.error||''])])}>Download Error Report</Button>}<Button onClick={()=>setQuickPreview(undefined)}>Cancel</Button><Button variant="primary" disabled={quickPreview.source!==form||!quickPreview.result.rows.some(r=>r.line&&!r.error)} onClick={applyQuickCsv}>{quickPreview.result.rows.some(r=>r.error)?'Skip Invalid & Add Valid Products':'Add Products to Order'}</Button></div>
+              </Modal>}
               <DocumentLineEditor
                 headers={[
                   { label: 'Product' },

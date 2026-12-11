@@ -1,6 +1,8 @@
 import { calculateLineWeight } from '../../shared/models/weight';
 import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import { randomUUID } from 'crypto';
+import {parseQuickSalesCsv} from './import/quick-sales-csv';
+import type {QuickSalesCsvResult} from '../../shared/models/sales-order';
 import { getDatabaseConnection } from '../database/database-connection';
 import { inventoryWriteBranchId, inventoryWriteLocationId } from '../database/repositories/inventory-branch-scope';
 import { InventoryTransactionRepository } from '../database/repositories/inventory-transaction.repository';
@@ -48,6 +50,28 @@ export class SalesOrderService {
 
   get(id: string, scope?: SalesOrderScope) {
     return this.orders.get(this.shopId(), id, scope);
+  }
+
+  quickCsv(csv:string,input:SalesOrderInput,existingId?:string,scope:SalesOrderScope={}):QuickSalesCsvResult {
+    const shopId=this.shopId();
+    inventoryWriteLocationId(shopId,scope.branchScope,'allowSales',input.stockLocationId);
+    if(existingId&&this.get(existingId,scope).status!=='DRAFT')throw new Error('Only draft orders can be edited.');
+    const customer=this.customers.findByNormalizedCode(shopId,input.retailerCode.trim().toLowerCase());
+    if(!customer?.isActive||customer.isWalkIn||(scope.customerIds!==undefined&&!scope.customerIds.includes(customer.id)))throw new Error('Select an available active retailer.');
+    const discount=input.retailerDiscountPercent??customer.defaultDiscountPercent??0;
+    if(!Number.isFinite(discount)||discount<0||discount>100)throw new Error('Enter a valid retailer discount.');
+    return {rows:parseQuickSalesCsv(csv).map(row=>{
+      if(row.error)return row;
+      const product=this.products.findByNormalizedCode(code(row.productCode));
+      if(!product?.isActive)return {...row,error:'Product code not found or inactive.'};
+      // Match the manual order's base-UOM product selection. User can change UOM after upload.
+      const unit=this.units.findById(product.primaryUnitId);
+      if(!unit?.isActive)return {...row,error:'Product has no active base UOM.'};
+      const quantity=Number(row.quantity);
+      if(quantity!==Number(quantity.toFixed(unit.decimalAllowed?unit.decimalPlaces:0)))return {...row,error:'Quantity precision is invalid for '+unit.shortName+'.'};
+      return {...row,line:{productCode:product.productCode,uom:unit.shortName,quantity,discountPercent:discount,extraDiscountPercent:0,extraDiscountAmount:0},
+        product:{id:product.id,productCode:product.productCode,name:product.name,unitShortName:unit.shortName,hsnSacCode:product.hsnSacCode,sellingPrice:product.cachedSellingPrice,weight:product.weight,weightUnit:product.weightUnit}};
+    })};
   }
 
   preview(input: SalesOrderInput, existingId?: string, pricingDate = input.orderDate, scope: SalesOrderScope = {}) {
