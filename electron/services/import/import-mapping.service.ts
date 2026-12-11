@@ -17,7 +17,7 @@ export class ImportMappingService {
       // Look for a matching parsed header
       for (const h of headers) {
         const hNorm = this.normalizeName(h);
-        if (hNorm === targetNorm || hNorm === labelNorm || (col.field === 'weight' && hNorm === 'wt') || (col.field === 'hsnSacCode' && hNorm === 'hsn/sac')) {
+        if (hNorm === targetNorm || hNorm === labelNorm || (col.field === 'weight' && hNorm === 'wt') || (col.field === 'hsnSacCode' && hNorm === 'hsn/sac') || (importType==='CUSTOMER' && col.field==='isActive' && hNorm==='status')) {
           mapping[col.field] = h;
           break;
         }
@@ -48,7 +48,7 @@ export class ImportMappingService {
 
     // 2. Check missing required fields
     for (const col of cols) {
-      if (col.required && (!partialProductUpdate || col.field === 'productCode') && !mapping[col.field]?.trim()) {
+      if (col.required && (!partialProductUpdate || col.field === (importType==='CUSTOMER'?'customerCode':'productCode')) && !mapping[col.field]?.trim()) {
         errors.push(`Required field "${col.label}" is not mapped.`);
       }
     }
@@ -77,7 +77,7 @@ export class ImportMappingService {
       const headerName = mapping[col.field];
       if (headerName !== undefined) {
         const rawValue = row[headerName];
-        mapped[col.field] = col.field === 'weight'
+        mapped[col.field] = col.field === 'weight' || (col.field==='isActive' && cols.some(c=>c.field==='customerCode'))
           ? (typeof rawValue === 'string' ? rawValue.trim() || null : rawValue ?? null)
           : this.parseCell(rawValue, col.dataType);
       } else {

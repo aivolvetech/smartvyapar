@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { CustomerDetail } from '../../../shared/models/customer';
-import CustomerOutstandingCard from './CustomerOutstandingCard';
-import CustomerStatusBadge from './CustomerStatusBadge';
+import { Wallet, CreditCard, CalendarDays } from 'lucide-react';
 import CustomerLedgerList from './CustomerLedgerList';
 import CustomerOpeningBalanceDialog from './CustomerOpeningBalanceDialog';
 import CustomerPaymentModal from './CustomerPaymentModal';
 import type { PaymentTabMode } from './CustomerPaymentModal';
-import { BackToListButton, Button, Toast } from '../ui';
+import { BackToListButton, Button, Toast, RecordHeader, RecordDetailsCard, SummaryGrid, SummaryCard, PageLayout, PageSection, Tabs, ActivityTimeline, formatINR } from '../ui';
 import { useEscapeLayer } from '../../utils/escapeNavigation';
 
 interface ViewProps {
@@ -16,6 +15,7 @@ interface ViewProps {
 }
 
 export default function CustomerView({ customerId, onBack, onEdit }: ViewProps) {
+  const [tab,setTab]=useState<'profile'|'ledger'|'pricing'>('profile');
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
   const [error, setError] = useState('');
   const [showObDialog, setShowObDialog] = useState(false);
@@ -62,67 +62,33 @@ export default function CustomerView({ customerId, onBack, onEdit }: ViewProps) 
   const showPostObButton = !customer.isWalkIn && !hasOpeningBalance;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      <div className="sv-master-detail-grid">
-        <div className="card-surface" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h3 style={{ margin: 0, fontSize: '1.4rem' }}>{customer.name}</h3>
-            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-              {customer.isWalkIn && <span className="pill-badge" style={{ background: '#7c3aed', color: 'white' }}>Walk-In</span>}
-              <CustomerStatusBadge active={customer.isActive} />
-            </div>
-          </div>
-
-          <div className="sv-master-filters" style={{ marginTop: 8 }}>
-            <div>
-              <div className="info-row"><span className="info-key">Customer Code</span><span className="info-val">{customer.customerCode}</span></div>
-              <div className="info-row"><span className="info-key">Type</span><span className="info-val">{customer.customerType}</span></div>
-              <div className="info-row"><span className="info-key">Contact Person</span><span className="info-val">{customer.contactPerson || '-'}</span></div>
-              <div className="info-row"><span className="info-key">Phone</span><span className="info-val">{customer.phone || '-'}</span></div>
-              <div className="info-row"><span className="info-key">Alternate Phone</span><span className="info-val">{customer.alternatePhone || '-'}</span></div>
-              <div className="info-row"><span className="info-key">Email</span><span className="info-val">{customer.email || '-'}</span></div>
-            </div>
-            <div>
-              <div className="info-row"><span className="info-key">GSTIN</span><span className="info-val">{customer.gstNumber || '-'}</span></div>
-              <div className="info-row"><span className="info-key">PAN</span><span className="info-val">{customer.panNumber || '-'}</span></div>
-              <div className="info-row"><span className="info-key">Price Book</span><span className="info-val">{priceBookName || 'Default Price List'}</span></div>
-              <div className="info-row"><span className="info-key">Credit Terms (Days)</span><span className="info-val">{customer.paymentTermsDays || 'Immediate (0)'}</span></div>
-              <div className="info-row"><span className="info-key">Credit Limit (Rs)</span><span className="info-val">{customer.creditLimit ? customer.creditLimit.toFixed(2) : 'No Limit'}</span></div>
-              <div className="info-row"><span className="info-key">Country</span><span className="info-val">{customer.country}</span></div>
-            </div>
-          </div>
-
-          <div style={{ marginTop: '0.5rem' }}>
-            <span className="info-key" style={{ display: 'block', marginBottom: '0.25rem' }}>Address</span>
-            <div className="card-surface" style={{ background: 'var(--bg-app)', padding: '0.5rem', fontSize: '0.85rem' }}>
-              <strong>Billing:</strong> {[customer.billingAddressLine1, customer.billingAddressLine2, customer.city, customer.state, customer.postalCode].filter(Boolean).join(', ') || '-'}<br />
-              <strong>Shipping:</strong> {[customer.shippingAddressLine1, customer.shippingAddressLine2, customer.city, customer.state, customer.postalCode].filter(Boolean).join(', ') || '-'}
-            </div>
-          </div>
-
-          {customer.notes && (
-            <div style={{ marginTop: '0.25rem' }}>
-              <span className="info-key" style={{ display: 'block', marginBottom: '0.25rem' }}>Notes</span>
-              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{customer.notes}</p>
-            </div>
-          )}
-
-          <div className="sv-master-list-actions">
-            <BackToListButton label="Back to Customers" onClick={onBack} />
-            <Button variant="primary" onClick={onEdit}>Edit Profile</Button>
-            {showPostObButton && <Button onClick={() => setShowObDialog(true)}>Post Opening Balance</Button>}
-            {!customer.isWalkIn && customer.isActive && <Button onClick={() => setPaymentMode('ADVANCE')}>Advance</Button>}
-          </div>
+    <PageLayout>
+      <BackToListButton label="Back to Customers" onClick={onBack}/>
+      <RecordHeader title={customer.name} subtitle={[customer.customerCode,customer.customerType,customer.city,customer.state].filter(Boolean).join(' · ')} status={customer.isActive?'Active':'Inactive'} statusTone={customer.isActive?'success':'neutral'} actions={<>
+        <Button variant="primary" onClick={onEdit}>Edit Profile</Button>
+        {showPostObButton&&<Button onClick={()=>setShowObDialog(true)}>Post Opening Balance</Button>}
+        {!customer.isWalkIn&&customer.isActive&&<Button onClick={()=>setPaymentMode('ADVANCE')}>Advance</Button>}
+        {!customer.isWalkIn&&customer.isActive&&outstandingSummary.outstanding>0.001&&<Button onClick={()=>setPaymentMode('DUE')}>Receive Payment</Button>}
+      </>}/>
+      <SummaryGrid>
+        <SummaryCard label="Current Outstanding" value={formatINR(Math.abs(outstandingSummary.outstanding))} hint={outstandingSummary.outstanding<0?'Advance':outstandingSummary.outstanding>0.001?'Receivable':'Settled'} icon={<Wallet size={18}/>}/>
+        <SummaryCard label="Credit Limit" value={customer.creditLimit?formatINR(customer.creditLimit):'No limit'} icon={<CreditCard size={18}/>}/>
+        <SummaryCard label="Payment Terms" value={customer.paymentTermsDays?customer.paymentTermsDays+' days':'Immediate'} icon={<CalendarDays size={18}/>}/>
+      </SummaryGrid>
+      <PageSection><Tabs items={[{key:'profile',label:'Profile'},{key:'ledger',label:'Ledger & Payments'},{key:'pricing',label:'Price Book'}]} active={tab} onChange={setTab}/></PageSection>
+      {tab==='profile'&&<>
+        <div className="sv-master-detail-grid">
+          <RecordDetailsCard title="Customer Information" items={[{label:'Customer Code',value:customer.customerCode},{label:'Customer Name',value:customer.name},{label:'Customer Type',value:customer.customerType},{label:'Status',value:customer.isActive?'Active':'Inactive'},{label:'Contact Person',value:customer.contactPerson||null}]}/>
+          <RecordDetailsCard title="Contact Details" items={[{label:'Primary Phone',value:customer.phone||null},{label:'Alternate Phone',value:customer.alternatePhone||null},{label:'Email Address',value:customer.email||null}]}/>
+          <RecordDetailsCard title="Tax Registration" items={[{label:'GSTIN',value:customer.gstNumber||null},{label:'PAN',value:customer.panNumber||null}]}/>
+          <RecordDetailsCard title="Commercial Details" items={[{label:'Price Book',value:priceBookName||(customer.priceBookId?'Assigned price book unavailable':'Default pricing')},{label:'Default Discount',value:customer.defaultDiscountPercent+'%'},{label:'Credit Limit',value:formatINR(customer.creditLimit)},{label:'Credit Terms',value:customer.paymentTermsDays+' days'}]}/>
         </div>
-
-        <CustomerOutstandingCard
-          outstanding={outstandingSummary.outstanding}
-          onReceivePayment={!customer.isWalkIn && customer.isActive && outstandingSummary.outstanding > 0.001 ? () => setPaymentMode('DUE') : undefined}
-        />
-      </div>
-
-      <CustomerLedgerList key={refreshKey} customerId={customer.id} />
-
+        <RecordDetailsCard title="Address Information" items={[{label:'Billing Address 1',value:customer.billingAddressLine1||null},{label:'Shipping Address 1',value:customer.shippingAddressLine1||null},{label:'Billing Address 2',value:customer.billingAddressLine2||null},{label:'Shipping Address 2',value:customer.shippingAddressLine2||null},{label:'City',value:customer.city||null},{label:'State',value:customer.state||null},{label:'Postal Code',value:customer.postalCode||null},{label:'Country',value:customer.country||null}]}/>
+        <RecordDetailsCard title="Additional Information" items={[{label:'Notes',value:customer.notes||null}]}/>
+        <PageSection title="Record Activity"><ActivityTimeline items={[{id:customer.id+'-created',action:'Customer created',timestamp:customer.createdAt},{id:customer.id+'-updated',action:'Last profile update',timestamp:customer.updatedAt}]}/></PageSection>
+      </>}
+      {tab==='ledger'&&<CustomerLedgerList key={refreshKey} customerId={customer.id}/>}
+      {tab==='pricing'&&<RecordDetailsCard title="Assigned Price Book" items={[{label:'Price Book',value:priceBookName||(customer.priceBookId?'Assigned price book unavailable':'Default pricing')},{label:'Default Discount',value:customer.defaultDiscountPercent+'%'}]}/>}
       {showObDialog && (
         <CustomerOpeningBalanceDialog
           customerId={customer.id}
@@ -142,6 +108,6 @@ export default function CustomerView({ customerId, onBack, onEdit }: ViewProps) 
           setPaymentMode(undefined);
           setRefreshKey((value) => value + 1);
         }} />}
-    </div>
+    </PageLayout>
   );
 }

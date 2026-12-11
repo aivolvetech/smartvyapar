@@ -103,7 +103,7 @@ export class ImportTemplateService {
       { field: 'defaultDiscountPercent', label: 'Default Discount %', required: false, dataType: 'number', description: 'Default Discount %' },
       { field: 'priceBookCode', label: 'Price Book Code', required: false, dataType: 'string', description: 'Price Book Code (existing active price book code)' },
       { field: 'notes', label: 'Notes', required: false, dataType: 'string', description: 'Notes' },
-      { field: 'isActive', label: 'Active', required: false, dataType: 'boolean', description: 'Active' }
+      { field: 'isActive', label: 'Active', required: false, dataType: 'boolean', description: 'Active/Inactive, TRUE/FALSE, 1/0, YES/NO; blank preserves existing status' }
     ],
     SUPPLIER: [
       { field: 'supplierCode', label: 'Supplier Code*', required: true, dataType: 'string', maxLength: 50, description: 'Unique code (e.g. SUP-001)' },

@@ -189,7 +189,7 @@ export class BulkImportService {
     const headers = this.getFileHeaders(jobId);
 
     // 1. Validate mapping profile configuration
-    const partialProductUpdate = job.importType === 'PRODUCT' && job.duplicatePolicy === 'UPDATE_EXISTING';
+    const partialProductUpdate = (job.importType === 'PRODUCT'||job.importType==='CUSTOMER') && job.duplicatePolicy === 'UPDATE_EXISTING';
     const mappingValidation = this.mappingService.validateMapping(job.importType, mapping, headers, partialProductUpdate);
     if (!mappingValidation.isValid) {
       return mappingValidation;

@@ -219,6 +219,8 @@ export class CustomerService {
     const existing = this.repo.findById(id);
     if (!existing) throw new Error('Customer not found.');
 
+    if(typeof isActive!=='boolean')throw new Error('Invalid customer status.');
+    if(isActive&&existing.gstNumber){const conflict=this.repo.findActiveByGst(existing.shopId,existing.gstNumber);if(conflict&&conflict.id!==id)throw new Error('Another active customer uses this GST number.');}
     if (existing.isWalkIn && !isActive) {
       throw new Error('Walk-In Customer cannot be deactivated.');
     }

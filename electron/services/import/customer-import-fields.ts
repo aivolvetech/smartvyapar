@@ -5,12 +5,15 @@ import { CustomerService } from '../customer.service';
 import { validateCustomerFields } from './domain-rules';
 import { getDatabaseConnection } from '../../database/database-connection';
 import type { Customer, CreateCustomerInput } from '../../../shared/models/customer';
+import { parseCustomerStatus } from '../../../shared/models/customer-status';
 import { ImportTemplateService } from './import-template.service';
 export const normalizeCustomerCode=(value:unknown)=>String(value??'').trim().toLowerCase();
 const text=(value:unknown)=>String(value??'').trim()||undefined;
 const fields=["contactPerson","phone","alternatePhone","email","gstNumber","panNumber","billingAddressLine1","billingAddressLine2","shippingAddressLine1","shippingAddressLine2","city","state","postalCode","country","notes"] as const;
 export function workbookCustomerFields(row:Record<string,unknown>):Record<string,unknown>{
- return Object.fromEntries(ImportTemplateService.getColumnDefinitions('CUSTOMER').map(c=>[c.field,row[c.label.replace(/\*/g,'')]]));
+ const mapped=Object.fromEntries(ImportTemplateService.getColumnDefinitions('CUSTOMER').map(c=>[c.field,row[c.label.replace(/\*/g,'')]]));
+ mapped.isActive=text(mapped.isActive)===undefined?row.Status:mapped.isActive;
+ return mapped;
 }
 export function prepareCustomerImport(data:Record<string,unknown>){
  const shop=new ShopRepository().getShop();
@@ -20,7 +23,7 @@ export function prepareCustomerImport(data:Record<string,unknown>){
  if(!code)throw new Error('Customer Code is required.');
  const existing=repo.findByNormalizedCode(shop.id,normalizeCustomerCode(code));
  if(existing?.isWalkIn||normalizeCustomerCode(code)==='walk-in')throw new Error('System Walk-In Customer cannot be imported.');
- const name=text(data.name);
+ const name=text(data.name)??existing?.name;
  if(!name)throw new Error('Customer Name is required.');
  const type=(text(data.customerType)?.toUpperCase()??existing?.customerType??'RETAIL') as CreateCustomerInput['customerType'];
  if(type==='WALK_IN')throw new Error('Walk-In Customer cannot be imported.');
@@ -32,8 +35,8 @@ export function prepareCustomerImport(data:Record<string,unknown>){
   if(!Number.isFinite(v)||v<0||(key==='paymentTermsDays'&&!Number.isInteger(v))||(key==='defaultDiscountPercent'&&v>100))throw new Error('Invalid '+key+'.');
   payload[key]=v;
  }
- const active=text(data.isActive)?.toLowerCase();
- if(active!==undefined){if(!['true','false','1','0','yes','no'].includes(active))throw new Error('Active must be TRUE or FALSE.');payload.isActive=['true','1','yes'].includes(active);}
+ const active=parseCustomerStatus(data.isActive);
+ if(active!==undefined)payload.isActive=active;
  const priceCode=text(data.priceBookCode);
  if(priceCode){
  const books=new PriceBookRepository().list().filter(b=>normalizeCustomerCode(b.code)===normalizeCustomerCode(priceCode));

@@ -419,10 +419,10 @@ export default function BulkImportModule({
   };
 
   // Duplicate target header check & mandatory fields check
-  const partialProductUpdate = selectedType === 'PRODUCT' && dupPolicy === 'UPDATE_EXISTING';
+  const partialProductUpdate = (selectedType === 'PRODUCT'||selectedType==='CUSTOMER') && dupPolicy === 'UPDATE_EXISTING';
   const missingRequiredFields = useMemo(
-    () => columns.filter((c) => c.required && (!partialProductUpdate || c.field === 'productCode') && !mapping[c.field]),
-    [columns, mapping, partialProductUpdate],
+    () => columns.filter((c) => c.required && (!partialProductUpdate || c.field === (selectedType==='CUSTOMER'?'customerCode':'productCode')) && !mapping[c.field]),
+    [columns, mapping, partialProductUpdate,selectedType],
   );
 
   const duplicateHeaderAssignments = useMemo(() => {
@@ -832,7 +832,7 @@ export default function BulkImportModule({
               </thead>
               <tbody>
                 {columns.map((col) => {
-                  const required = col.required && (!partialProductUpdate || col.field === 'productCode');
+                  const required = col.required && (!partialProductUpdate || col.field === (selectedType==='CUSTOMER'?'customerCode':'productCode'));
                   const mappedHeader = mapping[col.field] ?? '';
                   const isDup = Boolean(mappedHeader && duplicateHeaderAssignments.includes(mappedHeader));
                   const sampleVal = mappedHeader ? String(sampleRow[mappedHeader] ?? '—') : '—';

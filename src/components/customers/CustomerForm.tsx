@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Customer, CreateCustomerInput, CustomerType } from '../../../shared/models/customer';
 
 import type { PriceBook } from '../../../shared/models/price-book';
-import { Button, Input, SearchableSelect, Select } from '../ui';
+import { Button, Input, SearchableSelect, Select, FormGrid, FormActionFooter, PageSection } from '../ui';
 
 interface FormProps {
   customer?: Customer; // if provided, we are in edit mode
@@ -43,6 +43,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
   const [priceBookId, setPriceBookId] = useState(customer?.priceBookId || '');
   const [books, setBooks] = useState<PriceBook[]>([]);
   const [bookError, setBookError] = useState('');
+  const [active,setActive]=useState(customer?.isActive??true);
   const [notes, setNotes] = useState(customer?.notes || '');
 
   // UI state
@@ -125,8 +126,11 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
       defaultDiscountPercent: Math.min(100, Math.max(0, Number(defaultDiscountPercent) || 0)),
       priceBookId: priceBookId === (customer?.priceBookId ?? '') ? undefined : priceBookId || null,
       notes: notes.trim() || undefined,
+      isActive: active===(customer?.isActive??true)?undefined:active,
     };
 
+    if(submitting)return;
+    if(payload.isActive!==undefined&&!window.confirm('Change customer status to '+(active?'Active':'Inactive')+'? Existing transactions will be preserved.'))return;
     setSubmitting(true);
     try {
       let res;
@@ -165,8 +169,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
 
       {error && <div className="sv-field-error" role="alert">{error}</div>}
 
-      {/* Basic Info */}
-      <div className="sv-master-filters">
+      <PageSection title="Customer & Contact Information"><FormGrid columns={2}>
         <div>
           <label className="form-label" htmlFor="cust-code">Customer Code</label>
           <Input
@@ -340,10 +343,11 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
             disabled={isWalkIn || submitting}
           />
         </div>
-      </div>
+      </FormGrid></PageSection>
 
       {/* Price Book & Notes */}
-      <div className="sv-master-filters">
+      <PageSection title="Commercial Settings"><FormGrid columns={2}>
+        <div><label className="form-label" htmlFor="cust-status">Customer Status</label><Select id="cust-status" value={active?'active':'inactive'} disabled={isWalkIn||submitting} onChange={e=>setActive(e.target.value==='active')}><option value="active">Active</option><option value="inactive">Inactive</option></Select></div>
         <div>
           <label className="form-label">Price Book</label>
           <SearchableSelect ariaLabel="Price book" value={priceBookId} onChange={setPriceBookId}
@@ -368,7 +372,7 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
             disabled={submitting}
           />
         </div>
-      </div>
+      </FormGrid></PageSection>
 
       {/* Addresses */}
       <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem', marginTop: '0.5rem' }}>
@@ -479,14 +483,14 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
       </div>
 
       {/* Actions */}
-      <div className="sv-master-footer">
+      <FormActionFooter>
         <Button type="button"  onClick={onCancel} disabled={submitting}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" disabled={submitting}>
           {submitting ? 'Saving...' : 'Save Profile'}
         </Button>
-      </div>
+      </FormActionFooter>
     </form>
   );
 }

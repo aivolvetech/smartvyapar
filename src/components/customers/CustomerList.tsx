@@ -77,6 +77,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
   }, [search, customerType, isActive, outstandingState, page, sortBy, sortDirection, refreshTrigger]);
 
   const handleToggleActive = async (id: string, currentActive: boolean) => {
+    if(!window.confirm((currentActive?'Deactivate':'Activate')+' this customer? Existing transactions will be preserved.'))return;
     try {
       const res = await (window as any).smartVyapar.setCustomerActive(id, !currentActive);
       if (res.success) {

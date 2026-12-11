@@ -5,6 +5,8 @@ import { IPC_CHANNELS, IPCResponse, CustomerFilter } from '../../shared/types/ip
 import { logError, logInfo } from '../utils/logger';
 import { getDmsSession } from '../services/dms-session.service';
 import type { RecordCustomerPaymentInput } from '../../shared/types/ipc';
+import { featureAccessAllowed } from '../services/feature-control.service';
+import { getDatabaseConnection } from '../database/database-connection';
 import { CustomerService } from '../services/customer.service';
 import { CustomerLedgerService } from '../services/customer-ledger.service';
 
@@ -65,7 +67,9 @@ export function registerCustomerIpc() {
     try {
       if (!payload || typeof payload !== 'object') return { success: false, error: 'Invalid customer payload.' };
       logInfo('IPC Invoked: customer:create');
-      return { success: true, data: customerService.createCustomer(payload) };
+      const user=getDmsSession(event.sender.id).user;
+      if(payload.isActive!==undefined&&(typeof payload.isActive!=='boolean'||!user||!featureAccessAllowed(user,'customers.activate')))throw new Error('Customer status permission required.');
+      return { success:true,data:getDatabaseConnection().transaction(()=>{const saved=customerService.createCustomer(payload);return payload.isActive===false?customerService.setCustomerActive(saved.id,false):saved;})() };
     } catch (err: any) {
       logError('IPC customer:create failed', err);
       return { success: false, error: err.message || 'Failed to create customer.' };
@@ -78,7 +82,9 @@ export function registerCustomerIpc() {
       if (!payload?.id) return { success: false, error: 'Customer ID is required.' };
       const { id, ...input } = payload;
       logInfo('IPC Invoked: customer:update');
-      return { success: true, data: customerService.updateCustomer(id, input) };
+      const user=getDmsSession(event.sender.id).user;
+      if(input.isActive!==undefined&&(typeof input.isActive!=='boolean'||!user||!featureAccessAllowed(user,'customers.activate')))throw new Error('Customer status permission required.');
+      return {success:true,data:getDatabaseConnection().transaction(()=>{const saved=customerService.updateCustomer(id,input);return input.isActive!==undefined&&input.isActive!==saved.isActive?customerService.setCustomerActive(id,input.isActive):saved;})()};
     } catch (err: any) {
       logError('IPC customer:update failed', err);
       return { success: false, error: err.message || 'Failed to update customer.' };
