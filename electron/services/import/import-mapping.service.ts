@@ -30,7 +30,7 @@ export class ImportMappingService {
   /**
    * Validates a column mapping. Checks for duplicate mappings and missing required fields.
    */
-  public validateMapping(importType: ImportType, mapping: ImportMapping, headers: string[]): {
+  public validateMapping(importType: ImportType, mapping: ImportMapping, headers: string[], partialProductUpdate = false): {
     isValid: boolean;
     errors: string[];
     warnings: string[];
@@ -40,7 +40,7 @@ export class ImportMappingService {
     const warnings: string[] = [];
 
     // 1. Check duplicate header mappings (different fields mapped to the same file column)
-    const mappedHeaders = Object.values(mapping);
+    const mappedHeaders = Object.values(mapping).filter(Boolean);
     const uniqueMappedHeaders = new Set(mappedHeaders);
     if (mappedHeaders.length !== uniqueMappedHeaders.size) {
       errors.push('Multiple fields cannot be mapped to the same import file column.');
@@ -48,7 +48,7 @@ export class ImportMappingService {
 
     // 2. Check missing required fields
     for (const col of cols) {
-      if (col.required && (!mapping[col.field] || !mapping[col.field].trim())) {
+      if (col.required && (!partialProductUpdate || col.field === 'productCode') && !mapping[col.field]?.trim()) {
         errors.push(`Required field "${col.label}" is not mapped.`);
       }
     }

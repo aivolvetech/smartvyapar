@@ -189,7 +189,8 @@ export class BulkImportService {
     const headers = this.getFileHeaders(jobId);
 
     // 1. Validate mapping profile configuration
-    const mappingValidation = this.mappingService.validateMapping(job.importType, mapping, headers);
+    const partialProductUpdate = job.importType === 'PRODUCT' && job.duplicatePolicy === 'UPDATE_EXISTING';
+    const mappingValidation = this.mappingService.validateMapping(job.importType, mapping, headers, partialProductUpdate);
     if (!mappingValidation.isValid) {
       return mappingValidation;
     }
@@ -216,10 +217,9 @@ export class BulkImportService {
         const mappedData = this.mappingService.mapRow(rawData, mapping, cols);
 
         // Run validation rules
-        const { errors, warnings } = this.validationService.validateRow(job.importType, mappedData, context, r.rowNumber);
-
-        // Run duplicate validator
         const dup = fileDuplicateResults.get(r.rowNumber);
+        const productUpdate = partialProductUpdate && dup?.recommendedAction === 'UPDATE';
+        const { errors, warnings } = this.validationService.validateRow(job.importType, mappedData, context, r.rowNumber, productUpdate);
 
         let status: ImportRowStatus = 'VALID';
         let action: ImportRowAction = 'INSERT';

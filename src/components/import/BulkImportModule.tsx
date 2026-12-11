@@ -419,9 +419,10 @@ export default function BulkImportModule({
   };
 
   // Duplicate target header check & mandatory fields check
+  const partialProductUpdate = selectedType === 'PRODUCT' && dupPolicy === 'UPDATE_EXISTING';
   const missingRequiredFields = useMemo(
-    () => columns.filter((c) => c.required && !mapping[c.field]),
-    [columns, mapping],
+    () => columns.filter((c) => c.required && (!partialProductUpdate || c.field === 'productCode') && !mapping[c.field]),
+    [columns, mapping, partialProductUpdate],
   );
 
   const duplicateHeaderAssignments = useMemo(() => {
@@ -831,17 +832,18 @@ export default function BulkImportModule({
               </thead>
               <tbody>
                 {columns.map((col) => {
+                  const required = col.required && (!partialProductUpdate || col.field === 'productCode');
                   const mappedHeader = mapping[col.field] ?? '';
                   const isDup = Boolean(mappedHeader && duplicateHeaderAssignments.includes(mappedHeader));
                   const sampleVal = mappedHeader ? String(sampleRow[mappedHeader] ?? '—') : '—';
                   return (
                     <tr key={col.field}>
                       <td>
-                        <div style={{ fontWeight: 600 }}>{col.label}</div>
+                        <div style={{ fontWeight: 600 }}>{required ? col.label : col.label.replace(/\*$/, '')}</div>
                         <div style={{ fontSize: 12, color: '#64748B' }}>{col.description}</div>
                       </td>
                       <td>
-                        {col.required ? <StatusBadge status="REQUIRED" tone="danger" /> : <StatusBadge status="OPTIONAL" tone="neutral" />}
+                        {required ? <StatusBadge status="REQUIRED" tone="danger" /> : <StatusBadge status="OPTIONAL" tone="neutral" />}
                       </td>
                       <td style={{ minWidth: 250 }}>
                         <SearchableSelect
@@ -867,7 +869,7 @@ export default function BulkImportModule({
                           <StatusBadge status="DUPLICATE MAPPING" tone="danger" />
                         ) : mappedHeader ? (
                           <StatusBadge status="MAPPED" tone="success" />
-                        ) : col.required ? (
+                        ) : required ? (
                           <StatusBadge status="UNMAPPED" tone="warning" />
                         ) : (
                           <StatusBadge status="SKIPPED" tone="neutral" />

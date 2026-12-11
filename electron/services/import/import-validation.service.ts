@@ -17,7 +17,7 @@ export interface ValidationContext {
 }
 
 export class ImportValidationService {
-  public validateRow(importType: ImportType, data: Record<string, any>, context: ValidationContext, rowIndex: number): {
+  public validateRow(importType: ImportType, data: Record<string, any>, context: ValidationContext, rowIndex: number, productUpdate = false): {
     errors: string[];
     warnings: string[];
   } {
@@ -35,7 +35,7 @@ export class ImportValidationService {
         this.validatePriceBook(data, context, errors);
         break;
       case 'PRODUCT':
-        this.validateProduct(data, context, errors);
+        this.validateProduct(data, context, errors, productUpdate);
         break;
       case 'PRODUCT_BARCODE':
         this.validateProductBarcode(data, context, errors);
@@ -145,7 +145,7 @@ export class ImportValidationService {
     }
   }
 
-  private validateProduct(data: Record<string, any>, context: ValidationContext, errors: string[]): void {
+  private validateProduct(data: Record<string, any>, context: ValidationContext, errors: string[], update: boolean): void {
     if (String(data.hsnSacCode ?? '').trim().length > 20) errors.push('HSN/SAC Code cannot exceed 20 characters.');
     const taggedCode = String(data.taggedSupplierCode ?? '').trim();
     if (taggedCode && !context.existingSuppliers.has(normalizeSupplierText(taggedCode))) errors.push(`Tagged Supplier Code "${taggedCode}" does not exist in Supplier Master.`);
@@ -161,19 +161,19 @@ export class ImportValidationService {
       errors.push('Product Code cannot exceed 50 characters.');
     }
 
-    if (!data.name || !data.name.trim()) {
+    if (!update && !data.name?.trim()) {
       errors.push('Product Name is required.');
-    } else if (data.name.trim().length > 150) {
+    } else if (data.name?.trim().length > 150) {
       errors.push('Product Name cannot exceed 150 characters.');
     }
 
-    if (!data.productType || !['GOODS', 'SERVICE'].includes(String(data.productType).toUpperCase())) {
+    if ((!update || data.productType) && !['GOODS', 'SERVICE'].includes(String(data.productType).toUpperCase())) {
       errors.push('Product Type must be either GOODS or SERVICE.');
     }
 
     // Dependency checks: Unit Code
-    if (!data.unitCode || !data.unitCode.trim()) {
-      errors.push('Unit Code is required.');
+    if (!data.unitCode?.trim()) {
+      if (!update) errors.push('Unit Code is required.');
     } else {
       const normUnit = data.unitCode.trim().toLowerCase();
       if (!context.existingUnits.has(normUnit)) {
@@ -204,6 +204,7 @@ export class ImportValidationService {
       }
     }
 
+    if (!update && data.sellingPrice == null) errors.push('Selling Price is required.');
     const mrp = Number(data.mrp || 0);
     const sellingPrice = Number(data.sellingPrice || 0);
     const minStock = Number(data.minimumStock || 0);

@@ -460,6 +460,30 @@ async function runTests() {
   assert(p1Updated.id===p1.id && p1Updated.hsnSacCode==='001234' && p1Updated.defaultSupplierId===supPersisted.id,'Case-insensitive update preserves identity and imports HSN text/supplier code');
   assert(p1Updated.description === 'Old Description', 'Blank field preserved old value (Description remains Old Description)');
 
+  const partialFile = path.join(testDataDir, 'products_partial_update.csv');
+  const baseline = db.prepare('SELECT * FROM Product WHERE id = ?').get(p1.id) as Record<string, unknown>;
+  db.prepare('UPDATE Product SET isActive = 0, allowNegativeStock = 1 WHERE id = ?').run(p1.id);
+  fs.writeFileSync(partialFile, 'Product Code,HSN/SAC Code,Tagged Supplier Code\nprod-t8-01,009999,\nPARTIAL-NEW,001111,\n');
+  const partialInput = service.selectAndRegisterFile(path.basename(partialFile), partialFile);
+  const partialJob = service.createImportJob({
+    importType: 'PRODUCT', fileName: path.basename(partialFile), fileHash: 'partial-product-update',
+    fileSize: partialInput.size, worksheetName: null, token: partialInput.token,
+  });
+  service.parseAndPrepareJob(partialJob.id, partialInput.token);
+  service.setDuplicatePolicy(partialJob.id, 'UPDATE_EXISTING');
+  const partialValidation = service.validateJob(partialJob.id, {
+    productCode: 'Product Code', hsnSacCode: 'HSN/SAC Code', taggedSupplierCode: 'Tagged Supplier Code',
+  });
+  assert(partialValidation.isValid, 'Partial product mapping requires only Product Code');
+  const partialActions = db.prepare('SELECT action FROM ImportJobRow WHERE importJobId = ? ORDER BY rowNumber').all(partialJob.id) as { action: string }[];
+  assert(partialActions[0].action === 'UPDATE' && partialActions[1].action === 'REJECT', 'Sparse existing row updates and sparse new row is rejected');
+  service.executeImport(partialJob.id, 'VALID_ROWS_ONLY');
+  const partialSaved = db.prepare('SELECT * FROM Product WHERE id = ?').get(p1.id) as Record<string, unknown>;
+  assert(partialSaved.hsnSacCode === '009999' && partialSaved.defaultSupplierId === supPersisted.id &&
+    partialSaved.name === baseline.name && partialSaved.primaryUnitId === baseline.primaryUnitId &&
+    partialSaved.cachedSellingPrice === baseline.cachedSellingPrice && partialSaved.isActive === 0 &&
+    partialSaved.allowNegativeStock === 1, 'Sparse update retains unmapped master fields, prices, flags and blank supplier');
+  fs.unlinkSync(partialFile);
   fs.unlinkSync(prodFilePath);
   fs.unlinkSync(prodUpdateFilePath);
 

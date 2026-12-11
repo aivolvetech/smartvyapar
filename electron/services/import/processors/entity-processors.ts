@@ -1,4 +1,4 @@
-import { importedProductFields, resolveImportedProduct } from '../product-import-fields';
+import { importedProductFields, normalizeProductCode } from '../product-import-fields';
 import { parseImportedWeight } from '../../../../shared/models/weight';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../../../database/database-connection';
@@ -13,7 +13,6 @@ import { ProductCategoryRepository } from '../../../database/repositories/produc
 import { SupplierRepository } from '../../../database/repositories/supplier.repository';
 import { SupplierLedgerRepository } from '../../../database/repositories/supplier-ledger.repository';
 import { InventoryOpeningBalanceRepository } from '../../../database/repositories/inventory-opening-balance.repository';
-import { ProductService } from '../../product.service';
 import { InventoryService } from '../../inventory.service';
 import { SupplierService } from '../../supplier.service';
 import {
@@ -139,7 +138,6 @@ export class PriceBookImportProcessor {
 }
 
 export class ProductImportProcessor {
-  private productService = new ProductService();
   private repo = new ProductRepository();
   private brandRepo = new BrandRepository();
   private categoryRepo = new ProductCategoryRepository();
@@ -182,28 +180,41 @@ export class ProductImportProcessor {
   public processSync(data: Record<string, any>, action: 'INSERT' | 'UPDATE', context: ProcessorContext): string {
     const productCode = String(data.productCode || '').trim();
     const fields = importedProductFields(data.hsnSacCode, data.taggedSupplierCode);
-    const matched = resolveImportedProduct(productCode);
-    if (action === 'INSERT' && matched) throw new Error('Product Code already exists. Revalidate import.');
-    const name = String(data.name || '').trim();
-    const productType = String(data.productType || 'GOODS').toUpperCase() as any;
+    const codeKey = normalizeProductCode(productCode);
+    const matched = context.existingProducts.get(codeKey);
+    if (action === 'INSERT' && (matched || this.repo.findByNormalizedCode(codeKey))) {
+      throw new Error('Product Code already exists. Revalidate import.');
+    }
+    const existing = action === 'UPDATE' && matched ? this.repo.findById(matched.id) : null;
+    if (action === 'UPDATE' && !existing) throw new Error(`Product ${productCode} not found for update.`);
+    if (action === 'INSERT' && data.sellingPrice == null) throw new Error('Selling Price is required.');
+    if (existing && Object.entries(data).every(([field, value]) => field === 'productCode' || value == null || value === '')) {
+      return existing.id;
+    }
+    const name = String(data.name ?? existing?.name ?? '').trim();
+    const productType = String(data.productType ?? existing?.productType ?? 'GOODS').toUpperCase() as any;
+    if (existing && productType !== existing.productType) throw new Error('Product Type cannot be changed through import.');
 
     // ── Shared domain rule: required fields + type guard ────────────────────
     validateProductFields({ productCode, name, productType });
 
     // ── Shared domain rule: SERVICE restrictions ────────────────────────────
-    const trackInventory = productType === 'SERVICE' ? false : (data.trackInventory !== false);
-    const allowNegativeStock = productType === 'SERVICE' ? false : (data.allowNegativeStock === true);
+    const trackInventory = productType === 'SERVICE' ? false : (data.trackInventory ?? existing?.trackInventory ?? true);
+    const allowNegativeStock = productType === 'SERVICE' ? false : (data.allowNegativeStock ?? existing?.allowNegativeStock ?? false);
     enforceServiceProductRestrictions(productType, trackInventory, allowNegativeStock);
 
     // ── Shared domain rule: price sign checks ──────────────────────────────
-    validateProductPrice({
-      purchasePrice: Number(data.purchasePrice || 0),
-      sellingPrice: Number(data.sellingPrice || 0),
-      mrp: Number(data.mrp || 0),
-    });
+    const prices = {
+      purchasePrice: Number(data.purchasePrice ?? existing?.cachedPurchasePrice ?? 0),
+      sellingPrice: Number(data.sellingPrice ?? existing?.cachedSellingPrice ?? 0),
+      mrp: Number(data.mrp ?? existing?.cachedMrp ?? 0),
+    };
+    const changesPrice = data.purchasePrice != null || data.sellingPrice != null || data.mrp != null;
+    if (!existing || changesPrice) validateProductPrice(prices);
 
     const unitNorm = String(data.unitCode || '').trim().toLowerCase();
-    const primaryUnitId = context.existingUnits.get(unitNorm)!;
+    const primaryUnitId = unitNorm ? context.existingUnits.get(unitNorm) : existing?.primaryUnitId;
+    if (!primaryUnitId) throw new Error('Select a valid Unit Code.');
 
     const taxNorm = data.taxCode ? String(data.taxCode).trim().toLowerCase() : '';
     const taxRateId = taxNorm ? context.existingTaxRates.get(taxNorm) : null;
@@ -248,7 +259,6 @@ export class ProductImportProcessor {
 
       return id;
     } else {
-      const existing = matched;
       if (!existing) throw new Error(`Product ${productCode} not found for update.`);
 
       this.repo.update(existing.id, {
@@ -267,15 +277,16 @@ export class ProductImportProcessor {
         minimumStockLevel: data.minimumStock !== undefined && data.minimumStock !== null ? Number(data.minimumStock) : undefined,
         maximumStockLevel: data.maximumStock !== undefined && data.maximumStock !== null ? Number(data.maximumStock) : undefined,
         reorderLevel: data.reorderLevel !== undefined && data.reorderLevel !== null ? Number(data.reorderLevel) : undefined,
-        isActive: data.isActive !== false
+        isActive: data.isActive ?? undefined
       });
 
+      if (!changesPrice) return existing.id;
       this.repo.updatePriceCache(
         existing.id,
-        Number(data.purchasePrice || existing.cachedPurchasePrice || 0),
-        Number(data.sellingPrice || existing.cachedSellingPrice || 0),
-        Number(data.mrp || existing.cachedMrp || 0),
-        null
+        prices.purchasePrice,
+        prices.sellingPrice,
+        prices.mrp,
+        existing.cachedWholesalePrice
       );
 
       // Update default price book row
@@ -284,9 +295,9 @@ export class ProductImportProcessor {
         SET purchasePrice = ?, sellingPrice = ?, mrp = ?, updatedAt = ?
         WHERE productId = ? AND priceBookId = 'pricebook-default'
       `).run(
-        Number(data.purchasePrice || existing.cachedPurchasePrice || 0),
-        Number(data.sellingPrice || existing.cachedSellingPrice || 0),
-        Number(data.mrp || existing.cachedMrp || 0),
+        prices.purchasePrice,
+        prices.sellingPrice,
+        prices.mrp,
         now,
         existing.id
       );
