@@ -1,5 +1,6 @@
 import { getDatabaseConnection } from '../database-connection';
-import { inventoryReadBranchIds } from './inventory-branch-scope';
+import {emptyMonths,monthBounds,type SalesListFilters} from '../../../shared/models/monthly-transactions';
+import { inventoryReadBranchIds, inventoryReadLocationIds } from './inventory-branch-scope';
 import { SalesOrderDetail, SalesOrderInput, SalesOrderLine, SalesOrderStatus, SalesOrderSummary, SalesOrderScope } from '../../../shared/models/sales-order';
 
 const orderColumns = `
@@ -19,6 +20,7 @@ const summary = `
 
 const withinScope = `
   o.branchId IN (SELECT value FROM json_each(?))
+  AND o.stockLocationId IN (SELECT value FROM json_each(?))
   AND (? IS NULL OR o.ownerUserId IN (SELECT value FROM json_each(?)))
   AND (? IS NULL OR o.customerId IN (SELECT value FROM json_each(?)))
 `;
@@ -26,16 +28,35 @@ const withinScope = `
 function scopeBindings(shopId: string, scope: SalesOrderScope) {
   const owners = scope.ownerUserIds === undefined ? null : JSON.stringify(scope.ownerUserIds);
   const customers = scope.customerIds === undefined ? null : JSON.stringify(scope.customerIds);
-  return [JSON.stringify(inventoryReadBranchIds(shopId, scope.branchScope)), owners, owners, customers, customers];
+  return [JSON.stringify(inventoryReadBranchIds(shopId, scope.branchScope)), JSON.stringify(inventoryReadLocationIds(shopId,scope.branchScope)), owners, owners, customers, customers];
 }
 
 export class SalesOrderRepository {
-  list(shopId: string, search: string, page: number, status: string, scope: SalesOrderScope = {}): SalesOrderSummary[] {
+  list(shopId: string, search: string, page: number, status: string, scope: SalesOrderScope = {}, filters:SalesListFilters={}): SalesOrderSummary[] {
     return getDatabaseConnection().prepare(`${summary}
-      WHERE o.shopId = ? AND ${withinScope} AND (? = '' OR o.status = ?)
+      WHERE o.shopId = ? AND ${withinScope} AND (? = '' OR o.status = ? OR (?='INVOICED' AND o.status IN ('DISPATCHED','CLOSED')))
+        AND (?='' OR o.orderDate>=?) AND (?='' OR o.orderDate<=?) AND (?='' OR c.customerCode=?) AND (?='' OR instr(lower(COALESCE(o.salesperson,'')),lower(?)))
         AND (instr(lower(o.reference), ?) OR instr(lower(c.name), ?) OR instr(lower(c.customerCode), ?))
       ORDER BY o.createdAt DESC, o.rowid DESC LIMIT 25 OFFSET ?
-    `).all(shopId, ...scopeBindings(shopId, scope), status, status, search, search, search, (page - 1) * 25) as SalesOrderSummary[];
+    `).all(shopId, ...scopeBindings(shopId, scope), status, status, status, filters.dateFrom??'',filters.dateFrom??'',filters.dateTo??'',filters.dateTo??'',filters.customerCode??'',filters.customerCode??'',filters.salesperson??'',filters.salesperson??'',search, search, search, (page - 1) * 25) as SalesOrderSummary[];
+  }
+
+  monthly(shopId:string,year:number,scope:SalesOrderScope={}){
+    const {start,end}=monthBounds(year);const db=getDatabaseConnection();const months=emptyMonths();
+    const counts=db.prepare(`SELECT CAST(substr(o.orderDate,6,2) AS INTEGER) month,COUNT(*) total,
+      SUM(o.status='DRAFT') draft,SUM(o.status='CONFIRMED') confirmed,
+      SUM(o.status IN ('INVOICED','DISPATCHED','CLOSED')) invoiced,SUM(o.status='CANCELLED') cancelled
+      FROM SalesOrder o WHERE o.shopId=? AND ${withinScope} AND o.orderDate>=? AND o.orderDate<? GROUP BY month`)
+      .all(shopId,...scopeBindings(shopId,scope),start,end) as {month:number;total:number;draft:number;confirmed:number;invoiced:number;cancelled:number}[];
+    for(const row of counts)if(months[row.month-1])Object.assign(months[row.month-1],row);
+    // Only linked posted invoices visible through authorized orders; POS-only invoices are separate.
+    const amounts=db.prepare(`SELECT CAST(substr(i.invoiceDate,6,2) AS INTEGER) month,SUM(ROUND(i.grandTotal*100)) amountPaise
+      FROM SalesInvoice i WHERE i.shopId=? AND i.status='POSTED' AND i.invoiceDate>=? AND i.invoiceDate<?
+      AND i.stockLocationId IN (SELECT value FROM json_each(?))
+      AND EXISTS (SELECT 1 FROM SalesOrder o WHERE o.invoiceId=i.id AND o.shopId=i.shopId AND o.branchId=i.branchId AND ${withinScope}) GROUP BY month`)
+      .all(shopId,start,end,JSON.stringify(inventoryReadLocationIds(shopId,scope.branchScope)),...scopeBindings(shopId,scope)) as {month:number;amountPaise:number}[];
+    for(const row of amounts)if(months[row.month-1])months[row.month-1].amountPaise=row.amountPaise;
+    return months;
   }
 
   get(shopId: string, id: string, scope: SalesOrderScope = {}): SalesOrderDetail {

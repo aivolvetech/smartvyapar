@@ -1,5 +1,6 @@
 import crypto from 'crypto';
-import { inventoryReadBranchIds, inventoryWriteBranchId, inventoryWriteLocationId, type InventoryBranchScope } from './inventory-branch-scope';
+import {emptyMonths,monthBounds,type MonthlyTransactionRow} from '../../../shared/models/monthly-transactions';
+import { inventoryReadLocationIds, inventoryReadBranchIds, inventoryWriteBranchId, inventoryWriteLocationId, type InventoryBranchScope } from './inventory-branch-scope';
 import { ShopRepository } from './shop.repository';
 import { getDatabaseConnection } from '../database-connection';
 import { RepositoryError } from './repository-errors';
@@ -250,8 +251,22 @@ export class PurchaseInvoiceRepository {
 
   public list(filter: PurchaseFilter): PurchaseListResult {
     const db = getDatabaseConnection();
-    const conditions: string[] = ['pi.branchId IN (SELECT value FROM json_each(?))'];
-    const params: any[] = [this.readIds()];
+    const shop=new ShopRepository().getShop();
+    if(!shop)throw new RepositoryError('Company profile is required.');
+    const locations=JSON.stringify(inventoryReadLocationIds(shop.id,this.scope));
+    const conditions: string[] = ['pi.shopId=?','pi.branchId IN (SELECT value FROM json_each(?))','pi.stockLocationId IN (SELECT value FROM json_each(?))'];
+    const params: (string|number)[] = [shop.id,this.readIds(),locations];
+    let monthly:MonthlyTransactionRow[]|undefined;
+    if(filter.monthlyYear!==undefined){
+      const {start,end}=monthBounds(filter.monthlyYear);
+      monthly=emptyMonths();
+      const rows=db.prepare(`SELECT CAST(substr(pi.invoiceDate,6,2) AS INTEGER) month,COUNT(*) total,
+       SUM(pi.status='DRAFT') draft,SUM(pi.status='POSTED') invoiced,SUM(pi.status='CANCELLED') cancelled,
+       SUM(CASE WHEN pi.status='POSTED' THEN ROUND(pi.grandTotal*100) ELSE 0 END) amountPaise,
+       SUM(CASE WHEN pi.status='POSTED' THEN ROUND(pi.outstandingAmount*100) ELSE 0 END) outstandingPaise
+       FROM PurchaseInvoice pi WHERE ${conditions.join(' AND ')} AND pi.invoiceDate>=? AND pi.invoiceDate<? GROUP BY month`).all(...params,start,end) as MonthlyTransactionRow[];
+      for(const row of rows)if(monthly[row.month-1])Object.assign(monthly[row.month-1],row);
+    }
     if (filter.supplierId) {
       conditions.push('pi.supplierId=?');
       params.push(filter.supplierId);
@@ -311,7 +326,7 @@ export class PurchaseInvoiceRepository {
       updatedAt: new Date(row.updatedAt).toISOString(),
     }));
     return {
-      items,
+      items, monthly,
       pagination: { page, pageSize, totalItems: count.total, totalPages: Math.max(1, Math.ceil(count.total / pageSize)) },
     };
   }

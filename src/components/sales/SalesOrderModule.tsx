@@ -28,6 +28,8 @@ import {
   StickyActionFooter, SummaryCard, SummaryGrid, Tabs, Textarea, Toast, TransactionLayout, formatDateDisplay,
   formatDateTimeDisplay,
 } from '../ui';
+import {MonthlyTransactionOverview,monthlyCount} from '../ui/MonthlyTransactionOverview';
+import {monthBounds,type MonthlyTransactionRow} from '../../../shared/models/monthly-transactions';
 import { useEscapeLayer } from '../../utils/escapeNavigation';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
@@ -146,6 +148,13 @@ export default function SalesOrderModule({
   const [sortKey, setSortKey] = useState<string>('orderDate');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
+  const [year,setYear]=useState(new Date().getFullYear());
+  const [month,setMonth]=useState<number|null>(null);
+  const [monthly,setMonthly]=useState<MonthlyTransactionRow[]>();
+  const [monthlyLoading,setMonthlyLoading]=useState(false);
+  const bounds=monthBounds(year,month??undefined);
+  const listFilters={dateFrom:dateFrom&&dateFrom>bounds.start?dateFrom:bounds.start,dateTo:dateTo&&dateTo<bounds.last?dateTo:bounds.last,customerCode:customerFilter,salesperson:salespersonFilter};
+  function chooseMonth(n:number|null){setMonth(n);setPage(1);setDateFrom('');setDateTo('');}
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -173,6 +182,7 @@ export default function SalesOrderModule({
 
   useEffect(() => {
     setStatus(initialStatus);
+    setMonth(null);
     setPage(1);
     setRoute('LIST');
   }, [initialStatus]);
@@ -223,11 +233,12 @@ export default function SalesOrderModule({
     };
   }, []);
 
+  useEffect(()=>{if(route!=='LIST')return;let active=true;setMonthly(undefined);setMonthlyLoading(true);call<MonthlyTransactionRow[]>({action:'monthly',year}).then(data=>{if(active)setMonthly(data);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setMonthlyLoading(false);});return()=>{active=false;};},[route,year,refresh]);
   useEffect(() => {
-    if (route !== 'LIST') return;
+    if (route !== 'LIST'||month===null) return;
     let current = true;
     setLoading(true);
-    call<SalesOrderSummary[]>({ action: 'list', page, search, status })
+    call<SalesOrderSummary[]>({ action: 'list', page, search, status,filters:listFilters })
       .then((data) => {
         if (current) setRows(data);
       })
@@ -240,7 +251,7 @@ export default function SalesOrderModule({
     return () => {
       current = false;
     };
-  }, [route, page, search, status, refresh]);
+  }, [route, page, search, status, refresh,year,month,dateFrom,dateTo,customerFilter,salespersonFilter]);
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => c.customerCode === form.retailerCode),
@@ -563,7 +574,7 @@ export default function SalesOrderModule({
       let p = 1;
       let batch: SalesOrderSummary[];
       do {
-        batch = await call<SalesOrderSummary[]>({ action: 'list', page: p, search, status });
+        batch = await call<SalesOrderSummary[]>({ action: 'list', page: p, search, status,filters:listFilters });
         records.push(
           ...batch.map((order) => [
             order.reference,
@@ -601,15 +612,9 @@ export default function SalesOrderModule({
       });
   }, [rows, dateFrom, dateTo, customerFilter, sortKey, sortDir]);
 
-  const kpis = useMemo(() => {
-    const count = (s: SalesOrderStatus) => rows.filter((r) => r.status === s).length;
-    return {
-      total: rows.length,
-      draft: count('DRAFT'),
-      invoiced: count('INVOICED'),
-      cancelled: count('CANCELLED'),
-    };
-  }, [rows]);
+  const periodRows=monthly?.filter(r=>month===null||r.month===month);
+  const sum=(key:'total'|'draft'|'invoiced'|'cancelled'|'amountPaise')=>periodRows?.reduce((n,r)=>n+r[key],0);
+  const kpis={total:sum('total'),draft:sum('draft'),invoiced:sum('invoiced'),cancelled:sum('cancelled')};
 
   const formTotals = displayQuote?.result.calculated;
   const formHsnRows = formTotals ? buildHsnGstSummary({
@@ -769,10 +774,11 @@ export default function SalesOrderModule({
           />
 
           <div className="sv-kpi-grid">
-            <SummaryCard label="Total Orders" value={kpis.total} hint="Current page view" />
-            <SummaryCard label="Draft Orders" value={kpis.draft} hint="Editable before posting" />
-            <SummaryCard label="Invoiced Orders" value={kpis.invoiced} hint="Invoice posted · Locked" />
-            <SummaryCard label="Cancelled Orders" value={kpis.cancelled} hint="Cancelled · Locked" />
+            <SummaryCard label="Linked Posted Sales" value={sum("amountPaise")===undefined?"—":currency.format(sum("amountPaise")!/100)} hint="Invoice date · excludes POS-only" />
+            <SummaryCard label="Total Orders" value={kpis.total??"—"} hint="Selected period" />
+            <SummaryCard label="Draft Orders" value={kpis.draft??"—"} hint="Editable before posting" />
+            <SummaryCard label="Invoiced Orders" value={kpis.invoiced??"—"} hint="Invoice posted · Locked" />
+            <SummaryCard label="Cancelled Orders" value={kpis.cancelled??"—"} hint="Cancelled · Locked" />
           </div>
 
           <div className="sv-card">
@@ -785,11 +791,14 @@ export default function SalesOrderModule({
               items={[
                 { key: '', label: 'All' },
                 { key: 'DRAFT', label: 'Draft' },
+                { key: 'CONFIRMED', label: 'Confirmed' },
                 { key: 'INVOICED', label: 'Invoiced' },
                 { key: 'CANCELLED', label: 'Cancelled' },
               ]}
             />
 
+            <MonthlyTransactionOverview year={year} month={month} onYear={y=>{setYear(y);chooseMonth(null);}} onMonth={chooseMonth} rows={monthly} status={status} refresh={()=>setRefresh(v=>v+1)} loading={monthlyLoading}/>
+            {month===null?<ErrorState message={error}/>:<>
             <FilterBar>
               <FormField label="Search order or customer">
                 <Input
@@ -888,9 +897,10 @@ export default function SalesOrderModule({
             <Pagination
               page={page}
               hasNext={rows.length >= 25}
-              totalItems={filteredRows.length}
+              totalItems={monthly?.find(r=>r.month===month)?monthlyCount(monthly.find(r=>r.month===month)!,status):undefined}
               onPageChange={setPage}
             />
+            </>}
           </div>
         </>
       )}

@@ -29,6 +29,7 @@ function supplierFilter(payload: any): SupplierFilter {
 
 function purchaseFilter(payload: any): PurchaseFilter {
   return {
+    monthlyYear:payload?.monthlyYear,
     search: typeof payload?.search === 'string' ? payload.search : undefined,
     supplierId: typeof payload?.supplierId === 'string' ? payload.supplierId : undefined,
     status: ['DRAFT', 'POSTED', 'CANCELLED'].includes(payload?.status) ? payload.status : undefined,

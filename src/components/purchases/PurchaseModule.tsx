@@ -23,6 +23,7 @@ export default function PurchaseModule({
 }) {
   const can = (action: Capability) => (!readOnly || action === 'documents.print') && (!capabilities || capabilities.includes(action));
   const [route, setRoute] = useState<Route>({ page: 'LIST' });
+  const [period,setPeriod]=useState<{year:number;month:number|null}>({year:new Date().getFullYear(),month:null});
   useEffect(() => {
     setRoute((prev) => (prev.page === 'CREATE' && initialStatus === '' ? prev : { page: 'LIST' }));
   }, [initialStatus]);
@@ -44,6 +45,7 @@ export default function PurchaseModule({
       {route.page === 'LIST' && (
         <PurchaseList
           initialStatus={initialStatus}
+          period={period} onPeriod={setPeriod}
           onCreate={can('purchase.create') ? () => {
             onCreateRoute?.();
             setRoute({ page: 'CREATE' });

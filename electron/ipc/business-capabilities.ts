@@ -156,7 +156,7 @@ const byChannel: Readonly<Record<string, Capability>> = {
 };
 
 const saleOrderActions: Readonly<Record<string, Capability>> = {
-  list: 'salesOrders.view', get: 'salesOrders.view', preview: 'salesOrders.view',
+  list: 'salesOrders.view', monthly:'salesOrders.view', get: 'salesOrders.view', preview: 'salesOrders.view',
 };
 const bankingActions: Readonly<Record<string, Capability>> = {
   list: 'banking.view', account: 'banking.manageSettings', payment: 'banking.post',

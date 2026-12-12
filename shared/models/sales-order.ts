@@ -102,7 +102,8 @@ export interface SalesOrderDetail extends SalesOrderSummary {
 }
 
 export type SalesOrderRequest =
-  | { action: 'list'; search: string; status: string; page: number }
+  | { action: 'list'; search: string; status: string; page: number; filters?:import('./monthly-transactions').SalesListFilters }
+  | { action: 'monthly'; year:number }
   | { action: 'get'; id: string }
   | { action: 'preview'; input: SalesOrderInput; id?: string }
   | { action: 'quickCsv'; csv:string; input:SalesOrderInput; id?:string }

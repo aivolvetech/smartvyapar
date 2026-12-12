@@ -44,9 +44,10 @@ export class SalesOrderService {
   private readonly pricing = new SalesPriceResolutionService();
   private readonly conversion = new ConversionEngineService();
 
-  list(search: string, page: number, status: string, scope?: SalesOrderScope) {
-    return this.orders.list(this.shopId(), search.trim().toLowerCase(), page, status, scope);
+  list(search: string, page: number, status: string, scope?: SalesOrderScope,filters?:import('../../shared/models/monthly-transactions').SalesListFilters) {
+    return this.orders.list(this.shopId(), search.trim().toLowerCase(), page, status, scope,filters);
   }
+  monthly(year:number,scope:SalesOrderScope){return this.orders.monthly(this.shopId(),year,scope);}
 
   get(id: string, scope?: SalesOrderScope) {
     return this.orders.get(this.shopId(), id, scope);

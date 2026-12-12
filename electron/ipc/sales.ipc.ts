@@ -21,12 +21,13 @@ export function registerSalesIpc() {
     try {
       const user = getDmsSession(event.sender.id).user;
       if (!user) throw new Error('Sign in to continue.');
-      const scope = { ...resolveSalesOrderScope(user), branchScope: branchContextService.requireInventoryScope(event.sender.id, !['list', 'get'].includes(request.action)) };
+      const scope = { ...resolveSalesOrderScope(user), branchScope: branchContextService.requireInventoryScope(event.sender.id, !['list', 'get','monthly'].includes(request.action)) };
       switch (request.action) {
         case 'list': {
           if (!Number.isSafeInteger(request.page) || request.page < 1 || request.page > 100000) throw new Error('Invalid page.');
-          return { success: true, data: orders.list(request.search, request.page, request.status, scope) };
+          return { success: true, data: orders.list(request.search, request.page, request.status, scope,request.filters) };
         }
+        case 'monthly': return {success:true,data:orders.monthly(request.year,scope)};
         case 'get':
           return { success: true, data: orders.get(request.id, scope) };
         case 'quickCsv':

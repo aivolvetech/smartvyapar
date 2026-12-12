@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, Eye, FileSpreadsheet, Pencil, Plus, RefreshCw, Search, Upload } from 'lucide-react';
+import {MonthlyTransactionOverview} from '../ui/MonthlyTransactionOverview';
+import {monthBounds,type MonthlyTransactionRow} from '../../../shared/models/monthly-transactions';
 import { PurchaseListResult } from '../../../shared/models/supplier-purchase';
 import { PURCHASE_CSV_COLUMNS } from '../../../shared/types/transaction-csv';
 import { saveCsv } from '../import/saveCsv';
@@ -16,12 +18,14 @@ export default function PurchaseList({
   onImport,
   onView,
   onEdit,
+  period,onPeriod,
 }: {
   initialStatus?: '' | 'DRAFT' | 'POSTED' | 'CANCELLED';
   onCreate?: () => void;
   onImport?: () => void;
   onView: (id: string) => void;
   onEdit?: (id: string) => void;
+  period:{year:number;month:number|null};onPeriod:(p:{year:number;month:number|null})=>void;
 }) {
   const [result, setResult] = useState<PurchaseListResult | null>(null);
   const [search, setSearch] = useState('');
@@ -31,6 +35,11 @@ export default function PurchaseList({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const {year,month}=period;
+  const [monthly,setMonthly]=useState<MonthlyTransactionRow[]>();
+  const seq=useRef(0);
+  const bounds=monthBounds(year,month??undefined);
+  function chooseMonth(n:number|null){setDateFrom('');setDateTo('');onPeriod({year,month:n});}
 
   useEffect(() => {
     setStatus(initialStatus);
@@ -39,13 +48,14 @@ export default function PurchaseList({
   const filter = {
     search: search || undefined,
     status: status || undefined,
-    dateFrom: dateFrom || undefined,
-    dateTo: dateTo || undefined,
+    dateFrom: dateFrom&&dateFrom>bounds.start?dateFrom:bounds.start,
+    dateTo: dateTo&&dateTo<bounds.last?dateTo:bounds.last,
     sortBy: 'invoiceDate',
     sortDirection: 'DESC',
   };
 
   const load = async (page = 1, overrideStatus?: string) => {
+    const request=++seq.current;
     setLoading(true);
     setError('');
     try {
@@ -54,14 +64,15 @@ export default function PurchaseList({
         ...filter,
         status: activeStatus || undefined,
         page,
-        pageSize: 25,
+        pageSize: 25,monthlyYear:year,
       });
-      if (res.success) setResult(res.data);
-      else setError(res.error || 'Failed to load purchases.');
+      if(request!==seq.current)return;
+      if (res.success){setResult(res.data);setMonthly(res.data.monthly);}
+      else {setResult(null);setMonthly(undefined);setError(res.error || 'Failed to load purchases.');}
     } catch (e: any) {
-      setError(e?.message || 'Failed to load purchases.');
+      if(request===seq.current){setResult(null);setMonthly(undefined);setError(e?.message || 'Failed to load purchases.');}
     } finally {
-      setLoading(false);
+      if(request===seq.current)setLoading(false);
     }
   };
 
@@ -101,16 +112,13 @@ export default function PurchaseList({
 
   useEffect(() => {
     void load(1);
-  }, [status]);
+    return()=>{seq.current++;};
+  }, [status,year,month]);
 
   const items = result?.items ?? [];
-  const kpis = useMemo(() => {
-    const totalVal = items.reduce((sum, p) => sum + p.grandTotal, 0);
-    const outstanding = items.reduce((sum, p) => sum + p.outstandingAmount, 0);
-    const drafts = items.filter((p) => p.status === 'DRAFT').length;
-    const posted = items.filter((p) => p.status === 'POSTED').length;
-    return { totalVal, outstanding, drafts, posted };
-  }, [items]);
+  const periodRows=monthly?.filter(r=>month===null||r.month===month);
+  const sum=(k:'amountPaise'|'outstandingPaise'|'draft'|'invoiced')=>periodRows?.reduce((n,r)=>n+r[k],0);
+  const kpis={totalVal:sum('amountPaise'),outstanding:sum('outstandingPaise'),drafts:sum('draft'),posted:sum('invoiced')};
 
   const title =
     status === 'DRAFT'
@@ -150,10 +158,10 @@ export default function PurchaseList({
       />
 
       <div className="sv-kpi-grid">
-        <SummaryCard label="Page Purchase Value" value={rupees.format(kpis.totalVal)} />
-        <SummaryCard label="Draft Bills" value={kpis.drafts} />
-        <SummaryCard label="Submitted Bills" value={kpis.posted} />
-        <SummaryCard label="Payables Outstanding" value={rupees.format(kpis.outstanding)} />
+        <SummaryCard label="Submitted Purchase Value" value={kpis.totalVal===undefined?"—":rupees.format(kpis.totalVal/100)} />
+        <SummaryCard label="Draft Bills" value={kpis.drafts??"—"} />
+        <SummaryCard label="Submitted Bills" value={kpis.posted??"—"} />
+        <SummaryCard label="Period Bills Outstanding" value={kpis.outstanding===undefined?"—":rupees.format(kpis.outstanding/100)} />
       </div>
 
       <div className="sv-card">
@@ -168,6 +176,8 @@ export default function PurchaseList({
           ]}
         />
 
+        <MonthlyTransactionOverview year={year} month={month} onYear={y=>{setDateFrom('');setDateTo('');onPeriod({year:y,month:null});}} onMonth={chooseMonth} rows={monthly} status={status} purchase refresh={()=>void load(1)} loading={loading}/>
+        {month===null?<ErrorState message={error}/>:<>
         <FilterBar>
           <FormField label="Search purchase or supplier">
             <Input
@@ -192,7 +202,7 @@ export default function PurchaseList({
               setDateFrom('');
               setDateTo('');
               setStatus('');
-              void load(1, '');
+              setResult(null);
             }}
           >
             Clear
@@ -286,6 +296,7 @@ export default function PurchaseList({
             onPageChange={(p) => void load(p)}
           />
         )}
+        </>}
       </div>
     </>
   );

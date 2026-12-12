@@ -248,6 +248,7 @@ export interface PurchaseListItem {
 }
 
 export interface PurchaseFilter {
+  monthlyYear?:number;
   search?: string;
   supplierId?: string;
   status?: PurchaseStatus;
@@ -260,6 +261,7 @@ export interface PurchaseFilter {
 }
 
 export interface PurchaseListResult {
+  monthly?:import('./monthly-transactions').MonthlyTransactionRow[];
   items: PurchaseListItem[];
   pagination: PaginationMeta;
 }

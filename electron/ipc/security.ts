@@ -170,7 +170,7 @@ export function handleBusinessIpc(
         channel === IPC_CHANNELS.DMS_COMMERCIAL_NOTES || (channel === IPC_CHANNELS.DMS_ACCOUNTS && args[0]?.party === 'customer')) {
       try {
         const write = branchSalesWrites.has(channel) || channel === IPC_CHANNELS.SALES_ORDER_CSV ||
-          (channel === IPC_CHANNELS.SALES_ORDER && !['list', 'get'].includes(args[0]?.action)) ||
+          (channel === IPC_CHANNELS.SALES_ORDER && !['list', 'get','monthly'].includes(args[0]?.action)) ||
           (channel === IPC_CHANNELS.DMS_COMMERCIAL_NOTES && args[0]?.action !== 'list');
         const scope = branchContextService.requireInventoryScope(event.sender.id, write);
         if (write && args[0]?.branchId !== undefined && args[0].branchId !== scope.writeBranchId) {
@@ -272,7 +272,7 @@ export function handleBusinessIpc(
       if (channel === IPC_CHANNELS.PURCHASE_CSV && ((args[0]?.importDrafts && !featureAccessAllowed(session.user,'purchase.create')) || (args[0]?.postPurchases && !featureAccessAllowed(session.user,'purchase.post')))) return {success:false,error:'Purchase submission access required.'};
       if (channel === IPC_CHANNELS.SALES_ORDER_CSV) return listener(event, ...args);
       if (channel === IPC_CHANNELS.SALES_ORDER &&
-          (['list', 'get', 'preview', 'save', 'quickCsv'].includes(args[0]?.action) ||
+          (['list', 'get','monthly', 'preview', 'save', 'quickCsv'].includes(args[0]?.action) ||
            (args[0]?.action === 'advance' && args[0]?.status === 'CONFIRMED'))) {
         return listener(event, ...args);
       }
