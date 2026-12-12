@@ -119,7 +119,14 @@ export function authorizeFinancialReport(senderId: number, capability: Capabilit
     throw new Error('Financial report access is required.');
   }
   if (resolveCustomerFinanceScope(user) !== undefined) throw new Error('These reports require branch-wide sales visibility.');
-  return { user, scope: branchContextService.requireInventoryScope(senderId) };
+  const scope=branchContextService.requireInventoryScope(senderId);
+  // Unallocated account balances cannot be narrowed to individual warehouses.
+  if(user.role!=='ADMIN') {
+    const allowed=scope.locationIds??[];
+    const all=getDatabaseConnection().prepare('SELECT id FROM StockLocation WHERE branchId IN (SELECT value FROM json_each(?))').all(JSON.stringify(scope.branchIds)) as {id:string}[];
+    if(all.some(l=>!allowed.includes(l.id)))throw new Error('Financial reports require all-location visibility within the selected branch.');
+  }
+  return { user, scope };
 }
 
 export function handleBusinessIpc(

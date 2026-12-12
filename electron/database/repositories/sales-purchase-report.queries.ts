@@ -43,7 +43,7 @@ export function salesSource(lines: boolean): string {
         i.invoiceDate AS date, c.id AS partyId, c.name AS party, ${salesperson} AS salesperson, ${invoicedItems}
       FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId LEFT JOIN SalesOrder o ON o.invoiceId = i.id AND o.shopId=i.shopId AND o.branchId=i.branchId
       ${lines ? `JOIN SalesInvoiceLine l ON l.salesInvoiceId = i.id ${productJoin}` : ''}
-      WHERE i.shopId = @shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.status = 'POSTED' AND (@documentId IS NULL OR i.id = @documentId)
+      WHERE i.shopId = @shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.stockLocationId IN (SELECT value FROM json_each(@locations)) AND i.status = 'POSTED' AND (@documentId IS NULL OR i.id = @documentId)
         AND ${dateRange('i.invoiceDate')}
 
       UNION ALL
@@ -52,7 +52,7 @@ export function salesSource(lines: boolean): string {
       LEFT JOIN SalesOrder o ON o.invoiceId = i.id AND o.shopId=i.shopId AND o.branchId=i.branchId
       ${lines ? `JOIN SalesReturnLine l ON l.salesReturnId = r.id
         JOIN SalesInvoiceLine il ON il.id = l.salesInvoiceLineId ${productJoin}` : ''}
-      WHERE r.shopId = @shop AND r.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND r.status = 'POSTED' AND (@documentId IS NULL OR r.id = @documentId)
+      WHERE r.shopId = @shop AND r.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND r.stockLocationId IN (SELECT value FROM json_each(@locations)) AND r.status = 'POSTED' AND (@documentId IS NULL OR r.id = @documentId)
         AND ${dateRange('r.returnDate')}
     ) WHERE (@productId IS NULL OR productId = @productId)
       AND ${matches('party','party')} AND ${matches('salesperson','salesperson')}
@@ -114,7 +114,7 @@ export function purchaseSource(lines: boolean): string {
           i.taxableAmount taxable, i.cgstTotal + i.sgstTotal + i.igstTotal gst, i.grandTotal total`}
       FROM PurchaseInvoice i JOIN Supplier s ON s.id = i.supplierId
       ${lines ? 'JOIN PurchaseInvoiceLine l ON l.purchaseInvoiceId = i.id' : ''}
-      WHERE i.shopId = @shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.status = 'POSTED' AND (@documentId IS NULL OR i.id = @documentId)
+      WHERE i.shopId = @shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.stockLocationId IN (SELECT value FROM json_each(@locations)) AND i.status = 'POSTED' AND (@documentId IS NULL OR i.id = @documentId)
         AND ${dateRange('i.invoiceDate')}
     ) WHERE (@productId IS NULL OR productId = @productId) AND ${matches('party','party')}
       AND ${search('document', 'original', 'party', 'sku', 'product')}
@@ -135,7 +135,7 @@ export function purchaseReport(view: string, product: boolean): ReportQuery {
       cashMetric('net', 'Net Recorded Purchases'), cashMetric('payable', 'Current Supplier Payable')],
   };
   const amounts = [money('taxable', 'Taxable Amount'), money('gst', 'GST'), money('total', 'Total')];
-  const note = 'Supplier payable is the current ledger balance for suppliers in this report. Purchase-return posting is pending.';
+  const note = 'Supplier payable is the current branch-level ledger balance (not warehouse allocated) for suppliers in this report. Purchase-return posting is pending.';
   if (view === 'invoice') return {
     sql: source, defaultSort: 'date', note, metrics,
     columns: [document('Purchase No.'), column('original', 'Supplier Invoice'), column('date', 'Date'), column('party', 'Supplier'),

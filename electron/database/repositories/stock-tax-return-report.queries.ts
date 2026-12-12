@@ -39,7 +39,7 @@ export function stockReport(view: string): ReportQuery {
       NULLIF(SUM(CASE WHEN quantity > 0 AND NOT reversed AND reversalOfTransactionId IS NULL THEN quantity ELSE 0 END), 0) averageCost
     FROM transactions GROUP BY productId,branchId,stockLocationId
   )
-  SELECT p.productCode sku, p.name product, u.shortName unit, branch.name branch, sl.name location, COALESCE(b.opening,0) opening,
+  SELECT sl.id locationId, p.productCode sku, p.name product, u.shortName unit, branch.name branch, sl.name location, COALESCE(b.opening,0) opening,
     COALESCE(b.stockIn,0) stockIn, COALESCE(b.stockOut,0) stockOut, COALESCE(b.closing,0) closing,
     CASE WHEN sl.isActive=1 AND sl.allowSales=1 AND sl.locationType NOT IN ('DAMAGED_LOCATION','DAMAGED','QUARANTINE_LOCATION','TRANSIT') THEN COALESCE(b.closing,0) ELSE 0 END available, b.averageCost cost,
     CASE WHEN COALESCE(b.closing,0) = 0 THEN 0 ELSE ROUND(b.closing*b.averageCost,2) END value
@@ -96,21 +96,22 @@ function taxSource(kind: 'sale' | 'purchase' | 'return', lines: boolean): string
   const field = (name: string, lineName = name) => sign + (lines ? 'l.' + lineName : 'i.' + name);
   const lineFk = isReturn ? 'salesReturnId' : purchase ? 'purchaseInvoiceId' : 'salesInvoiceId';
   return `SELECT i.id docId, '${kind}' docKind, i.${number} document, i.${date} date,
-    p.name party, p.gstNumber gstin, NULL place,
+    p.name party, ${purchase ? 'p.gstNumber' : "CASE WHEN json_valid(" + (isReturn?'originalInvoice':'i') + ".taxIdentitySnapshot) THEN json_extract(" + (isReturn?'originalInvoice':'i') + ".taxIdentitySnapshot,'$.customerGstin') END"} gstin, ${purchase ? 'NULL' : "CASE WHEN json_valid(" + (isReturn?'originalInvoice':'i') + ".taxIdentitySnapshot) THEN json_extract(" + (isReturn?'originalInvoice':'i') + ".taxIdentitySnapshot,'$.placeOfSupply') ELSE " + (isReturn?'originalInvoice':'i') + ".placeOfSupply END"} place,
     ${lines ? 'l.productId' : 'NULL'} productId, ${lines ? 'l.' + (isReturn ? 'hsnSnapshot' : 'hsnSacCodeSnapshot') : 'NULL'} hsn,
     ${field('taxableAmount')} taxable, ${field('cgstTotal','cgstAmount')} cgst,
     ${field('sgstTotal','sgstAmount')} sgst, NULL utgst,
     ${field('igstTotal','igstAmount')} igst, ${field('cessTotal','cessAmount')} cess
     FROM ${header} i JOIN ${party} p ON p.id = i.${party.toLowerCase()}Id
+    ${isReturn?'JOIN SalesInvoice originalInvoice ON originalInvoice.id=i.salesInvoiceId AND originalInvoice.shopId=i.shopId AND originalInvoice.branchId=i.branchId':''}
     ${lines ? `JOIN ${header}Line l ON l.${lineFk} = i.id` : ''}
-    WHERE i.shopId = @shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.status = 'POSTED' AND ${dateRange('i.' + date)}`;
+    WHERE i.shopId = @shop AND i.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND i.stockLocationId IN (SELECT value FROM json_each(@locations)) AND i.status = 'POSTED' AND ${dateRange('i.' + date)}`;
 }
 
 export function gstReport(view: string): ReportQuery {
   const hsn = view === 'hsn';
   const tax = view === 'sales' ? taxSource('sale',false) : view === 'purchase' ? taxSource('purchase',false) :
     view === 'notes' ? `${taxSource('return',false)} UNION ALL
-      SELECT n.id, 'note', n.number, substr(n.postedAt,1,10), c.name, c.gstNumber, NULL, NULL, NULL,
+      SELECT n.id, 'note', n.number, substr(n.postedAt,1,10), c.name, NULL, NULL, NULL, NULL,
         NULL, NULL, NULL, NULL, NULL, NULL
       FROM CommercialNote n JOIN Customer c ON c.id = n.customerId
       WHERE n.shopId = @shop AND n.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND n.status = 'POSTED' AND ${dateRange('n.postedAt')}`
@@ -125,12 +126,12 @@ export function gstReport(view: string): ReportQuery {
       ${sum('igst')} igst, ${sum('gst')} gst, ${sum('cess')} cess, hsn, direction
       FROM (${source}) GROUP BY hsn,direction` : source,
     columns: hsn ? [column('direction','Activity'),column('hsn','HSN/SAC'), ...amounts.map((entry) => ({ ...entry, total: false }))]
-      : [document('Document No.'),column('date','Date'),column('party','Party'),column('gstin','GSTIN (Party Master)'),
+      : [document('Document No.'),column('date','Date'),column('party','Party'),column('gstin','GSTIN (Recorded / Purchase Master)'),
         column('place','Place of Supply'), ...amounts],
     defaultSort: hsn ? 'hsn' : 'date',
     note: view === 'notes'
-      ? 'Sales return GST is shown as a credit. Commercial notes store a total only. Their tax amounts are unavailable.'
-      : 'Place of supply and separate UTGST are not stored in the current documents. GSTIN is read from the current party master. Cess is reported separately.',
+      ? 'Sales return GST is shown as a credit. Commercial notes are branch-level, store a total only, and have no recorded tax identity or warehouse allocation.'
+      : 'Sales and returns use the original invoice tax identity snapshot where available; older missing GSTIN snapshots remain blank. Purchase GSTIN uses the current supplier master; purchase place of supply and separate UTGST are unavailable. Cess is separate.',
     metrics: hsn ? undefined : {sql: `SELECT COUNT(*) documents, ${sum('taxable')} taxable, ${sum('gst')} gst FROM (${source})`,
       fields: [countMetric('documents','Documents'), cashMetric('taxable','Taxable Amount'),cashMetric('gst','Recorded GST')]},
   };
@@ -144,7 +145,7 @@ export function returnReport(view: string, product: boolean): ReportQuery {
     ROUND(l.lineTotal+l.roundOff,2) total, r.status
   FROM SalesReturn r JOIN SalesReturnLine l ON l.salesReturnId = r.id JOIN SalesInvoice i ON i.id = r.salesInvoiceId AND i.shopId=r.shopId AND i.branchId=r.branchId
   JOIN SalesInvoiceLine il ON il.id = l.salesInvoiceLineId JOIN Customer c ON c.id = r.customerId
-  WHERE r.shopId = @shop AND r.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND r.status IN ('POSTED','CANCELLED') AND (@documentId IS NULL OR r.id = @documentId)
+  WHERE r.shopId = @shop AND r.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND r.stockLocationId IN (SELECT value FROM json_each(@locations)) AND r.status IN ('POSTED','CANCELLED') AND (@documentId IS NULL OR r.id = @documentId)
     AND ${dateRange('r.returnDate')}
     AND (@productId IS NULL OR l.productId = @productId)
     AND ${matches('c.name','party')} AND ${search('r.returnNumber','i.invoiceNumber','c.name','l.productNameSnapshot','l.skuSnapshot','r.reason')}`;

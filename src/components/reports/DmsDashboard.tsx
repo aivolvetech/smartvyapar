@@ -191,7 +191,7 @@ export default function DmsDashboard({
 
         <div className="dashboard-grid">
           <Chart title="Supplier-wise Sales" values={data.supplierSales ?? []} />
-          <Chart title="Daily Sales · Last 30 Days" values={data.dailySales} />
+          <Chart title="Daily Sales · Selected Period" values={data.dailySales} />
           <Chart title="Monthly Purchases" values={data.monthlyPurchases} />
           <Chart title="Monthly Sales" values={data.monthlySales} />
           <Chart title="Top Selling Products" values={data.topProducts} />
@@ -259,7 +259,7 @@ export default function DmsDashboard({
           )}
           <FormField label="Location">
             <Select aria-label="Stock Location" value={location} onChange={(e) => setLocation(e.target.value)}>
-              <option value="ALL">All Locations</option>
+              <option value="ALL">All Locations in active workspace</option>
               {data.authorizedLocations?.map(l=><option key={l.id} value={l.id}>{l.branchName} / {l.name}</option>)}
             </Select>
           </FormField>
@@ -310,7 +310,7 @@ export default function DmsDashboard({
             <BarChart3 size={18} />
           </div>
           <div style={{ minWidth: 0 }}>
-            <div className="sv-kpi-tinted-label">Total Sales</div>
+            <div className="sv-kpi-tinted-label">Gross Sales</div>
             <div className="sv-kpi-tinted-val">{currency(data.sales)}</div>
             <div className="sv-kpi-tinted-sub">{data.salesCount} posted invoices · {periodLabel}</div>
           </div>
@@ -334,7 +334,7 @@ export default function DmsDashboard({
           <div style={{ minWidth: 0 }}>
             <div className="sv-kpi-tinted-label">Collections</div>
             <div className="sv-kpi-tinted-val">{currency(data.collection)}</div>
-            <div className="sv-kpi-tinted-sub">Branch receipts · {periodLabel}</div>
+            <div className="sv-kpi-tinted-sub">Branch receipts (all warehouses) · {periodLabel}</div>
           </div>
         </div>
 
@@ -380,7 +380,7 @@ export default function DmsDashboard({
         <div className="sv-dash-panel">
           <div className="sv-dash-panel-head">
             <h2 className="sv-dash-panel-title">Financial Overview</h2>
-            <span style={{ fontSize: 12, color: '#64748B' }}>Current branch balances · independent of warehouse filter</span>
+            <span style={{ fontSize: 12, color: '#64748B' }}>Current branch balances · independent of date and warehouse filters</span>
           </div>
           <div className="sv-dash-kpi-4">
             <div className="sv-kpi-tinted sv-kpi-amber">
@@ -464,7 +464,7 @@ export default function DmsDashboard({
         {/* Sales vs Purchases Bar Chart */}
         <div className="sv-dash-panel">
           <div className="sv-dash-panel-head">
-            <h2 className="sv-dash-panel-title">Sales vs Purchases · Recent Days</h2>
+            <h2 className="sv-dash-panel-title">Sales vs Purchases · Last 14 active days in period</h2>
             <div style={{ display: 'flex', gap: 12, fontSize: 12, color: '#475569' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                 <span style={{ width: 9, height: 9, borderRadius: 2, background: '#2563EB' }} /> Sales
@@ -497,7 +497,7 @@ export default function DmsDashboard({
         {/* Customer Outstanding Aging Doughnut */}
         <div className="sv-dash-panel">
           <div className="sv-dash-panel-head">
-            <h2 className="sv-dash-panel-title">Outstanding Aging (Customers)</h2>
+            <h2 className="sv-dash-panel-title">Invoice Aging (Customers · selected warehouse)</h2>
           </div>
           <div className="sv-dash-donut-layout">
             <div className="sv-dash-donut">
@@ -552,7 +552,7 @@ export default function DmsDashboard({
         {/* Payment Mode Collections Doughnut */}
         <div className="sv-dash-panel">
           <div className="sv-dash-panel-head">
-            <h2 className="sv-dash-panel-title">Payment Mode · Collections</h2>
+            <h2 className="sv-dash-panel-title">Payment Mode · Branch Collections</h2>
           </div>
           <div className="sv-dash-donut-layout">
             <div className="sv-dash-donut">

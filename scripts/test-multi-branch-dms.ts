@@ -209,7 +209,24 @@ async function main() {
       assert.equal(dashboard.sales, sales);
       assert.equal(dashboard.salesCount, count);
       assert.equal(dashboard.receivables, sales);
+      const repo=new ReportWorkspaceRepository(scope);
+      const period={dateFrom:date,dateTo:date};
+      const saleReport=repo.read(shop.id,date,{report:'sales',view:'invoice',...period},true);
+      const purchaseReport=repo.read(shop.id,date,{report:'purchase',view:'invoice',...period},true);
+      const collections=repo.read(shop.id,date,{report:'collection',view:'payment',...period},true);
+      const receivable=repo.read(shop.id,date,{report:'outstanding',view:'customer'},true);
+      const payable=repo.read(shop.id,date,{report:'outstanding',view:'supplier'},true);
+      assert.equal(dashboard.sales,saleReport.metrics.find(m=>m.label==='Gross Sales')?.value);
+      assert.equal(Math.round((dashboard.sales-dashboard.salesReturns)*100),Math.round(Number(saleReport.metrics.find(m=>m.label==='Net Sales')?.value)*100));
+      assert.equal(dashboard.purchases,purchaseReport.totals.total??0);
+      assert.equal(dashboard.collection,collections.metrics.find(m=>m.label==='Collections')?.value??0);
+      assert.equal(dashboard.receivables,receivable.metrics.find(m=>m.label==='Receivables')?.value??0);
+      assert.equal(dashboard.payables,payable.metrics.find(m=>m.label==='Payables')?.value??0);
+      assert.equal(Math.round(dashboard.paymentModes.reduce((n,m)=>n+m.value,0)*100),Math.round(dashboard.collection*100));
     }
+    const gst=reports.read(shop.id,date,{report:'gst',view:'sales'},true);
+    assert.equal(gst.rows[0].values.gstin,b.detail.invoice.taxIdentitySnapshot?.customerGstin??null);
+    assert.equal(gst.rows[0].values.place,b.detail.invoice.taxIdentitySnapshot?.placeOfSupply??null);
     for (const report of Object.keys(REPORT_VIEWS) as ReportId[]) {
       for (const { key: view, pending } of REPORT_VIEWS[report]) {
         const page = reports.read(shop.id, date, { report, view });

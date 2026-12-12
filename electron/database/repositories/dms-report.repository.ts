@@ -1,7 +1,7 @@
 import { getDatabaseConnection } from '../database-connection';
 import { inventoryReadBranchIds, inventoryReadLocationIds, type InventoryBranchScope } from './inventory-branch-scope';
 import { stockReport, transferReport } from './stock-tax-return-report.queries';
-import { collectionReport } from './accounts-report.queries';
+import { collectionReport, outstandingReport } from './accounts-report.queries';
 import { InventoryReportRepository } from './inventory-report.repository';
 import {
   DmsReport,
@@ -71,9 +71,7 @@ export class DmsReportRepository {
     const series = (sql: string, ...args: (string | number)[]) =>
       prepare(sql).all(...args) as DmsReportValue[];
 
-    const chartStartDate = new Date(`${today}T00:00:00Z`);
-    chartStartDate.setUTCDate(chartStartDate.getUTCDate() - 29);
-    const chartFrom = from < chartStartDate.toISOString().slice(0, 10) ? from : chartStartDate.toISOString().slice(0, 10);
+    const chartFrom=from;
 
     const inventory = new InventoryReportRepository(reportScope).dashboardSummary(shopId);
 
@@ -98,7 +96,7 @@ export class DmsReportRepository {
       : '';
 
     const sales = scalar(
-      `SELECT COALESCE(SUM(i.grandTotal), 0) AS value
+      `SELECT COALESCE(SUM(ROUND(i.grandTotal*100)), 0)/100.0 AS value
        FROM SalesInvoice i
        WHERE i.shopId = ? AND i.status = 'POSTED' AND i.invoiceDate BETWEEN ? AND ? ${spFilterSql}`,
       shopId,
@@ -118,7 +116,7 @@ export class DmsReportRepository {
     );
 
     const purchases = scalar(
-      `SELECT COALESCE(SUM(grandTotal), 0) AS value
+      `SELECT COALESCE(SUM(ROUND(grandTotal*100)), 0)/100.0 AS value
        FROM PurchaseInvoice
        WHERE shopId = ? AND status = 'POSTED' AND invoiceDate BETWEEN ? AND ?`,
       shopId,
@@ -153,14 +151,14 @@ export class DmsReportRepository {
 
     const reportParams={shop:shopId,purchaseBranches:branches,locations:locIds,today,dateFrom:from,dateTo:to,search:'',productId:null,party:'',salesperson:'',paymentMode:'',documentId:null};
     const stockParams={...reportParams,dateFrom:null,dateTo:null};
-    const valuationRows=db.prepare('SELECT branch,location, SUM(value) value FROM ('+stockReport('location').sql+') GROUP BY branch,location').all(stockParams) as {branch:string;location:string;value:number|null}[];
+    const valuationRows=db.prepare('SELECT locationId, SUM(value) value FROM ('+stockReport('location').sql+') GROUP BY locationId').all(stockParams) as {locationId:string;value:number|null}[];
     const inventoryValue=valuationRows.reduce((n,r)=>n+Math.round((r.value??0)*100),0)/100;
     const transferSummary=db.prepare('SELECT COUNT(DISTINCT reference) pending, COALESCE(SUM(ROUND(transitValue*100)),0)/100.0 value FROM ('+transferReport('transit').sql+')').get(stockParams) as {pending:number;value:number};
     // Account receipts lack a warehouse allocation. Branch-level financial totals are intentionally independent of the warehouse filter.
-    const collectionRows=db.prepare(collectionReport('payment').sql).all({...reportParams,salesperson:''}) as {amount:number;mode:string|null;salesperson:string}[];
-    const filteredCollections=collectionRows.filter(r=>!salesperson||r.salesperson===salesperson);
-    const collection=filteredCollections.reduce((n,r)=>n+Math.round(r.amount*100),0)/100;
-    const modes=new Map<string,number>();for(const row of filteredCollections){const key=row.mode||'Not recorded';modes.set(key,(modes.get(key)??0)+Math.round(row.amount*100));}
+    const collectionSource=collectionReport('payment').sql;
+    const modeRows=db.prepare(`SELECT COALESCE(mode,'Not recorded') label, SUM(ROUND(amount*100))/100.0 value FROM (${collectionSource}) WHERE (@exactSalesperson='' OR salesperson=@exactSalesperson) GROUP BY COALESCE(mode,'Not recorded') ORDER BY value DESC`).all({...reportParams,exactSalesperson:salesperson}) as DmsReportValue[];
+    const collection=modeRows.reduce((n,r)=>n+Math.round(r.value*100),0)/100;
+    const due=(view:'customer'|'supplier')=>{const query=outstandingReport(view).metrics!;return (db.prepare(query.sql).get(stockParams) as {due:number|null}).due??0;};
     // Sales vs Purchases daily series
     const salesDailyRows = prepare(
         `SELECT i.invoiceDate AS date, COALESCE(SUM(i.grandTotal), 0) AS value
@@ -245,7 +243,7 @@ export class DmsReportRepository {
                 COUNT(DISTINCT customerId) AS customerCount
          FROM SalesInvoice
          WHERE shopId = ? AND status = 'POSTED' AND outstandingAmount > 0
-           AND julianday(?) - julianday(COALESCE(dueDate, invoiceDate)) > 0`,
+           AND customerId IN (SELECT id FROM Customer WHERE isWalkIn=0) AND julianday(?) - julianday(dueDate) > 0`,
       )
       .get(shopId, today) as { amount: number; customerCount: number } | undefined;
 
@@ -263,20 +261,8 @@ export class DmsReportRepository {
       pendingTransferReceipts:transferSummary.pending,
       transitStockValue:transferSummary.value,
       activeProducts: scalar(`SELECT COUNT(*) AS value FROM Product WHERE isActive = 1`),
-      receivables: scalar(
-        `SELECT COALESCE(SUM(balance), 0) AS value FROM (
-           SELECT SUM(debitAmount - creditAmount) balance FROM CustomerLedgerEntry WHERE shopId = ?
-           GROUP BY customerId HAVING balance > 0
-         )`,
-        shopId,
-      ),
-      payables: scalar(
-        `SELECT COALESCE(SUM(balance), 0) AS value FROM (
-           SELECT SUM(creditAmount - debitAmount) balance FROM SupplierLedgerEntry WHERE shopId = ?
-           GROUP BY supplierId HAVING balance > 0
-         )`,
-        shopId,
-      ),
+      receivables:due('customer'),
+      payables:due('supplier'),
       collection,
       overdueAmount: overdueRow?.amount ?? 0,
       overdueCustomerCount: overdueRow?.customerCount ?? 0,
@@ -358,17 +344,19 @@ export class DmsReportRepository {
         .all(shopId,from,to,...spArgs) as SupplierProductSaleRow[],
       aging: series(
         `SELECT CASE
+           WHEN days IS NULL THEN 'No Due Date'
            WHEN days <= 0 THEN 'Current'
            WHEN days <= 30 THEN '1–30 days'
            WHEN days <= 60 THEN '31–60 days'
-           ELSE '61+ days' END label, SUM(outstandingAmount) value
-         FROM (SELECT julianday(?) - julianday(COALESCE(dueDate, invoiceDate)) days, outstandingAmount
-           FROM SalesInvoice WHERE shopId = ? AND status = 'POSTED' AND outstandingAmount > 0)
+           WHEN days <= 90 THEN '61–90 days'
+           ELSE '91+ days' END label, SUM(outstandingAmount) value
+         FROM (SELECT julianday(?) - julianday(dueDate) days, outstandingAmount
+           FROM SalesInvoice WHERE shopId = ? AND status = 'POSTED' AND outstandingAmount > 0 AND customerId IN (SELECT id FROM Customer WHERE isWalkIn=0))
          GROUP BY label ORDER BY MIN(days)`,
         today,
         shopId,
       ),
-      paymentModes:Array.from(modes,([label,paise])=>({label,value:paise/100})).sort((a,b)=>b.value-a.value),
+      paymentModes:modeRows,
       ...(() => {
         const directory=db.prepare('SELECT l.id,l.name,b.name branchName FROM StockLocation l JOIN Branch b ON b.id=l.branchId WHERE l.shopId=? AND l.id IN (SELECT value FROM json_each(?)) ORDER BY b.name,l.name').all(shopId,JSON.stringify(allowedLocations)) as {id:string;name:string;branchName:string}[];
         const breakdown = db.prepare(`
@@ -419,7 +407,7 @@ export class DmsReportRepository {
           WHERE shopId = ? AND branchId IN (SELECT value FROM json_each(?))
             AND id IN (SELECT value FROM json_each(?))
         `).get(shopId, branches, locIds) as { total: number; active: number };
-        for(const row of breakdown)row.stockValue=valuationRows.find(v=>v.branch===row.branchName&&v.location===row.locationName)?.value??0;
+        for(const row of breakdown)row.stockValue=valuationRows.find(v=>v.locationId===row.locationId)?.value??0;
         const sellableStockValue = breakdown
           .filter((r) => Boolean(r.isSellable))
           .reduce((acc, r) => acc + Number(r.stockValue || 0), 0);
