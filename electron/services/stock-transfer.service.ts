@@ -1,0 +1,130 @@
+
+import {randomUUID} from 'crypto';
+import {getDatabaseConnection} from '../database/database-connection';
+import {InventoryTransactionRepository} from '../database/repositories/inventory-transaction.repository';
+import {inventoryReadLocationIds,inventoryReadBranchIds,type InventoryBranchScope} from '../database/repositories/inventory-branch-scope';
+import {StockTransferRepository} from '../database/repositories/stock-transfer.repository';
+import type {TransferInput,TransferActor,TransferDetail} from '../../shared/models/stock-transfer';
+
+type Location={id:string;branchId:string};
+type ProductRow={id:string;productCode:string;name:string;uom:string;decimalAllowed:number;decimalPlaces:number;cachedPurchasePrice:number|null};
+const qty=(value:number,places:number)=>{
+ if(typeof value!=='number'||!Number.isFinite(value)||value<=0||value>1e9||value!==Number(value.toFixed(places)))throw new Error('Invalid transfer quantity or UOM precision.');
+ return value;
+};
+const round=(value:number,places:number)=>Number(value.toFixed(places));
+/** Backend-only: scope and actor must originate from authenticated authorization, never renderer input. */
+export class StockTransferService {
+ private readonly repo:StockTransferRepository;
+ private readonly locations:readonly string[];
+ private readonly branches:readonly string[];
+ constructor(private readonly shopId:string,scope:InventoryBranchScope,private readonly actor:TransferActor){
+  this.branches=inventoryReadBranchIds(shopId,scope);
+  this.locations=inventoryReadLocationIds(shopId,scope);
+  if(!actor.id||!actor.name)throw new Error('Authenticated actor required.');
+  this.repo=new StockTransferRepository(shopId,this.locations);
+ }
+ private location(id:string):Location{
+  if(!this.locations.includes(id))throw new Error('Stock location is not authorized.');
+  const row=getDatabaseConnection().prepare(`SELECT l.id,l.branchId FROM StockLocation l JOIN Branch b ON b.id=l.branchId AND b.shopId=l.shopId
+   WHERE l.id=? AND l.shopId=? AND l.isActive=1 AND b.isActive=1 AND l.allowStockAdjustment=1
+   AND l.locationType IN ('GODOWN','WAREHOUSE','RETAIL_OUTLET','STORE','SHOWROOM','OTHER')`).get(id,this.shopId) as Location|undefined;
+  if(!row||!this.branches.includes(row.branchId))throw new Error('Stock location is inactive or unavailable for transfer.');
+  return row;
+ }
+ private ledger(location:Location){return new InventoryTransactionRepository({branchIds:[location.branchId],writeBranchId:location.branchId,locationIds:[location.id],writeLocationId:location.id});}
+ private product(id:string):ProductRow{
+  const row=getDatabaseConnection().prepare(`SELECT p.id,p.productCode,p.name,p.cachedPurchasePrice,u.shortName uom,u.decimalAllowed,u.decimalPlaces
+   FROM Product p JOIN UnitOfMeasure u ON u.id=p.primaryUnitId WHERE p.id=? AND p.isActive=1 AND p.trackInventory=1 AND p.productType='GOODS' AND u.isActive=1`).get(id) as ProductRow|undefined;
+  if(!row)throw new Error('Select an active inventory product.');
+  return row;
+ }
+ private reason(value:string){if(typeof value!=='string'||!value.trim()||value.trim().length>500)throw new Error('Enter a reason of up to 500 characters.');return value.trim();}
+ get(id:string){return this.repo.get(id);}
+ create(input:TransferInput):TransferDetail{
+  const db=getDatabaseConnection();
+  return db.transaction(()=>{
+   const src=this.location(input.sourceLocationId),dst=this.location(input.destinationLocationId);
+   if(src.id===dst.id)throw new Error('Source and destination must differ.');
+   if(!Array.isArray(input.lines)||!input.lines.length||input.lines.length>500)throw new Error('Select 1–500 product lines.');
+   const reason=this.reason(input.reason),id=randomUUID(),now=new Date().toISOString();
+   const number='ST-'+id.toUpperCase();
+   db.prepare('INSERT INTO StockTransfer(id,shopId,sourceLocationId,destinationLocationId,transferNumber,status,reason,createdAt) VALUES (?,?,?,?,?,?,?,?)').run(id,this.shopId,src.id,dst.id,number,'DRAFT',reason,now);
+   const seen=new Set<string>();
+   for(const line of input.lines){
+    const p=this.product(line.productId),places=p.decimalAllowed?p.decimalPlaces:0;
+    if(!Number.isInteger(places)||places<0||places>6)throw new Error('Unsupported UOM precision.');
+    if(seen.has(p.id))throw new Error('Merge duplicate product quantities before saving.');
+    seen.add(p.id);
+    db.prepare('INSERT INTO StockTransferLine(id,transferId,productId,productCode,productName,uom,decimalPlaces,quantity) VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),id,p.id,p.productCode,p.name,p.uom,places,qty(line.quantity,places));
+   }
+   this.repo.event(id,'CREATE',this.actor,reason);
+   return this.get(id);
+  }).immediate();
+ }
+ private checked(id:string,version:number,statuses:string[]){
+  const t=this.get(id);
+  if(t.version!==version||!statuses.includes(t.status))throw new Error('Transfer status or version changed. Refresh before retrying.');
+  return t;
+ }
+ private validateStock(t:TransferDetail,src:Location){
+  const ledger=this.ledger(src);
+  for(const line of t.lines){
+   const p=this.product(line.productId);
+   if(p.uom!==line.uom|| (p.decimalAllowed?p.decimalPlaces:0)!==line.decimalPlaces)throw new Error('Product UOM changed; recreate the transfer.');
+   if(round(ledger.currentStock(this.shopId,line.productId,src.id),6)<line.quantity)throw new Error('Insufficient stock: '+line.productCode);
+  }
+ }
+ confirm(id:string,version:number){
+  return getDatabaseConnection().transaction(()=>{
+   const t=this.checked(id,version,['DRAFT']);
+   this.location(t.destinationLocationId);this.validateStock(t,this.location(t.sourceLocationId));
+   this.repo.transition(id,version,'CONFIRMED');this.repo.event(id,'CONFIRM',this.actor);
+   return this.get(id);
+  }).immediate();
+ }
+ dispatch(id:string,version:number){
+  const db=getDatabaseConnection();
+  return db.transaction(()=>{
+   const t=this.checked(id,version,['CONFIRMED']),src=this.location(t.sourceLocationId);
+   this.location(t.destinationLocationId);this.validateStock(t,src);
+   const ledger=this.ledger(src);
+   for(const line of t.lines){
+    const cost=ledger.averageCost(this.shopId,line.productId)??this.product(line.productId).cachedPurchasePrice;
+    if(cost===null||!Number.isFinite(cost)||cost<0)throw new Error('Transfer cost unavailable: '+line.productCode);
+    const tx=ledger.create({shopId:this.shopId,productId:line.productId,stockLocationId:src.id,requiredCapability:'allowStockAdjustment',transactionType:'TRANSFER_OUT',quantity:-line.quantity,unitCost:cost,referenceType:'STOCK_TRANSFER',referenceId:id,referenceNumber:t.transferNumber,reasonCode:'TRANSFER_DISPATCH'});
+    db.prepare('UPDATE StockTransferLine SET unitCost=?,dispatchTransactionId=? WHERE id=?').run(cost,tx.id,line.id);
+   }
+   this.repo.transition(id,version,'DISPATCHED');this.repo.event(id,'DISPATCH',this.actor);
+   return this.get(id);
+  }).immediate();
+ }
+ receive(id:string,version:number,items:{lineId:string;quantity:number}[]){
+  const db=getDatabaseConnection();
+  return db.transaction(()=>{
+   const t=this.checked(id,version,['DISPATCHED','PARTIALLY_RECEIVED']);
+   const dst=this.location(t.destinationLocationId),ledger=this.ledger(dst);
+   if(!Array.isArray(items)||!items.length||items.length>t.lines.length)throw new Error('Select receipt quantities.');
+   const eventId=this.repo.event(id,'RECEIVE',this.actor),seen=new Set<string>();
+   for(const item of items){
+    const line=t.lines.find(l=>l.id===item.lineId);
+    if(!line||seen.has(item.lineId)||!line.dispatchTransactionId||line.unitCost===null)throw new Error('Invalid receipt line.');
+    seen.add(item.lineId);
+    const quantity=qty(item.quantity,line.decimalPlaces);
+    if(quantity>round(line.quantity-line.received,line.decimalPlaces))throw new Error('Receipt exceeds in-transit quantity.');
+    const tx=ledger.create({shopId:this.shopId,productId:line.productId,stockLocationId:dst.id,requiredCapability:'allowStockAdjustment',transactionType:'TRANSFER_IN',quantity,unitCost:line.unitCost,referenceType:'STOCK_TRANSFER',referenceId:id,referenceNumber:t.transferNumber,reasonCode:'TRANSFER_RECEIPT'});
+    db.prepare('INSERT INTO StockTransferReceiptLine(eventId,lineId,quantity,inventoryTransactionId) VALUES (?,?,?,?)').run(eventId,line.id,quantity,tx.id);
+   }
+   const remaining=this.get(id).lines.some(l=>round(l.quantity-l.received,l.decimalPlaces)>0);
+   this.repo.transition(id,version,remaining?'PARTIALLY_RECEIVED':'COMPLETED');
+   return this.get(id);
+  }).immediate();
+ }
+ cancel(id:string,version:number,reason:string){
+  return getDatabaseConnection().transaction(()=>{
+   this.checked(id,version,['DRAFT','CONFIRMED']);
+   this.repo.transition(id,version,'CANCELLED');this.repo.event(id,'CANCEL',this.actor,this.reason(reason));
+   return this.get(id);
+  }).immediate();
+ }
+}
