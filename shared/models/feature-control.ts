@@ -185,7 +185,7 @@ export const DELEGATABLE_CAPABILITIES: Capability[] = Array.from(
 export const ADMIN_MATRIX_CAPABILITIES: Capability[] = [
   'branches.create', 'branches.editDraft', 'branches.activate',
   'companyWorkspace.create', 'companyProfile.create', 'users.manageSettings',
-  'stockTransfers.view', 'stockTransfers.create', 'stockTransfers.editDraft', 'stockTransfers.import', 'stockTransfers.confirm', 'stockTransfers.post', 'stockTransfers.cancel',
+  'stockTransfers.view', 'stockTransfers.create', 'stockTransfers.editDraft', 'stockTransfers.import', 'stockTransfers.confirm', 'stockTransfers.post', 'stockTransfers.cancel', 'stockTransfers.reverse', 'stockTransfers.discrepancy',
   'creditNotes.create', 'creditNotes.post', 'creditNotes.reverse',
   'debitNotes.create', 'debitNotes.post', 'debitNotes.reverse',
 ];

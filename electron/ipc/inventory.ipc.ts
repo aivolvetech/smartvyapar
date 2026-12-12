@@ -42,7 +42,7 @@ export function registerInventoryIpc() {
       const user=getDmsSession(event.sender.id).user,shop=new ShopRepository().getShop();
       if(!user||user.role!=='ADMIN'||!shop)throw new Error('Administrator access required.');
       const context=branchContextService.getContext(event.sender.id);
-      if(!context||context.isAllBranches||!context.operationalBranchId)throw new Error('Select an individual branch.');
+      if(!context)throw new Error('Select an authorized branch context.');
       const scope=branchContextService.requireInventoryScope(event.sender.id);
       // Two explicit endpoints replace the single-location display selection only for this admin-only module.
       const service=new StockTransferService(shop.id,{...scope,writeLocationId:null},{id:user.userId,name:user.username});
@@ -59,6 +59,9 @@ export function registerInventoryIpc() {
         case 'dispatch':return {success:true,data:service.dispatch(request.id,request.version)};
         case 'receive':return {success:true,data:service.receive(request.id,request.version,request.items)};
         case 'cancel':return {success:true,data:service.cancel(request.id,request.version,request.reason)};
+        case 'reverse':return {success:true,data:service.reverse(request.id,request.version,request.reason)};
+        case 'discrepancy':return {success:true,data:service.discrepancy(request.id,request.version,request.lineId,request.quantity,request.kind,request.reason)};
+        case 'report':return {success:true,data:service.report(request.page,request.search,request.mode)};
         default:throw new Error('Unknown stock transfer action.');
       }
     }catch(error){return {success:false,error:error instanceof Error?error.message:'Stock transfer failed.'};}

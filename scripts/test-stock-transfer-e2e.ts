@@ -175,6 +175,18 @@ async function main() {
     assert.equal(await initializeDatabase(),true);
     eq(transfer.get(complete.id).status,'COMPLETED','restart preserves status');
     eq(stock(to.id),10,'restart preserves destination stock');
+    eq(transfer.report(1,complete.transferNumber,'HISTORY').total,1,'history report');
+    const reversed=transfer.reverse(complete.id,complete.version,'Physically returned all goods');
+    eq(reversed.status,'REVERSED','completed reversal');
+    eq(stock(from.id),25,'reversal restores source');
+    eq(stock(to.id),0,'reversal removes destination receipt');
+    assert.throws(()=>transfer.reverse(complete.id,complete.version,'Duplicate'),/version changed/);
+    const d2=transfer.create(input),c2=transfer.confirm(d2.id,d2.version),s2=transfer.dispatch(c2.id,c2.version);
+    eq(transfer.report(1,s2.transferNumber,'TRANSIT').items[0].inTransit,10,'transit report');
+    const issue=transfer.discrepancy(s2.id,s2.version,s2.lines[0].id,2,'SHORTAGE','Count mismatch');
+    eq(transfer.report(1,s2.transferNumber,'DISCREPANCY').total,1,'discrepancy report');
+    eq(stock(from.id),15,'discrepancy does not post stock');
+    assert.throws(()=>transfer.reverse(issue.id,issue.version,'Return'),/discrepancy/);
     console.log('Stock transfer backend integration PASS: '+passedAssertions+' counted checks plus rejection assertions');
   } finally {
     await closeDatabaseConnection();

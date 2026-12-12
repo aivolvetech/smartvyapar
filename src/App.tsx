@@ -1594,7 +1594,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
     const scopedCustomerAccounts = (route: DmsRouteId) => route === 'accounts-customer-ledger' || route === 'accounts-customer-outstanding';
     const bankingBranchProps = { readOnly: branchContext?.isAllBranches === true, scopeLabel: branchContext?.isAllBranches ? 'All Branches' : branchContext?.activeBranch?.name };
     const routeAvailable = canOpenRoute(dmsRoute) && !disabledFeatures.includes(feature) &&
-      (dmsRoute==='inventory-transfer' ? Boolean(branchContext && !branchContext.isAllBranches) && !disabledFeatures.includes('inventory') : inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute || scopedReportRoute || scopedCustomerAccounts(dmsRoute) || (!branchContext?.isAllBranches && scopedSalesRoute(dmsRoute))) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature));
+      (dmsRoute==='inventory-transfer' ? Boolean(branchContext) && !disabledFeatures.includes('inventory') : inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute || scopedReportRoute || scopedCustomerAccounts(dmsRoute) || (!branchContext?.isAllBranches && scopedSalesRoute(dmsRoute))) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature));
     const routeMeta = DMS_ROUTE_META[dmsRoute];
     const selfHeaderRoutes: DmsRouteId[] = [
       'dashboard',
@@ -1638,7 +1638,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
                 const entries = group.entries.filter(entry => {
                   const entryFeature = routeFeature(entry.id);
                   if (!canOpenRoute(entry.id) || disabledFeatures.includes(entryFeature)) return false;
-                  if(entry.id==='inventory-transfer')return Boolean(branchContext&&!branchContext.isAllBranches)&&!disabledFeatures.includes('inventory');
+                  if(entry.id==='inventory-transfer')return Boolean(branchContext)&&!disabledFeatures.includes('inventory');
                   if (!branchContext || branchContext.supportsLegacyOperations !== false) return true;
                   if (entry.id.startsWith('reports-') || ['companyProfile','companyWorkspace','branches','users','documents'].includes(entryFeature)) return true;
                   if (['purchases-all','purchases-draft','purchases-posted','purchases-cancelled','accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup'].includes(entry.id)) return true;
@@ -1797,7 +1797,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'inventory-adjustment' && (
             <InventoryModule initialPage="ADJUSTMENT" {...inventoryModuleProps} />
           )}
-          {dmsRoute==='inventory-transfer' && <StockTransferModule/>}
+          {dmsRoute==='inventory-transfer' && <StockTransferModule key={branchContext?.activeBranchId??'all'}/>}
           {dmsRoute === 'inventory-locations' && (
             <PendingModuleView title={routeMeta.label} description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
           )}

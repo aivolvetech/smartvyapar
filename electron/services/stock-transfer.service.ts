@@ -33,6 +33,13 @@ export class StockTransferService {
   if(!row||!this.branches.includes(row.branchId))throw new Error('Stock location is inactive or unavailable for transfer.');
   return row;
  }
+ private validatePair(src:Location,dst:Location){
+  if(src.branchId===dst.branchId)return;
+  const db=getDatabaseConnection();
+  const read=(id:string)=>db.prepare("SELECT upper(trim(COALESCE(json_extract(profile,'$.gstNumber'),''))) gst,trim(COALESCE(json_extract(profile,'$.stateCode'),'')) state FROM Branch WHERE id=? AND shopId=?").get(id,this.shopId) as {gst:string;state:string}|undefined;
+  const a=read(src.branchId),b=read(dst.branchId);
+  if(!a||!b||!/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(a.gst)||a.gst!==b.gst||a.state!==a.gst.slice(0,2)||b.state!==a.state)throw new Error('Cross-branch transfer requires matching explicit GSTIN and state codes. Separate tax/document workflow required otherwise.');
+ }
  private ledger(location:Location){return new InventoryTransactionRepository({branchIds:[location.branchId],writeBranchId:location.branchId,locationIds:[location.id],writeLocationId:location.id});}
  private product(id:string):ProductRow{
   const row=getDatabaseConnection().prepare(`SELECT p.id,p.productCode,p.name,p.cachedPurchasePrice,u.shortName uom,u.decimalAllowed,u.decimalPlaces
@@ -43,7 +50,7 @@ export class StockTransferService {
  private reason(value:string){if(typeof value!=='string'||!value.trim()||value.trim().length>500)throw new Error('Enter a reason of up to 500 characters.');return value.trim();}
  get(id:string){return this.repo.get(id);}
  list(page:number,search='',status=''){if(!Number.isSafeInteger(page)||page<1||page>100000)throw new Error('Invalid page.');if(typeof search!=='string'||search.length>200||!['','DRAFT','CONFIRMED','DISPATCHED','PARTIALLY_RECEIVED','COMPLETED','CANCELLED','REVERSED'].includes(status))throw new Error('Invalid filter.');return this.repo.list(page,search.trim(),status);}
- listLocations(){return getDatabaseConnection().prepare(`SELECT l.id,l.branchId,l.name,l.code FROM StockLocation l JOIN Branch b ON b.id=l.branchId AND b.shopId=l.shopId WHERE l.shopId=? AND l.id IN (SELECT value FROM json_each(?)) AND l.isActive=1 AND b.isActive=1 AND l.allowStockAdjustment=1 AND l.locationType IN ('GODOWN','WAREHOUSE','RETAIL_OUTLET','STORE','SHOWROOM','OTHER') ORDER BY l.name`).all(this.shopId,JSON.stringify(this.locations)) as import('../../shared/models/stock-transfer').TransferLocation[];}
+ listLocations(){return getDatabaseConnection().prepare(`SELECT l.id,l.branchId,b.name branchName,l.name,l.code FROM StockLocation l JOIN Branch b ON b.id=l.branchId AND b.shopId=l.shopId WHERE l.shopId=? AND l.id IN (SELECT value FROM json_each(?)) AND l.isActive=1 AND b.isActive=1 AND l.allowStockAdjustment=1 AND l.locationType IN ('GODOWN','WAREHOUSE','RETAIL_OUTLET','STORE','SHOWROOM','OTHER') ORDER BY l.name`).all(this.shopId,JSON.stringify(this.locations)) as import('../../shared/models/stock-transfer').TransferLocation[];}
  searchProducts(sourceId:string,search:string){const src=this.location(sourceId);if(typeof search!=='string'||search.length>200)throw new Error('Invalid search.');return getDatabaseConnection().prepare(`SELECT p.id,p.productCode,p.name,u.shortName uom,CASE WHEN u.decimalAllowed=1 THEN u.decimalPlaces ELSE 0 END decimalPlaces,COALESCE((SELECT SUM(t.quantity) FROM InventoryTransaction t WHERE t.shopId=? AND t.branchId=? AND t.stockLocationId=? AND t.productId=p.id),0) available FROM Product p JOIN UnitOfMeasure u ON u.id=p.primaryUnitId WHERE p.isActive=1 AND p.trackInventory=1 AND p.productType='GOODS' AND u.isActive=1 AND (instr(lower(p.productCode),lower(?))>0 OR instr(lower(p.name),lower(?))>0) ORDER BY p.productCode LIMIT 50`).all(this.shopId,src.branchId,src.id,search.trim(),search.trim()) as import('../../shared/models/stock-transfer').TransferProduct[];}
  private productStock(src:Location,id:string):TransferProduct{
   const p=this.product(id),decimalPlaces=p.decimalAllowed?p.decimalPlaces:0;
@@ -87,6 +94,7 @@ export class StockTransferService {
   return db.transaction(()=>{
    const old=this.checked(id,version,['DRAFT']),src=this.location(input.sourceLocationId),dst=this.location(input.destinationLocationId);
    if(src.id===dst.id)throw new Error('Source and destination must differ.');
+   this.validatePair(src,dst);
    const reason=this.reason(input.reason);
    this.repo.transition(id,version,'DRAFT');
    db.prepare('UPDATE StockTransfer SET sourceLocationId=?,destinationLocationId=?,reason=? WHERE id=? AND shopId=?').run(src.id,dst.id,reason,id,this.shopId);
@@ -101,6 +109,7 @@ export class StockTransferService {
   return db.transaction(()=>{
    const src=this.location(input.sourceLocationId),dst=this.location(input.destinationLocationId);
    if(src.id===dst.id)throw new Error('Source and destination must differ.');
+   this.validatePair(src,dst);
    if(!Array.isArray(input.lines)||!input.lines.length||input.lines.length>500)throw new Error('Select 1–500 product lines.');
    const reason=this.reason(input.reason),id=randomUUID(),now=new Date().toISOString();
    const number='ST-'+id.toUpperCase();
@@ -126,7 +135,7 @@ export class StockTransferService {
  confirm(id:string,version:number){
   return getDatabaseConnection().transaction(()=>{
    const t=this.checked(id,version,['DRAFT']);
-   this.location(t.destinationLocationId);this.validateStock(t,this.location(t.sourceLocationId));
+   const src=this.location(t.sourceLocationId);this.validatePair(src,this.location(t.destinationLocationId));this.validateStock(t,src);
    this.repo.transition(id,version,'CONFIRMED');this.repo.event(id,'CONFIRM',this.actor);
    return this.get(id);
   }).immediate();
@@ -135,7 +144,7 @@ export class StockTransferService {
   const db=getDatabaseConnection();
   return db.transaction(()=>{
    const t=this.checked(id,version,['CONFIRMED']),src=this.location(t.sourceLocationId);
-   this.location(t.destinationLocationId);this.validateStock(t,src);
+   this.validatePair(src,this.location(t.destinationLocationId));this.validateStock(t,src);
    const ledger=this.ledger(src);
    for(const line of t.lines){
     const cost=ledger.averageCost(this.shopId,line.productId)??this.product(line.productId).cachedPurchasePrice;
@@ -165,6 +174,42 @@ export class StockTransferService {
    }
    const remaining=this.get(id).lines.some(l=>round(l.quantity-l.received,l.decimalPlaces)>0);
    this.repo.transition(id,version,remaining?'PARTIALLY_RECEIVED':'COMPLETED');
+   return this.get(id);
+  }).immediate();
+ }
+ report(page:number,search:string,mode:string){
+  if(!Number.isSafeInteger(page)||page<1||page>100000||typeof search!=='string'||search.length>200||!['TRANSIT','HISTORY','DISCREPANCY'].includes(mode))throw new Error('Invalid report filter.');
+  return this.repo.report(page,search.trim(),mode);
+ }
+ discrepancy(id:string,version:number,lineId:string,quantity:number,kind:string,reason:string){
+  return getDatabaseConnection().transaction(()=>{
+   const t=this.checked(id,version,['DISPATCHED','PARTIALLY_RECEIVED']),line=t.lines.find(l=>l.id===lineId);
+   if(!line||!['SHORTAGE','DAMAGE'].includes(kind))throw new Error('Invalid discrepancy.');
+   const amount=qty(quantity,line.decimalPlaces);
+   if(amount>round(line.quantity-line.received,line.decimalPlaces))throw new Error('Discrepancy exceeds in-transit quantity.');
+   const message=this.reason(reason);
+   this.repo.transition(id,version,t.status);
+   this.repo.event(id,'DISCREPANCY',this.actor,JSON.stringify({lineId,productCode:line.productCode,quantity:amount,uom:line.uom,kind,reason:message}));
+   return this.get(id);
+  }).immediate();
+ }
+ reverse(id:string,version:number,reason:string){
+  const db=getDatabaseConnection();
+  return db.transaction(()=>{
+   const t=this.checked(id,version,['DISPATCHED','PARTIALLY_RECEIVED','COMPLETED']),message=this.reason(reason);
+   const src=this.location(t.sourceLocationId),dst=this.location(t.destinationLocationId);
+   this.validatePair(src,dst);
+   if(t.events.some(e=>e.action==='DISCREPANCY'))throw new Error('Reported discrepancy requires settlement before reversal. Settlement is not yet supported.');
+   const sourceLedger=this.ledger(src),destLedger=this.ledger(dst);
+   for(const line of t.lines){
+    if(!line.dispatchTransactionId||line.unitCost===null)throw new Error('Missing dispatch history.');
+    if(round(destLedger.currentStock(this.shopId,line.productId,dst.id),6)<round(line.received,line.decimalPlaces))throw new Error('Insufficient destination stock for reversal: '+line.productCode);
+    const receipts=db.prepare('SELECT r.inventoryTransactionId id,r.quantity FROM StockTransferReceiptLine r JOIN StockTransferEvent e ON e.id=r.eventId WHERE r.lineId=? AND e.transferId=?').all(line.id,id) as {id:string;quantity:number}[];
+    if(round(receipts.reduce((n,r)=>n+r.quantity,0),line.decimalPlaces)!==round(line.received,line.decimalPlaces))throw new Error('Receipt history mismatch.');
+    for(const r of receipts)destLedger.create({shopId:this.shopId,productId:line.productId,stockLocationId:dst.id,requiredCapability:'allowStockAdjustment',transactionType:'REVERSAL',quantity:-r.quantity,unitCost:line.unitCost,referenceType:'STOCK_TRANSFER',referenceId:id,referenceNumber:t.transferNumber,sourceTransactionId:r.id,reversalOfTransactionId:r.id,reasonCode:'TRANSFER_REVERSAL',notes:message});
+    sourceLedger.create({shopId:this.shopId,productId:line.productId,stockLocationId:src.id,requiredCapability:'allowStockAdjustment',transactionType:'REVERSAL',quantity:line.quantity,unitCost:line.unitCost,referenceType:'STOCK_TRANSFER',referenceId:id,referenceNumber:t.transferNumber,sourceTransactionId:line.dispatchTransactionId,reversalOfTransactionId:line.dispatchTransactionId,reasonCode:'TRANSFER_REVERSAL',notes:message});
+   }
+   this.repo.transition(id,version,'REVERSED');this.repo.event(id,'REVERSE',this.actor,message);
    return this.get(id);
   }).immediate();
  }

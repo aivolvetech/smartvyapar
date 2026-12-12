@@ -9,8 +9,18 @@ export class StockTransferRepository {
   const from=`FROM StockTransfer t JOIN StockLocation s ON s.id=t.sourceLocationId JOIN StockLocation d ON d.id=t.destinationLocationId WHERE ${where}`;
   const args=[this.shopId,scope,scope,status,status,search,search,search,search];
   const total=(db.prepare(`SELECT COUNT(*) n ${from}`).get(...args) as {n:number}).n;
-  const items=db.prepare(`SELECT t.id,t.transferNumber,s.name sourceName,d.name destinationName,t.status,t.createdAt,t.version,(SELECT COUNT(*) FROM StockTransferLine l WHERE l.transferId=t.id) lineCount ${from} ORDER BY t.createdAt DESC,t.id DESC LIMIT 25 OFFSET ?`).all(...args,(page-1)*25) as import('../../../shared/models/stock-transfer').TransferListRow[];
+  const items=db.prepare(`SELECT t.id,t.transferNumber,s.name sourceName,d.name destinationName,(SELECT name FROM Branch WHERE id=s.branchId) sourceBranch,(SELECT name FROM Branch WHERE id=d.branchId) destinationBranch,t.status,t.createdAt,t.version,(SELECT COUNT(*) FROM StockTransferLine l WHERE l.transferId=t.id) lineCount ${from} ORDER BY t.createdAt DESC,t.id DESC LIMIT 25 OFFSET ?`).all(...args,(page-1)*25) as import('../../../shared/models/stock-transfer').TransferListRow[];
   return {items,total,page};
+ }
+ report(page:number,search:string,mode:string):import('../../../shared/models/stock-transfer').TransferReport{
+  const db=getDatabaseConnection(),scope=JSON.stringify(this.locations);
+  const where="t.shopId=? AND t.sourceLocationId IN (SELECT value FROM json_each(?)) AND t.destinationLocationId IN (SELECT value FROM json_each(?)) AND (?='' OR instr(lower(l.productCode),lower(?))>0 OR instr(lower(t.transferNumber),lower(?))>0 OR instr(lower(sb.name),lower(?))>0 OR instr(lower(db.name),lower(?))>0 OR instr(lower(s.name),lower(?))>0 OR instr(lower(d.name),lower(?))>0)";
+  const from="FROM StockTransferLine l JOIN StockTransfer t ON t.id=l.transferId JOIN StockLocation s ON s.id=t.sourceLocationId JOIN StockLocation d ON d.id=t.destinationLocationId JOIN Branch sb ON sb.id=s.branchId JOIN Branch db ON db.id=d.branchId WHERE "+where+(mode==='TRANSIT'?" AND t.status IN ('DISPATCHED','PARTIALLY_RECEIVED') AND l.quantity>COALESCE((SELECT SUM(r.quantity) FROM StockTransferReceiptLine r WHERE r.lineId=l.id),0)":mode==='DISCREPANCY'?" AND EXISTS(SELECT 1 FROM StockTransferEvent e WHERE e.transferId=t.id AND e.action='DISCREPANCY' AND json_extract(e.reason,'$.lineId')=l.id)":"");
+  const args=[this.shopId,scope,scope,search,search,search,search,search,search,search];
+  const received="COALESCE((SELECT SUM(r.quantity) FROM StockTransferReceiptLine r WHERE r.lineId=l.id),0)";
+  const total=(db.prepare("SELECT COUNT(*) n "+from).get(...args) as {n:number}).n;
+  const items=db.prepare("SELECT t.id,t.transferNumber,t.status,sb.name sourceBranch,db.name destinationBranch,s.name sourceName,d.name destinationName,l.productCode,l.uom,l.quantity,"+received+" received,CASE WHEN t.status IN ('DISPATCHED','PARTIALLY_RECEIVED') THEN ROUND(l.quantity-"+received+",l.decimalPlaces) ELSE 0 END inTransit,(SELECT COUNT(*) FROM StockTransferEvent e WHERE e.transferId=t.id AND e.action='DISCREPANCY' AND json_extract(e.reason,'$.lineId')=l.id) discrepancyCount "+from+" ORDER BY t.createdAt DESC,t.id,l.id LIMIT 25 OFFSET ?").all(...args,(page-1)*25) as import('../../../shared/models/stock-transfer').TransferReport['items'];
+  return {total,page,items};
  }
  get(id:string):TransferDetail{
   const db=getDatabaseConnection();
