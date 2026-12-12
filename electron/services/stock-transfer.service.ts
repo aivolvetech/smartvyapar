@@ -58,7 +58,8 @@ export class StockTransferService {
  csv(sourceId:string,csv:string):TransferCsvResult{
   const src=this.location(sourceId),db=getDatabaseConnection(),seen=new Set<string>();
   return {rows:parseQuickSalesCsv(csv).map(row=>{
-   if(row.error)return row;
+   const parsed={rowNumber:row.rowNumber,productCode:row.productCode,quantity:row.quantity};
+   if(row.error)return {...parsed,error:row.error};
    try{
     const matches=db.prepare('SELECT id FROM Product WHERE normalizedProductCode=? LIMIT 2').all(row.productCode.trim().toLowerCase().replace(/\s+/g,' ')) as {id:string}[];
     if(matches.length!==1)throw new Error('Product code not found or ambiguous.');
@@ -66,8 +67,8 @@ export class StockTransferService {
     qty(Number(row.quantity),product.decimalPlaces);
     if(seen.has(product.id))throw new Error('Duplicate product in CSV; combine quantities and retry.');
     seen.add(product.id);
-    return {...row,product};
-   }catch(error){return {...row,error:error instanceof Error?error.message:'Invalid product.'};}
+    return {...parsed,product};
+   }catch(error){return {...parsed,error:error instanceof Error?error.message:'Invalid product.'};}
   })};
  }
  private insertLines(id:string,input:TransferInput){

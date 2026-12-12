@@ -132,6 +132,8 @@ async function main() {
     const csv=transfer.csv(from.id,'ProductCode,Quantity\nSKU-LOC-1,10\nUNKNOWN,2\nSKU-LOC-1,3\nSKU-LOC-1,0');
     eq(csv.rows.filter(r=>!r.error&&r.product).length,1,'CSV accepts valid rows only');
     eq(csv.rows.filter(r=>r.error).length,3,'CSV unknown duplicate zero rejected');
+    eq(csv.rows.filter(r=>r.error&&r.product).length,0,'invalid CSV rows never expose product DTO');
+    eq(csv.rows.find(r=>!r.error)?.product?.available,25,'valid CSV row includes source stock');
     assert.throws(()=>transfer.csv(from.id,'Bad,Header\nSKU-LOC-1,1'),/columns/);
     assert.throws(()=>new StockTransferService(shop.id,{...scope,locationIds:[to.id]},actor).csv(from.id,'ProductCode,Quantity\nSKU-LOC-1,1'),/not authorized/);
     const original=transfer.create({...input,lines:[{productId:prod.id,quantity:8}]});
