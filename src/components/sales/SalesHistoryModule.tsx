@@ -539,7 +539,7 @@ export default function SalesHistoryModule({
 
       {/* Invoice Detail Modal */}
       <Modal
-        open={Boolean(selectedInvoice)}
+        open={Boolean(selectedInvoice) && !receivePaymentInvoiceId}
         title={selectedInvoice ? `Invoice Details · ${selectedInvoice.invoiceNumber || selectedInvoice.draftReference}` : 'Invoice Details'}
         onClose={() => setSelectedInvoice(null)}
         maxWidth={880}
@@ -812,6 +812,7 @@ export default function SalesHistoryModule({
       {receivePaymentInvoiceId && (
         <ReceivePaymentModal
           invoiceId={receivePaymentInvoiceId}
+          shopId={shopId}
           onClose={() => setReceivePaymentInvoiceId(null)}
           onSaved={() => {
             setReceivePaymentInvoiceId(null);

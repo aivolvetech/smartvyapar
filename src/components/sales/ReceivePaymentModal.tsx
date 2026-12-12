@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Modal, Button, ErrorState, LoadingState, Input, Select } from '../ui';
 import UPIQRCode from '../pos/UPIQRCode';
 
 interface Props {
   invoiceId: string;
+  shopId?: string;
   onClose: () => void;
   onSaved: () => void;
 }
 
-export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Props) {
+export default function ReceivePaymentModal({ invoiceId, shopId, onClose, onSaved }: Props) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState('');
   const [invoice, setInvoice] = useState<any>(null);
   const [shop, setShop] = useState<any>(null);
@@ -22,9 +25,12 @@ export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Pro
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setError('');
+    setInvoice(null);
     const loadData = async () => {
       try {
-        const invRes = await (window as any).smartVyapar.getPOSDraft(invoiceId);
+        const invRes = await (window as any).smartVyapar.getPOSDraft(invoiceId, shopId);
         if (!invRes.success) {
           if (active) setError(invRes.error || 'Failed to load invoice.');
           return;
@@ -44,26 +50,21 @@ export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Pro
         }
       } catch (err: any) {
         if (active) setError(err.message || 'Error loading outstanding details.');
+      } finally {
+        if (active) setLoading(false);
       }
     };
     loadData();
     return () => {
       active = false;
     };
-  }, [invoiceId]);
+  }, [invoiceId, shopId]);
 
-  if (loading) {
-    return (
-      <div className="modal-backdrop">
-        <div className="modal-content" style={{ maxWidth: '400px' }}>
-          <h4>Loading Outstanding Details...</h4>
-          {error && <div className="inline-error">{error}</div>}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
-            <button className="app-btn" onClick={onClose}>Close</button>
-          </div>
-        </div>
-      </div>
-    );
+  if (loading || !invoice) {
+    return <Modal open title="Receive Outstanding Payment" maxWidth={450} onClose={onClose}>
+      {loading ? <LoadingState message="Loading outstanding details…" /> : <ErrorState message={error || 'Invoice details unavailable.'} />}
+      <Button onClick={onClose}>Close</Button>
+    </Modal>;
   }
 
   const outstanding = invoice.outstandingAmount || 0;
@@ -83,6 +84,7 @@ export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Pro
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
     setError('');
 
     if (amount <= 0 || isNaN(amount)) {
@@ -105,6 +107,7 @@ export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Pro
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const payload: any = {
@@ -130,6 +133,7 @@ export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Pro
     } catch (err: any) {
       setError(err.message || 'Error communicating with background service.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -137,15 +141,10 @@ export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Pro
   const isInvalid = amount <= 0 || amount > outstanding + 0.001 || (isUpi && (!hasMerchantUpi || !upiConfirmed));
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal-content" style={{ maxWidth: '450px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h3 style={{ margin: 0 }}>Receive Outstanding Payment</h3>
-          <button className="app-btn-icon" onClick={onClose} disabled={saving}>✕</button>
-        </div>
+    <Modal open title="Receive Outstanding Payment" maxWidth={450} dismissible={!saving} onClose={()=>{if(!savingRef.current)onClose();}}>
 
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          {error && <div className="inline-error">{error}</div>}
+          <ErrorState message={error} />
 
           <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
             <div className="info-row"><span className="info-key">Invoice / Ref</span><span className="info-val" style={{ fontWeight: 600 }}>{invoice.invoiceNumber || invoice.draftReference}</span></div>
@@ -158,11 +157,10 @@ export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Pro
 
           <div className="form-group">
             <label htmlFor="rpm-amount">Payment Amount (Rs) <span style={{ color: 'var(--danger-color)' }}>*</span></label>
-            <input
+            <Input
               id="rpm-amount"
               type="number"
               step="0.01"
-              className="form-input"
               value={amount === 0 ? '' : amount}
               onChange={(e) => {
                 const val = parseFloat(e.target.value);
@@ -177,9 +175,8 @@ export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Pro
 
           <div className="form-group">
             <label htmlFor="rpm-mode">Payment Mode <span style={{ color: 'var(--danger-color)' }}>*</span></label>
-            <select
+            <Select
               id="rpm-mode"
-              className="form-input"
               value={paymentMode}
               onChange={(e) => {
                 setPaymentMode(e.target.value as any);
@@ -191,15 +188,14 @@ export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Pro
               <option value="UPI">UPI (Offline QR)</option>
               <option value="CARD">CARD (POS Device)</option>
               <option value="BANK_TRANSFER">BANK TRANSFER</option>
-            </select>
+            </Select>
           </div>
 
           <div className="form-group">
             <label htmlFor="rpm-ref">Reference / Transaction Number {paymentMode !== 'CASH' && <span style={{ color: 'var(--danger-color)' }}>*</span>}</label>
-            <input
+            <Input
               id="rpm-ref"
               type="text"
-              className="form-input"
               value={referenceNumber}
               onChange={(e) => setReferenceNumber(e.target.value)}
               placeholder={isUpi ? 'Enter UTR number' : paymentMode === 'CARD' ? 'Card Transaction ID' : paymentMode === 'BANK_TRANSFER' ? 'IMPS/NEFT Ref Number' : 'Optional receipt memo'}
@@ -239,13 +235,12 @@ export default function ReceivePaymentModal({ invoiceId, onClose, onSaved }: Pro
           )}
 
           <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
-            <button type="button" className="app-btn" onClick={onClose} disabled={saving}>Cancel</button>
-            <button type="submit" className="app-btn btn-primary" disabled={saving || isInvalid}>
+            <Button type="button" onClick={onClose} disabled={saving}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={saving || isInvalid}>
               {saving ? 'Processing...' : 'Record Receipt'}
-            </button>
+            </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }
