@@ -16,7 +16,7 @@ export const document = (label: string): ReportColumn => ({ key: 'document', lab
 export const status: ReportColumn = { key: 'status', label: 'Status', format: 'status' };
 export const cashMetric = (key: string, label: string) => ({ key, label, format: 'money' as const });
 export const countMetric = (key: string, label: string) => ({ key, label, format: 'quantity' as const });
-export const sum = (field: string) => `ROUND(SUM(ROUND(${field} * 100)), 0) / 100.0`;
+export const sum = (field: string) => `ROUND(SUM(ROUND((${field}) * 100)), 0) / 100.0`;
 export const dateRange = (field: string) => `(@dateFrom IS NULL OR ${field} >= @dateFrom)
   AND (@dateTo IS NULL OR ${field} < date(@dateTo, '+1 day'))`;
 export const search = (...fields: string[]) =>

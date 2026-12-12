@@ -1,3 +1,4 @@
+import { sum as reportMoneySum } from '../electron/database/repositories/report-queries';
 import './mock-electron';
 import { manageCustomRoles } from '../electron/services/feature-control.service';
 import assert from 'node:assert/strict';
@@ -194,6 +195,12 @@ async function main() {
     assert(!salesSheet.includes(a.detail.invoice.invoiceNumber!));
     assert.equal(XLSX.utils.sheet_to_json<Record<string, unknown>>(sheets.STOCK_SNAPSHOT)
       .find(row => row['Product Code'] === product.productCode)?.['Current Stock'], 20);
+    // Verify expression precedence independently of report fixtures.
+    const moneyCheck=getDatabaseConnection().prepare(`SELECT ${reportMoneySum('debit-credit')} AS balance,${reportMoneySum('cgst+sgst+igst')} AS tax FROM (SELECT 354.25 debit, 50.10 credit, 9.12 cgst, 9.12 sgst, 0 igst)`).get() as {balance:number;tax:number};
+    assert.equal(moneyCheck.balance,304.15);
+    assert.equal(moneyCheck.tax,18.24);
+    const negativeCheck=getDatabaseConnection().prepare(`SELECT ${reportMoneySum('gross-returned')} AS net FROM (SELECT 0 gross, 12.34 returned)`).get() as {net:number};
+    assert.equal(negativeCheck.net,-12.34);
     const reports = new ReportWorkspaceRepository(b.scope);
     const salesQuery = { report: 'sales', view: 'invoice' } as const;
     assert.equal(reports.read(shop.id, date, salesQuery).totalRows, 1);
