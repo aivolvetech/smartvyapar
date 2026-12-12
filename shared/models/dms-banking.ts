@@ -14,6 +14,7 @@ export interface BankingWorkspace {
   suppliers: { id: string; name: string; outstanding: number }[];
   movements: {
     id: string; account: string; source: string; transactionDate: string; mode: BankMode; amountPaise: number;
-    reference?: string; displayReference?: string; salesReturnId?: string; reversalOf?: string; reversed: number; reconciledAt?: string; recordedBy: string;
+    reference?: string; displayReference?: string; salesReturnId?: string; reversalOf?: string; reversed: number; reconciledAt?: string; reconciledBy?: string; recordedBy: string;
+    reason?:string; reversedBy?:string; reversedDate?:string; reversalReason?:string;
   }[];
 }

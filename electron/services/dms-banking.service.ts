@@ -145,21 +145,40 @@ export class DmsBankingService {
           if ((movement.paymentId || movement.customerReceiptId) && scope.customerBalances === false) {
             throw new Error('Customer balance access is required.');
           }
-          const reason = request.reason.trim();
-          if (!reason) throw new Error('Enter a reversal reason.');
+          const reason = typeof request.reason === 'string' ? request.reason.trim() : '';
+          if (!reason || reason.length > 500) throw new Error('Enter a reversal reason of up to 500 characters.');
           const reversalId = randomUUID();
-          if (movement.paymentId) this.sales.reverseDmsReceipt(movement.paymentId, reason);
+          if (movement.paymentId) {
+            const source = db.prepare(`SELECT p.amount, p.status, p.paymentMode, i.customerId, c.isWalkIn
+              FROM SalesPayment p JOIN SalesInvoice i ON i.id=p.salesInvoiceId
+              JOIN Customer c ON c.id=i.customerId AND c.shopId=i.shopId
+              WHERE p.id=? AND i.shopId=? AND i.branchId=? AND i.status='POSTED'`)
+              .get(movement.paymentId,shop.id,writeBranch) as {amount:number;status:string;paymentMode:string;customerId:string;isWalkIn:number}|undefined;
+            if(!source || source.status!=='CAPTURED' || source.paymentMode==='CREDIT' || source.isWalkIn ||
+               movement.amountPaise<=0 || Math.round(source.amount*100)!==movement.amountPaise)
+              throw new Error('The bank receipt does not match an eligible customer invoice payment. Review the original sale before reversing.');
+            const receipt = db.prepare(`SELECT COUNT(*) n FROM CustomerLedgerEntry WHERE shopId=? AND branchId=? AND customerId=?
+               AND referenceType='SALES_PAYMENT' AND referenceId=? AND entryType='RECEIPT'
+               AND ROUND(creditAmount*100)=? AND debitAmount=0`)
+              .get(shop.id,writeBranch,source.customerId,movement.paymentId,movement.amountPaise) as {n:number};
+            if(receipt.n!==1)throw new Error('The original customer receipt ledger entry could not be verified. No reversal was recorded.');
+            this.sales.reverseDmsReceipt(movement.paymentId, reason);
+          }
           if (movement.customerReceiptId) {
             const ledger = new CustomerLedgerRepository(this.branchScope);
             const receipt = ledger.findById(movement.customerReceiptId);
-            if (!receipt || receipt.shopId !== shop.id) throw new Error('Customer receipt is unavailable.');
+            if (!receipt || receipt.shopId !== shop.id || receipt.entryType !== 'RECEIPT' || movement.amountPaise<=0 || Math.round(receipt.creditAmount*100)!==movement.amountPaise || receipt.debitAmount!==0) throw new Error('The customer receipt does not match this bank movement. No reversal was recorded.');
             ledger.create({ customerId: receipt.customerId, shopId: shop.id, entryType: 'RECEIPT_REVERSAL',
               referenceType: 'BANK_MOVEMENT', referenceId: reversalId, referenceNumber: receipt.referenceNumber,
               debitAmount: receipt.creditAmount, occurredAt: now, notes: reason });
           }
-          if (movement.supplierId) this.ledger.create({ supplierId: movement.supplierId, shopId: shop.id,
+          if (movement.supplierId) {
+            if(movement.amountPaise>=0)throw new Error('Invalid supplier payment direction.');
+            this.assertSupplierMovement(movement.id,shop.id,movement.supplierId,writeBranch!,-movement.amountPaise/100,false);
+            this.ledger.create({ supplierId: movement.supplierId, shopId: shop.id,
             entryType: 'ADJUSTMENT', referenceType: 'BANK_MOVEMENT', referenceId: reversalId,
             creditAmount: -movement.amountPaise / 100, occurredAt: now, notes: `Payment reversal: ${reason}` });
+          }
           db.prepare(`INSERT INTO BankMovement (id, accountId, mode, amountPaise, transactionDate, reversalOf, recordedBy, reason, branchId)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(reversalId, movement.accountId, movement.mode,
             -movement.amountPaise, now.slice(0, 10), movement.id, actor, reason, writeBranch);
@@ -200,11 +219,14 @@ export class DmsBankingService {
       FROM Supplier s JOIN SupplierLedgerEntry l ON l.supplierId = s.id WHERE l.shopId = ? AND l.branchId IN (SELECT value FROM json_each(?))
       GROUP BY s.id HAVING outstanding > 0 ORDER BY s.name`).all(shopId, branchIds) as BankingWorkspace['suppliers'];
     const movements = db.prepare(`${visible} SELECT m.id, m.transactionDate, m.mode, m.amountPaise, m.reference, m.salesReturnId,
-      m.reversalOf, m.reconciledAt, m.recordedBy, COALESCE(m.reference, sr.refundReference) AS displayReference,
+      m.reversalOf, m.reconciledAt, m.reconciledBy, m.recordedBy, m.reason,
+      r.recordedBy AS reversedBy, r.transactionDate AS reversedDate, r.reason AS reversalReason,
+      COALESCE(m.reference, sr.refundReference) AS displayReference,
       a.name AS account, COALESCE(i.invoiceNumber, s.name, sr.returnNumber, c.name, 'Reversal') AS source,
       EXISTS (SELECT 1 FROM BankMovement r WHERE r.reversalOf = m.id) AS reversed
       FROM BankMovement m JOIN BankAccount a ON a.id = m.accountId
       LEFT JOIN SalesPayment p ON p.id = m.paymentId LEFT JOIN SalesInvoice i ON i.id = p.salesInvoiceId AND i.branchId=m.branchId AND i.shopId=a.shopId
+      LEFT JOIN BankMovement r ON r.reversalOf=m.id AND r.accountId=m.accountId AND r.branchId=m.branchId
       LEFT JOIN Supplier s ON s.id = m.supplierId LEFT JOIN SalesReturn sr ON sr.id = m.salesReturnId AND sr.branchId=m.branchId AND sr.shopId=a.shopId
       LEFT JOIN CustomerLedgerEntry receipt ON receipt.id = m.customerReceiptId AND receipt.branchId=m.branchId AND receipt.shopId=a.shopId
       LEFT JOIN Customer c ON c.id = receipt.customerId

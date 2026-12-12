@@ -126,8 +126,25 @@ async function main() {
     const outstanding = (scope: typeof a.scope) => new AccountsRepository(scope).read(shop.id, { party: 'customer', partyId: customer.id }).balances.find(row => row.id === customer.id)!.balance;
     assert.equal(outstanding(a.scope), a.detail.invoice.grandTotal);
     assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal - 50);
-    bank.run({ action: 'reverse', id: received.movements[0].id, reason: 'Payment returned' }, 'owner');
+    const receiptMovement=received.movements.find(m=>m.source===b.detail.invoice.invoiceNumber&&m.amountPaise===5000)!;
+    assert.ok(receiptMovement);
+    const reconciled=bank.run({action:'reconcile',id:receiptMovement.id},'owner');
+    assert.equal(reconciled.accounts.find(a=>a.id===account.id)?.balancePaise,5000);
+    assert.equal(reconciled.movements.find(m=>m.id===receiptMovement.id)?.reconciledBy,'owner');
+    assert.equal(outstanding(b.scope),b.detail.invoice.grandTotal-50);
+    assert.throws(()=>bank.run({action:'reconcile',id:receiptMovement.id},'owner'),/already reconciled/);
+    assert.throws(()=>bank.run({action:'reverse',id:receiptMovement.id,reason:'  '},'owner'),/reason/);
+    const reversed=bank.run({ action: 'reverse', id: receiptMovement.id, reason: 'Payment returned' }, 'owner');
     assert.equal(outstanding(b.scope), b.detail.invoice.grandTotal);
+    assert.equal(reversed.accounts.find(a=>a.id===account.id)?.balancePaise,0);
+    assert.equal(reversed.movements.find(m=>m.id===receiptMovement.id)?.reversalReason,'Payment returned');
+    assert.equal(reversed.movements.find(m=>m.id===receiptMovement.id)?.reversedBy,'owner');
+    assert.equal(reversed.movements.filter(m=>m.reversalOf===receiptMovement.id).length,1);
+    const revertedInvoice=getDatabaseConnection().prepare('SELECT paidAmount,outstandingAmount,paymentStatus FROM SalesInvoice WHERE id=?').get(b.detail.invoice.id) as {paidAmount:number;outstandingAmount:number;paymentStatus:string};
+    assert.equal(revertedInvoice.paidAmount,0);
+    assert.equal(revertedInvoice.outstandingAmount,b.detail.invoice.grandTotal);
+    assert.equal(revertedInvoice.paymentStatus,'UNPAID');
+    assert.throws(()=>bank.run({action:'reverse',id:receiptMovement.id,reason:'Duplicate'},'owner'),/already reversed/);
 
     const returns = new SalesReturnService(b.scope);
     const input = {

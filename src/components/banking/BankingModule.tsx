@@ -1,8 +1,8 @@
 import type { Capability } from '../../../shared/models/feature-control';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { BANK_MODES, BankingRequest, BankingWorkspace, BankMode } from '../../../shared/models/dms-banking';
-import { Button, ErrorState, FormField, FormSection, Input, LoadingState, Select, StatusBadge, Tabs, formatDateDisplay } from '../ui';
+import { Button, ErrorState, FormField, FormSection, Input, LoadingState, Modal, Select, StatusBadge, Tabs, formatDateDisplay, formatDateTimeDisplay } from '../ui';
 
 const money = (value: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(value);
 
@@ -47,8 +47,16 @@ export default function BankingModule({
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [reversal, setReversal] = useState<{ id: string; reason: string }>();
+  const [reconcile,setReconcile]=useState<string>();
+  const [confirmed,setConfirmed]=useState(false);
+  const [audit,setAudit]=useState<string>();
+  const requestLock=useRef(false);
+  const selectedMovement=data?.movements.find(m=>m.id===(reversal?.id??reconcile??audit));
+  const closeAction=()=>{if(requestLock.current)return;setReversal(undefined);setReconcile(undefined);setAudit(undefined);setConfirmed(false);setError('');};
 
   async function send(request: BankingRequest) {
+    if(requestLock.current)return;
+    requestLock.current=true;
     setBusy(true);
     setFeedback('');
     setError('');
@@ -57,6 +65,8 @@ export default function BankingModule({
       if (!result.success || !result.data) throw new Error(result.error || 'Banking action failed.');
       setData(result.data);
       if (request.action === 'reverse') setReversal(undefined);
+      if (request.action === 'reconcile') setReconcile(undefined);
+      setConfirmed(false);
       if (request.action !== 'list') setFeedback({
         account: 'Account created.', payment: 'Manual payment recorded.', reconcile: 'Transaction marked reconciled.',
         reverse: 'Reversal recorded.',
@@ -64,6 +74,7 @@ export default function BankingModule({
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
+      requestLock.current=false;
       setBusy(false);
     }
   }
@@ -160,19 +171,31 @@ export default function BankingModule({
           <td className="sv-num"><strong>{money(movement.amountPaise / 100)}</strong></td><td>{movement.displayReference ?? movement.reference}</td><td>{movement.recordedBy}</td>
           <td><StatusBadge status={movement.reversalOf ? 'REVERSAL' : movement.reversed ? 'REVERSED' : movement.reconciledAt ? 'RECONCILED' : 'RECORDED'} /></td>
           <td>{!movement.reversalOf && !movement.reversed && <div style={{ display: 'flex', gap: 6 }}>
-            {canReconcile && !movement.reconciledAt && <Button size="sm" disabled={busy} onClick={() => void send({ action: 'reconcile', id: movement.id })}>Reconcile</Button>}
-            {canReverse && !movement.salesReturnId && <Button size="sm" variant="danger" disabled={busy} onClick={() => setReversal({ id: movement.id, reason: '' })}>Reverse</Button>}
-          </div>}</td>
+            {canReconcile && !movement.reconciledAt && <Button size="sm" disabled={busy} onClick={() => {setError('');setConfirmed(false);setReconcile(movement.id);}}>Reconcile</Button>}
+            {canReverse && !movement.salesReturnId && <Button size="sm" variant="danger" disabled={busy} onClick={() => {setError('');setConfirmed(false);setReversal({ id: movement.id, reason: '' });}}>Reverse</Button>}
+          </div>}<Button size="sm" disabled={busy} onClick={()=>{setError('');setAudit(movement.id);}}>Details</Button></td>
         </tr>)}</tbody></table></div>
-        {reversal && <form onSubmit={event => {
-          event.preventDefault();
-          void send({ action: 'reverse', id: reversal.id, reason: reversal.reason });
-        }}>
-          <label>Reversal reason <Input required value={reversal.reason}
-            onChange={event => setReversal({ ...reversal, reason: event.target.value })} /></label>
-          <button type="submit" disabled={busy || !reversal.reason.trim()}>Confirm Reversal</button>
-          <button type="button" disabled={busy} onClick={() => setReversal(undefined)}>Cancel</button>
-        </form>}
+        {(reversal||reconcile||audit)&&selectedMovement&&<Modal open title={reversal?'Reverse Transaction':reconcile?'Confirm Reconciliation':'Transaction Audit Details'} maxWidth={540} dismissible={!busy} onClose={closeAction}>
+          <ErrorState message={error}/>
+          <div className="sv-card" style={{display:'grid',gap:8,marginBottom:14}}>
+            <div><strong>Source:</strong> {selectedMovement.source}</div>
+            <div><strong>Account:</strong> {selectedMovement.account}</div>
+            <div><strong>Amount:</strong> {money(selectedMovement.amountPaise/100)}</div>
+            <div><strong>Mode:</strong> {selectedMovement.mode}</div>
+            <div><strong>Reference:</strong> {selectedMovement.displayReference??selectedMovement.reference??'—'}</div>
+            <div><strong>Transaction date:</strong> {formatDateDisplay(selectedMovement.transactionDate)}</div>
+            <div><strong>Recorded by:</strong> {selectedMovement.recordedBy}</div>
+            {selectedMovement.reconciledAt&&<div><strong>Reconciled:</strong> {selectedMovement.reconciledBy||'—'} · {formatDateTimeDisplay(selectedMovement.reconciledAt)}</div>}
+            {selectedMovement.reversed&&<><div><strong>Reversed by:</strong> {selectedMovement.reversedBy||'—'}</div><div><strong>Reversal date:</strong> {formatDateDisplay(selectedMovement.reversedDate||'')}</div><div><strong>Reason:</strong> {selectedMovement.reversalReason||'—'}</div></>}
+            {selectedMovement.reversalOf&&<><div><strong>Original movement:</strong> {selectedMovement.reversalOf}</div><div><strong>Reason:</strong> {selectedMovement.reason||'—'}</div></>}
+          </div>
+          {reconcile&&<><p>Verify this entry against the bank statement or cash records. Reconciliation does not change bank balances or customer/supplier outstanding.</p><label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> I verified this transaction against the actual records.</label></>}
+          {reversal&&<><div className="sv-alert">This creates an opposite bank movement and reverses the linked financial effects. The original record is retained. It does not initiate an external bank refund.</div><FormField label="Reversal reason" required><Input value={reversal.reason} disabled={busy} maxLength={500} onChange={e=>setReversal({...reversal,reason:e.target.value})}/></FormField><label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> I confirm the original transaction must be reversed.</label></>}
+          <div className="sv-page-actions" style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:16}}><Button disabled={busy} onClick={closeAction}>{audit?'Close':'Cancel'}</Button>
+            {reconcile&&<Button variant="primary" disabled={busy||!confirmed||!canReconcile} onClick={()=>void send({action:'reconcile',id:reconcile})}>Confirm Reconciliation</Button>}
+            {reversal&&<Button variant="danger" disabled={busy||!confirmed||!reversal.reason.trim()||!canReverse} onClick={()=>void send({action:'reverse',id:reversal.id,reason:reversal.reason})}>Confirm Reversal</Button>}
+          </div>
+        </Modal>}
         {!data.movements.length && <p>No bank or cash movements recorded.</p>}
       </>}
     </div>
