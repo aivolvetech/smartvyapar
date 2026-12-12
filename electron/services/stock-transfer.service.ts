@@ -168,17 +168,17 @@ export class StockTransferService {
     if(!line||seen.has(item.lineId)||!line.dispatchTransactionId||line.unitCost===null)throw new Error('Invalid receipt line.');
     seen.add(item.lineId);
     const quantity=qty(item.quantity,line.decimalPlaces);
-    if(quantity>round(line.quantity-line.received,line.decimalPlaces))throw new Error('Receipt exceeds in-transit quantity.');
+    if(quantity>round(line.quantity-line.received-line.settled-t.discrepancies.filter(d=>d.lineId===line.id&&d.status==='PENDING').reduce((n,d)=>n+d.quantity,0),line.decimalPlaces))throw new Error('Receipt exceeds in-transit quantity.');
     const tx=ledger.create({shopId:this.shopId,productId:line.productId,stockLocationId:dst.id,requiredCapability:'allowStockAdjustment',transactionType:'TRANSFER_IN',quantity,unitCost:line.unitCost,referenceType:'STOCK_TRANSFER',referenceId:id,referenceNumber:t.transferNumber,reasonCode:'TRANSFER_RECEIPT'});
     db.prepare('INSERT INTO StockTransferReceiptLine(eventId,lineId,quantity,inventoryTransactionId) VALUES (?,?,?,?)').run(eventId,line.id,quantity,tx.id);
    }
-   const remaining=this.get(id).lines.some(l=>round(l.quantity-l.received,l.decimalPlaces)>0);
+   const remaining=this.get(id).lines.some(l=>round(l.quantity-l.received-l.settled,l.decimalPlaces)>0);
    this.repo.transition(id,version,remaining?'PARTIALLY_RECEIVED':'COMPLETED');
    return this.get(id);
   }).immediate();
  }
  report(page:number,search:string,mode:string){
-  if(!Number.isSafeInteger(page)||page<1||page>100000||typeof search!=='string'||search.length>200||!['TRANSIT','HISTORY','DISCREPANCY'].includes(mode))throw new Error('Invalid report filter.');
+  if(!Number.isSafeInteger(page)||page<1||page>100000||typeof search!=='string'||search.length>200||!['TRANSIT','HISTORY','DISCREPANCY','REVERSAL'].includes(mode))throw new Error('Invalid report filter.');
   return this.repo.report(page,search.trim(),mode);
  }
  discrepancy(id:string,version:number,lineId:string,quantity:number,kind:string,reason:string){
@@ -186,10 +186,40 @@ export class StockTransferService {
    const t=this.checked(id,version,['DISPATCHED','PARTIALLY_RECEIVED']),line=t.lines.find(l=>l.id===lineId);
    if(!line||!['SHORTAGE','DAMAGE'].includes(kind))throw new Error('Invalid discrepancy.');
    const amount=qty(quantity,line.decimalPlaces);
-   if(amount>round(line.quantity-line.received,line.decimalPlaces))throw new Error('Discrepancy exceeds in-transit quantity.');
+   if(amount>round(line.quantity-line.received-line.settled-t.discrepancies.filter(d=>d.lineId===line.id&&d.status==='PENDING').reduce((n,d)=>n+d.quantity,0),line.decimalPlaces))throw new Error('Discrepancy exceeds in-transit quantity.');
    const message=this.reason(reason);
    this.repo.transition(id,version,t.status);
    this.repo.event(id,'DISCREPANCY',this.actor,JSON.stringify({lineId,productCode:line.productCode,quantity:amount,uom:line.uom,kind,reason:message}));
+   return this.get(id);
+  }).immediate();
+ }
+ damageLocations(id:string){
+  const t=this.get(id),dst=this.location(t.destinationLocationId);
+  return getDatabaseConnection().prepare("SELECT l.id,l.branchId,b.name branchName,l.name,l.code FROM StockLocation l JOIN Branch b ON b.id=l.branchId AND b.shopId=l.shopId WHERE l.shopId=? AND l.branchId=? AND l.id IN (SELECT value FROM json_each(?)) AND l.isActive=1 AND b.isActive=1 AND l.allowStockAdjustment=1 AND l.allowSales=0 AND l.locationType IN ('DAMAGED','DAMAGED_LOCATION','QUARANTINE_LOCATION') ORDER BY l.name").all(this.shopId,dst.branchId,JSON.stringify(this.locations)) as import('../../shared/models/stock-transfer').TransferLocation[];
+ }
+ settle(id:string,version:number,eventId:string,decision:string,reason:string,damageLocationId?:string){
+  const db=getDatabaseConnection();
+  return db.transaction(()=>{
+   const t=this.checked(id,version,['DISPATCHED','PARTIALLY_RECEIVED']),issue=t.discrepancies.find(d=>d.id===eventId);
+   if(!issue||issue.status!=='PENDING'||!['APPROVE','REJECT'].includes(decision))throw new Error('Invalid or already decided discrepancy.');
+   const line=t.lines.find(l=>l.id===issue.lineId);
+   if(!line||line.unitCost===null||!line.dispatchTransactionId)throw new Error('Missing dispatch history.');
+   const message=this.reason(reason);
+   let damageId:string|null=null,txId:string|null=null;
+   if(decision==='APPROVE'){
+    const amount=qty(issue.quantity,line.decimalPlaces);
+    if(amount>round(line.quantity-line.received-line.settled,line.decimalPlaces))throw new Error('Discrepancy exceeds remaining transit.');
+    if(issue.kind==='DAMAGE'){
+     const location=this.damageLocations(id).find(l=>l.id===damageLocationId);
+     if(!location)throw new Error('Select an authorized non-sellable damage location in the destination branch.');
+     damageId=location.id;
+     txId=this.ledger(location).create({shopId:this.shopId,productId:line.productId,stockLocationId:location.id,requiredCapability:'allowStockAdjustment',transactionType:'TRANSFER_IN',quantity:amount,unitCost:line.unitCost,referenceType:'STOCK_TRANSFER',referenceId:id,referenceNumber:t.transferNumber,reasonCode:'TRANSFER_DAMAGE_RECEIPT',notes:message}).id;
+    }else if(issue.kind!=='SHORTAGE')throw new Error('Invalid discrepancy kind.');
+   }
+   const decisionId=this.repo.event(id,'DISCREPANCY_DECISION',this.actor,message);
+   db.prepare('INSERT INTO StockTransferDiscrepancyDecision(reportEventId,decisionEventId,decision,damageLocationId,inventoryTransactionId) VALUES (?,?,?,?,?)').run(eventId,decisionId,decision==='APPROVE'?'APPROVED':'REJECTED',damageId,txId);
+   const current=this.get(id),remaining=current.lines.some(l=>round(l.quantity-l.received-l.settled,l.decimalPlaces)>0);
+   this.repo.transition(id,version,remaining?'PARTIALLY_RECEIVED':'COMPLETED');
    return this.get(id);
   }).immediate();
  }
@@ -199,7 +229,7 @@ export class StockTransferService {
    const t=this.checked(id,version,['DISPATCHED','PARTIALLY_RECEIVED','COMPLETED']),message=this.reason(reason);
    const src=this.location(t.sourceLocationId),dst=this.location(t.destinationLocationId);
    this.validatePair(src,dst);
-   if(t.events.some(e=>e.action==='DISCREPANCY'))throw new Error('Reported discrepancy requires settlement before reversal. Settlement is not yet supported.');
+   if(t.discrepancies.some(d=>d.status!=='REJECTED'))throw new Error('Reported or approved discrepancy prevents full reversal. Use a separate corrective transfer after physical reconciliation.');
    const sourceLedger=this.ledger(src),destLedger=this.ledger(dst);
    for(const line of t.lines){
     if(!line.dispatchTransactionId||line.unitCost===null)throw new Error('Missing dispatch history.');

@@ -61,6 +61,8 @@ export function registerInventoryIpc() {
         case 'cancel':return {success:true,data:service.cancel(request.id,request.version,request.reason)};
         case 'reverse':return {success:true,data:service.reverse(request.id,request.version,request.reason)};
         case 'discrepancy':return {success:true,data:service.discrepancy(request.id,request.version,request.lineId,request.quantity,request.kind,request.reason)};
+        case 'damageLocations':return {success:true,data:service.damageLocations(request.id)};
+        case 'settle':return {success:true,data:service.settle(request.id,request.version,request.eventId,request.decision,request.reason,request.damageLocationId)};
         case 'report':return {success:true,data:service.report(request.page,request.search,request.mode)};
         default:throw new Error('Unknown stock transfer action.');
       }

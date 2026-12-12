@@ -185,7 +185,7 @@ export function capabilityFor(registeredChannel: string, payload: unknown): Capa
       }
       return lookup(saleOrderActions, request.action);
     case channel.STOCK_TRANSFER:
-      return lookup({locations:'stockTransfers.view',list:'stockTransfers.view',products:'stockTransfers.view',get:'stockTransfers.view',create:'stockTransfers.create',edit:'stockTransfers.editDraft',csv:'stockTransfers.import',stock:'stockTransfers.view',confirm:'stockTransfers.confirm',dispatch:'stockTransfers.post',receive:'stockTransfers.post',cancel:'stockTransfers.cancel',reverse:'stockTransfers.reverse',discrepancy:'stockTransfers.discrepancy',report:'stockTransfers.view'} as const,request.action);
+      return lookup({locations:'stockTransfers.view',list:'stockTransfers.view',products:'stockTransfers.view',get:'stockTransfers.view',create:'stockTransfers.create',edit:'stockTransfers.editDraft',csv:'stockTransfers.import',stock:'stockTransfers.view',confirm:'stockTransfers.confirm',dispatch:'stockTransfers.post',receive:'stockTransfers.post',cancel:'stockTransfers.cancel',reverse:'stockTransfers.reverse',discrepancy:'stockTransfers.discrepancy',report:'stockTransfers.view',damageLocations:'stockTransfers.view',settle:'stockTransfers.post'} as const,request.action);
     case channel.BANKING_WORKSPACE:
       return lookup(bankingActions, request.action);
     case channel.DMS_COMMERCIAL_NOTES: {

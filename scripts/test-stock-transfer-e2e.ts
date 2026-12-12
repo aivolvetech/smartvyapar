@@ -187,6 +187,23 @@ async function main() {
     eq(transfer.report(1,s2.transferNumber,'DISCREPANCY').total,1,'discrepancy report');
     eq(stock(from.id),15,'discrepancy does not post stock');
     assert.throws(()=>transfer.reverse(issue.id,issue.version,'Return'),/discrepancy/);
+    assert.throws(()=>transfer.receive(issue.id,issue.version,[{lineId:issue.lines[0].id,quantity:9}]),/exceeds/);
+    const settled=transfer.settle(issue.id,issue.version,issue.discrepancies[0].id,'APPROVE','Confirmed missing goods');
+    eq(settled.lines[0].settled,2,'approved shortage settles transit');
+    eq(stock(from.id),15,'shortage not deducted twice');
+    eq(transfer.report(1,s2.transferNumber,'TRANSIT').items[0].inTransit,8,'transit after shortage');
+    assert.throws(()=>transfer.settle(settled.id,settled.version,issue.discrepancies[0].id,'APPROVE','Duplicate'),/already decided/);
+    const closed=transfer.receive(settled.id,settled.version,[{lineId:settled.lines[0].id,quantity:8}]);
+    eq(closed.status,'COMPLETED','shortage plus receipt completes transfer');
+    eq(stock(to.id),8,'received stock excludes shortage');
+    const d3=transfer.create({...input,lines:[{productId:prod.id,quantity:5}]}),c3=transfer.confirm(d3.id,d3.version),s3=transfer.dispatch(c3.id,c3.version);
+    eq(transfer.reverse(s3.id,s3.version,'Returned before receipt').status,'REVERSED','dispatched reversal');
+    eq(stock(from.id),15,'dispatched reversal restores stock');
+    const d4=transfer.create({...input,lines:[{productId:prod.id,quantity:5}]}),c4=transfer.confirm(d4.id,d4.version),s4=transfer.dispatch(c4.id,c4.version),p4=transfer.receive(s4.id,s4.version,[{lineId:s4.lines[0].id,quantity:2}]);
+    eq(transfer.reverse(p4.id,p4.version,'Returned partial and transit').status,'REVERSED','partial reversal');
+    eq(stock(from.id),15,'partial reversal source restored');
+    eq(stock(to.id),8,'partial reversal destination restored');
+    eq(transfer.report(1,'','REVERSAL').total,3,'reversal report');
     console.log('Stock transfer backend integration PASS: '+passedAssertions+' counted checks plus rejection assertions');
   } finally {
     await closeDatabaseConnection();
