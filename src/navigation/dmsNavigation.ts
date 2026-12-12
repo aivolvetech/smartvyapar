@@ -167,7 +167,7 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
       { id: 'reports-sales', label: 'Sales Report', group: 'Reports', description: 'Submitted invoices and return credits by product, customer, salesperson, mapped supplier, or brand.' },
       { id: 'reports-purchase', label: 'Purchase Report', group: 'Reports', description: 'Submitted purchases by invoice, supplier, or product.' },
       { id: 'reports-stock', label: 'Stock Report', group: 'Reports', description: 'Stock balances, movements, and recorded inventory value.' },
-      { id: 'reports-stock-transfer', label: 'Stock Transfer Report', group: 'Reports', description: 'Inter-location stock transfer summary.', statusTag: 'Pending' },
+      { id: 'reports-stock-transfer', label: 'Stock Transfer Report', group: 'Reports', description: 'Inter-location stock transfer summary.' },
       { id: 'reports-stock-adjustment', label: 'Stock Adjustment Report', group: 'Reports', description: 'Recorded increases, damage, expiry, losses, and other stock adjustments.' },
       { id: 'reports-gst', label: 'GST Report', group: 'Reports', description: 'Recorded GST by document and HSN/SAC.' },
       { id: 'reports-return', label: 'Return Report', group: 'Reports', description: 'Submitted and cancelled sales returns, with product and reason summaries.' },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, AlertTriangle, BarChart3, Box, Building2, ChevronRight,
   CreditCard, FileText, Landmark, Layers, Package, Plus, RefreshCw, RotateCcw, ShoppingBag,
@@ -70,7 +70,9 @@ export default function DmsDashboard({
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [showAllSalespersons, setShowAllSalespersons] = useState(false);
 
+  const requestSequence=useRef(0);
   const loadReport = useCallback(async () => {
+    const seq=++requestSequence.current;
     setLoading(true);
     setError('');
     try {
@@ -82,15 +84,17 @@ export default function DmsDashboard({
         location,
       };
       const result = await window.smartVyapar.distributorReport(filter);
+      if(seq!==requestSequence.current)return;
       if (result.success && result.data) {
         setData(result.data);
       } else {
         setError(result.error || 'Dashboard data is unavailable.');
       }
     } catch (failure) {
+      if(seq!==requestSequence.current)return;
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
-      setLoading(false);
+      if(seq===requestSequence.current)setLoading(false);
     }
   }, [dateRange, dateFrom, dateTo, salesperson, location]);
 
@@ -256,7 +260,7 @@ export default function DmsDashboard({
           <FormField label="Location">
             <Select aria-label="Stock Location" value={location} onChange={(e) => setLocation(e.target.value)}>
               <option value="ALL">All Locations</option>
-              <option value="MAIN">Main Warehouse</option>
+              {data.authorizedLocations?.map(l=><option key={l.id} value={l.id}>{l.branchName} / {l.name}</option>)}
             </Select>
           </FormField>
           <FormField label="Salesperson">
@@ -284,10 +288,7 @@ export default function DmsDashboard({
           <ShoppingBag size={14} />
           <span>New Purchase</span>
         </Button>
-        <Button size="sm" onClick={() => onNavigate?.('pos-billing')}>
-          <ShoppingCart size={14} />
-          <span>POS Billing</span>
-        </Button>
+
         <Button size="sm" onClick={() => onNavigate?.('banking-receive')}>
           <Wallet size={14} />
           <span>Receive Payment</span>
@@ -333,7 +334,7 @@ export default function DmsDashboard({
           <div style={{ minWidth: 0 }}>
             <div className="sv-kpi-tinted-label">Collections</div>
             <div className="sv-kpi-tinted-val">{currency(data.collection)}</div>
-            <div className="sv-kpi-tinted-sub">Non-credit payments · {periodLabel}</div>
+            <div className="sv-kpi-tinted-sub">Branch receipts · {periodLabel}</div>
           </div>
         </div>
 
@@ -373,12 +374,13 @@ export default function DmsDashboard({
         </button>
       </div>
 
+      <div className="sv-dash-panel"><h2 className="sv-dash-panel-title">Stock Transfer & Location Overview</h2><div className="sv-dash-kpi-4"><SummaryCard label="Sellable stock value" value={currencyPrecise(data.sellableStockValue??0)}/><SummaryCard label="Non-sellable stock value" value={currencyPrecise(data.nonSellableStockValue??0)}/><SummaryCard label="In-transit value (both endpoints in scope)" value={currencyPrecise(data.transitStockValue??0)}/><SummaryCard label="Pending transfer receipts" value={data.pendingTransferReceipts??0}/></div><Button size="sm" onClick={()=>onNavigate?.('reports-stock-transfer')}>Stock Transfer Report</Button><div className="sv-table-wrap"><table className="sv-table"><thead><tr><th>Branch</th><th>Warehouse</th><th>Sellable</th><th className="sv-num">Stock Value</th></tr></thead><tbody>{data.locationStockBreakdown?.map(l=><tr key={l.locationId}><td>{l.branchName}</td><td>{l.locationName}</td><td>{l.isSellable?'Yes':'No'}</td><td className="sv-num">{currencyPrecise(l.stockValue)}</td></tr>)}</tbody></table></div></div>
       {/* 4 & 5. Financial Overview + Inventory Overview */}
       <div className="sv-dash-split-2">
         <div className="sv-dash-panel">
           <div className="sv-dash-panel-head">
             <h2 className="sv-dash-panel-title">Financial Overview</h2>
-            <span style={{ fontSize: 12, color: '#64748B' }}>Current live balances</span>
+            <span style={{ fontSize: 12, color: '#64748B' }}>Current branch balances · independent of warehouse filter</span>
           </div>
           <div className="sv-dash-kpi-4">
             <div className="sv-kpi-tinted sv-kpi-amber">
@@ -423,7 +425,7 @@ export default function DmsDashboard({
         <div className="sv-dash-panel">
           <div className="sv-dash-panel-head">
             <h2 className="sv-dash-panel-title">Inventory Overview</h2>
-            <span style={{ fontSize: 12, color: '#64748B' }}>Current stock state</span>
+            <span style={{ fontSize: 12, color: '#64748B' }}>On-hand stock · excludes transit</span>
           </div>
           <div className="sv-dash-kpi-3">
             <div className="sv-kpi-tinted sv-kpi-sky">
@@ -432,7 +434,7 @@ export default function DmsDashboard({
               </div>
               <div style={{ minWidth: 0 }}>
                 <div className="sv-kpi-tinted-label">Stock Value</div>
-                <div className="sv-kpi-tinted-val" style={{ fontSize: 18 }}>{currency(data.inventoryValue)}</div>
+                <div className="sv-kpi-tinted-val" style={{ fontSize: 18 }}>{currencyPrecise(data.inventoryValue)}</div>
               </div>
             </div>
             <div className="sv-kpi-tinted sv-kpi-blue">

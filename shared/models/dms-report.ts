@@ -86,6 +86,9 @@ export interface DmsReport {
   supplierProductSales: SupplierProductSaleRow[];
   aging: DmsReportValue[];
   paymentModes: DmsReportValue[];
+  authorizedLocations?: {id:string;name:string;branchName:string}[];
+  pendingTransferReceipts?: number;
+  transitStockValue?: number;
   totalStockLocations?: number;
   activeStockLocations?: number;
   sellableStockValue?: number;

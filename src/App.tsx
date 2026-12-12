@@ -1716,7 +1716,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
             />
           )}
 
-          {dmsRoute === 'dashboard' && <DmsDashboard onNavigate={navigateDms} />}
+          {dmsRoute === 'dashboard' && <DmsDashboard key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} onNavigate={navigateDms} />}
 
           {/* Purchase Routes */}
           {(dmsRoute === 'purchases-all' || dmsRoute === 'purchases-draft' || dmsRoute === 'purchases-posted' || dmsRoute === 'purchases-cancelled') && (
@@ -1861,7 +1861,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'masters-states' && <EmptyState title="States master is pending" description="State records cannot be managed from this workspace yet." />}
 
           {/* Reports Routes */}
-          {REPORT_IDS.map((report) => dmsRoute === `reports-${report}` && <ReportLayout key={report} report={report} />)}
+          {REPORT_IDS.map((report) => dmsRoute === `reports-${report}` && <ReportLayout key={report+':'+(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} report={report} />)}
 
           {/* Settings Routes */}
           {dmsRoute === 'settings-company-workspaces' && <LocalShopManager />}

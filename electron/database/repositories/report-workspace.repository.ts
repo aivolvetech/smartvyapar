@@ -1,11 +1,11 @@
-﻿import { inventoryReadBranchIds, type InventoryBranchScope } from './inventory-branch-scope';
+﻿import { inventoryReadBranchIds, inventoryReadLocationIds, type InventoryBranchScope } from './inventory-branch-scope';
 import { getDatabaseConnection } from '../database-connection';
 import { REPORT_VIEWS } from '../../../shared/models/report-workspace';
 import type {
   ProductBookRate, ReportCell, ReportDocument, ReportPage, ReportReference, ReportRequest, ReportRow,
 } from '../../../shared/models/report-workspace';
 import { notesReport, collectionReport, outstandingReport } from './accounts-report.queries';
-import { adjustmentReport, gstReport, returnReport, stockReport } from './stock-tax-return-report.queries';
+import { adjustmentReport, gstReport, returnReport, stockReport, transferReport } from './stock-tax-return-report.queries';
 import { purchaseReport, salesReport } from './sales-purchase-report.queries';
 import { sum } from './report-queries';
 import type { ReportQuery } from './report-queries';
@@ -36,6 +36,7 @@ function resolveQuery(input: ReportRequest): ReportQuery {
     case 'sales': return salesReport(input.view, !!input.productId);
     case 'purchase': return purchaseReport(input.view, !!input.productId);
     case 'stock': return stockReport(input.view);
+    case 'stock-transfer': return transferReport(input.view);
     case 'stock-adjustment': return adjustmentReport();
     case 'gst': return gstReport(input.view);
     case 'return': return returnReport(input.view, !!input.productId);
@@ -84,7 +85,7 @@ export class ReportWorkspaceRepository {
       : ['date','net','total','amount','outstanding','overdueDays'].includes(sort) ? 'DESC' : 'ASC';
     const db = getDatabaseConnection();
     const params: Bindings = {
-      shop: shopId, purchaseBranches: JSON.stringify(inventoryReadBranchIds(shopId, this.scope)), today, dateFrom, dateTo, search: input.search?.trim() || '', productId: input.productId ?? null,
+      shop: shopId, purchaseBranches: JSON.stringify(inventoryReadBranchIds(shopId, this.scope)), locations: JSON.stringify(inventoryReadLocationIds(shopId, this.scope)), today, dateFrom, dateTo, search: input.search?.trim() || '', productId: input.productId ?? null,
       party: input.party?.trim() || '', salesperson: input.salesperson?.trim() || '', paymentMode: input.paymentMode?.trim() || '',
       documentId: null,
     };
@@ -122,7 +123,7 @@ export class ReportWorkspaceRepository {
     const query = documentQuery(ref.kind);
     const rows = getDatabaseConnection().prepare(`SELECT * FROM (${query.sql})
       WHERE docId = @id AND docKind = @kind`).all({
-      shop: shopId, purchaseBranches: JSON.stringify(inventoryReadBranchIds(shopId, this.scope)), today, dateFrom: null, dateTo: null, search: '', productId: null, id: ref.id, kind: ref.kind,
+      shop: shopId, purchaseBranches: JSON.stringify(inventoryReadBranchIds(shopId, this.scope)), locations: JSON.stringify(inventoryReadLocationIds(shopId, this.scope)), today, dateFrom: null, dateTo: null, search: '', productId: null, id: ref.id, kind: ref.kind,
       party: '', salesperson: '', paymentMode: '', documentId: ref.id,
     }) as Data[];
     if (!rows.length) throw new Error('This document is unavailable.');

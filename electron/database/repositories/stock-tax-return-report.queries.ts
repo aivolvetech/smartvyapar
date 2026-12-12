@@ -1,20 +1,21 @@
 ﻿import { cashMetric, column, countMetric, dateRange, document, matches, money, qty, search, status, sum } from './report-queries';
 import type { ReportQuery } from './report-queries';
 
-const stockIdentity = [column('sku', 'SKU'), column('product', 'Product'), column('unit', 'Base Unit'), column('location', 'Stock Scope')];
+const stockIdentity = [column('sku', 'SKU'), column('product', 'Product'), column('unit', 'Base Unit'), column('branch', 'Branch'), column('location', 'Warehouse')];
 
 export function stockReport(view: string): ReportQuery {
   if (view === 'movement') return {
     sql: `WITH movement AS (
-      SELECT t.*, SUM(t.quantity) OVER (PARTITION BY t.branchId,t.productId ORDER BY t.occurredAt,t.rowid) closing
+      SELECT t.*, SUM(t.quantity) OVER (PARTITION BY t.stockLocationId,t.productId ORDER BY t.occurredAt,t.rowid) closing
       FROM InventoryTransaction t WHERE t.shopId = @shop
-      AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND (@productId IS NULL OR t.productId = @productId)
+      AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND t.stockLocationId IN (SELECT value FROM json_each(@locations)) AND (@productId IS NULL OR t.productId = @productId)
     )
     SELECT COALESCE(t.referenceNumber, t.id) document, t.id docId, 'movement' docKind,
-      substr(t.occurredAt,1,10) date, p.productCode sku, p.name product, u.shortName unit, branch.name location,
+      substr(t.occurredAt,1,10) date, p.productCode sku, p.name product, u.shortName unit, branch.name branch, sl.name location,
       t.transactionType type, t.reasonCode reason, t.closing - t.quantity opening, MAX(0,t.quantity) stockIn,
       MAX(0,-t.quantity) stockOut, t.closing, t.unitCost cost, COALESCE(t.totalCost, ABS(t.quantity)*t.unitCost) movementValue
     FROM movement t JOIN Product p ON p.id = t.productId JOIN Branch branch ON branch.id = t.branchId AND branch.shopId = t.shopId
+    JOIN StockLocation sl ON sl.id=t.stockLocationId AND sl.shopId=t.shopId
     LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
     WHERE ${dateRange('t.occurredAt')} AND ${search('p.productCode', 'p.name', 't.referenceNumber', 't.reasonCode', 't.transactionType')}`,
     columns: [document('Reference'), column('date', 'Date'), ...stockIdentity, column('type', 'Movement'),
@@ -26,41 +27,42 @@ export function stockReport(view: string): ReportQuery {
     SELECT t.*, EXISTS (SELECT 1 FROM InventoryTransaction r WHERE r.reversalOfTransactionId = t.id
       AND r.shopId = t.shopId AND r.branchId=t.branchId AND (@dateTo IS NULL OR r.occurredAt < date(@dateTo, '+1 day'))) AS reversed
     FROM InventoryTransaction t WHERE t.shopId = @shop
-      AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches))
+      AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND t.stockLocationId IN (SELECT value FROM json_each(@locations))
       AND (@productId IS NULL OR t.productId = @productId) AND (@dateTo IS NULL OR t.occurredAt < date(@dateTo, '+1 day'))
   ), balances AS (
-    SELECT productId,branchId,
+    SELECT productId,branchId,stockLocationId,
       SUM(CASE WHEN @dateFrom IS NOT NULL AND occurredAt < @dateFrom THEN quantity ELSE 0 END) opening,
       SUM(CASE WHEN (@dateFrom IS NULL OR occurredAt >= @dateFrom) AND quantity > 0 THEN quantity ELSE 0 END) stockIn,
       SUM(CASE WHEN (@dateFrom IS NULL OR occurredAt >= @dateFrom) AND quantity < 0 THEN -quantity ELSE 0 END) stockOut,
       SUM(quantity) closing,
       SUM(CASE WHEN quantity > 0 AND NOT reversed AND reversalOfTransactionId IS NULL THEN quantity * unitCost ELSE 0 END) /
       NULLIF(SUM(CASE WHEN quantity > 0 AND NOT reversed AND reversalOfTransactionId IS NULL THEN quantity ELSE 0 END), 0) averageCost
-    FROM transactions GROUP BY productId,branchId
+    FROM transactions GROUP BY productId,branchId,stockLocationId
   )
-  SELECT p.productCode sku, p.name product, u.shortName unit, branch.name location, COALESCE(b.opening,0) opening,
+  SELECT p.productCode sku, p.name product, u.shortName unit, branch.name branch, sl.name location, COALESCE(b.opening,0) opening,
     COALESCE(b.stockIn,0) stockIn, COALESCE(b.stockOut,0) stockOut, COALESCE(b.closing,0) closing,
-    COALESCE(b.closing,0) available, b.averageCost cost,
+    CASE WHEN sl.isActive=1 AND sl.allowSales=1 AND sl.locationType NOT IN ('DAMAGED_LOCATION','DAMAGED','QUARANTINE_LOCATION','TRANSIT') THEN COALESCE(b.closing,0) ELSE 0 END available, b.averageCost cost,
     CASE WHEN COALESCE(b.closing,0) = 0 THEN 0 ELSE ROUND(b.closing*b.averageCost,2) END value
   FROM Product p JOIN Shop shop ON shop.id = @shop JOIN Branch branch ON branch.shopId=shop.id AND branch.id IN (SELECT value FROM json_each(@purchaseBranches))
-  LEFT JOIN balances b ON b.productId = p.id AND b.branchId=branch.id
+  JOIN StockLocation sl ON sl.branchId=branch.id AND sl.shopId=shop.id AND sl.id IN (SELECT value FROM json_each(@locations))
+  LEFT JOIN balances b ON b.productId = p.id AND b.branchId=branch.id AND b.stockLocationId=sl.id
   LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
   WHERE p.productType = 'GOODS' AND (p.trackInventory = 1 OR b.productId IS NOT NULL)
     AND (@productId IS NULL OR p.id = @productId) AND ${search('p.productCode', 'p.name')}`;
   return {
-    sql, defaultSort: 'product', note: 'Available stock is on-hand stock. Valuation uses weighted recorded inbound costs and excludes reversed cost entries. Uncosted balances are shown without a value.',
+    sql, defaultSort: 'product', note: 'Available stock excludes inactive and non-sellable locations. On-hand stock excludes in-transit quantities. Valuation uses weighted recorded inbound costs and excludes reversed cost entries. Uncosted balances are shown without a value.',
     columns: [...stockIdentity, qty('opening', 'Opening Stock'), qty('stockIn', 'Stock In'), qty('stockOut', 'Stock Out'),
       qty('closing', 'Closing Stock'), qty('available', 'Available Stock'),
       ...(view === 'product' ? [money('cost', 'Average Unit Cost', false)] : []), money('value', 'Stock Value')],
     metrics: { sql: `SELECT COUNT(*) products, ${sum('value')} value,
       COUNT(CASE WHEN closing <> 0 AND value IS NULL THEN 1 END) uncosted FROM (${sql})`,
-      fields: [countMetric('products','Product / Branch Balances'), cashMetric('value','Recorded Stock Value'), countMetric('uncosted','Uncosted Balances')] },
+      fields: [countMetric('products','Product / Location Balances'), cashMetric('value','Recorded Stock Value'), countMetric('uncosted','Uncosted Balances')] },
   };
 }
 
 export function adjustmentReport(): ReportQuery {
   const sql = `SELECT DISTINCT a.id docId, 'adjustment' docKind, a.adjustmentNumber document, substr(a.occurredAt,1,10) date,
-    p.productCode sku, p.name product, branch.name location, a.reasonCode reason, l.systemQuantity previousQty,
+    p.productCode sku, p.name product, branch.name branch, sl.name location, a.reasonCode reason, l.systemQuantity previousQty,
     l.differenceQuantity adjustmentQty, l.systemQuantity + l.differenceQuantity newQty,
     ROUND(l.differenceQuantity*l.unitCost,2) value, NULL actor,
     CASE WHEN a.status = 'REVERSED' OR EXISTS (SELECT 1 FROM InventoryTransaction r WHERE r.reversalOfTransactionId = t.id)
@@ -69,11 +71,12 @@ export function adjustmentReport(): ReportQuery {
   JOIN Product p ON p.id = l.productId JOIN InventoryTransaction t ON t.referenceType = 'INVENTORY_ADJUSTMENT'
     AND t.referenceId = a.id AND t.productId = l.productId
   JOIN Branch branch ON branch.id = t.branchId AND branch.shopId = t.shopId
-  WHERE t.shopId = @shop AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches))
+  JOIN StockLocation sl ON sl.id=t.stockLocationId AND sl.shopId=t.shopId
+  WHERE t.shopId = @shop AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND t.stockLocationId IN (SELECT value FROM json_each(@locations))
     AND a.branchId = t.branchId AND a.status IN ('POSTED','REVERSED') AND ${dateRange('a.occurredAt')}
     AND (@productId IS NULL OR p.id = @productId) AND ${search('a.adjustmentNumber', 'p.name', 'p.productCode', 'a.reasonCode')}`;
   return { sql, columns: [document('Adjustment No.'), column('date','Date'), column('product','Product'),
-    column('location','Stock Scope'), column('reason','Reason'), qty('previousQty','Previous Qty'),
+    column('branch','Branch'), column('location','Warehouse'), column('reason','Reason'), qty('previousQty','Previous Qty'),
     qty('adjustmentQty','Adjustment Qty'), qty('newQty','New Qty'), money('value','Adjustment Value'), column('actor','User'), status],
     totalPredicate: "status = 'POSTED'",
     defaultSort: 'date', note: 'Adjustment values use the recorded unit cost. User attribution was not captured for these records.',
@@ -165,4 +168,20 @@ export function returnReport(view: string, product: boolean): ReportQuery {
       ...(!reason ? [column('sku','SKU'),qty('quantity','Return Qty (Base Unit)')] : []),
       qty('documents','Returns'),money('gst','GST'),money('total','Amount')],
   };
+}
+
+/** Read-only transfer register; both endpoints must be within the authorized report scope. */
+export function transferReport(view: string): ReportQuery {
+ const received="COALESCE((SELECT SUM(r.quantity) FROM StockTransferReceiptLine r WHERE r.lineId=l.id),0)";
+ const settled="COALESCE((SELECT SUM(CAST(json_extract(e.reason,'$.quantity') AS REAL)) FROM StockTransferEvent e JOIN StockTransferDiscrepancyDecision d ON d.reportEventId=e.id AND d.decision='APPROVED' WHERE e.transferId=t.id AND e.action='DISCREPANCY' AND json_extract(e.reason,'$.lineId')=l.id),0)";
+ const remaining="CASE WHEN t.status IN ('DISPATCHED','PARTIALLY_RECEIVED') THEN ROUND(l.quantity-"+received+"-"+settled+",l.decimalPlaces) ELSE 0 END";
+ const sql=`SELECT t.transferNumber reference, substr(t.createdAt,1,10) date, sb.name sourceBranch, s.name sourceLocation, db.name destinationBranch,d.name destinationLocation,
+ l.productCode sku,l.productName product,l.uom unit,l.quantity requested,${received} received,${settled} settled,${remaining} transit, ROUND((${remaining})*l.unitCost,2) transitValue,t.status
+ FROM StockTransfer t JOIN StockTransferLine l ON l.transferId=t.id JOIN StockLocation s ON s.id=t.sourceLocationId JOIN StockLocation d ON d.id=t.destinationLocationId
+ JOIN Branch sb ON sb.id=s.branchId JOIN Branch db ON db.id=d.branchId
+ WHERE t.shopId=@shop AND s.id IN (SELECT value FROM json_each(@locations)) AND d.id IN (SELECT value FROM json_each(@locations))
+ AND ${dateRange('t.createdAt')} AND ${search('t.transferNumber','l.productCode','l.productName','sb.name','db.name','s.name','d.name')}
+ ${view==='transit'?'AND ('+remaining+')>0':view==='reversal'?"AND t.status='REVERSED'":view==='discrepancy'?"AND EXISTS(SELECT 1 FROM StockTransferEvent e WHERE e.transferId=t.id AND e.action='DISCREPANCY' AND json_extract(e.reason,'$.lineId')=l.id)":''}`;
+ return {sql, defaultSort:'date', note:'Current lifecycle status; date filter selects transfer creation dates. Received and settled are historical quantities; reversed transfers have zero transit. Both endpoints must be in scope.',
+ columns:[column('reference','Transfer No.'),column('date','Date'),column('sourceBranch','Source Branch'),column('sourceLocation','Source Warehouse'),column('destinationBranch','Destination Branch'),column('destinationLocation','Destination Warehouse'),column('sku','SKU'),column('product','Product'),column('unit','Unit'),qty('requested','Requested'),qty('received','Received'),qty('settled','Settled'),qty('transit','In Transit'),money('transitValue','Transit Value'),status]};
 }

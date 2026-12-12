@@ -75,11 +75,11 @@ export const REPORT_VIEWS: Record<ReportId, ReportView[]> = {
   purchase: [view('invoice', 'Invoice Wise'), view('supplier', 'Supplier Wise'), view('product', 'Product Wise')],
   stock: [
     view('summary', 'Stock Summary'), view('product', 'Product Wise'),
-    pending('location', 'Location Wise', 'Stock balances are recorded at shop level. Location tracking is pending.'),
+    view('location', 'Location Wise'),
     view('movement', 'Stock Movement'),
   ],
   'stock-transfer': [
-    pending('register', 'Transfer Register', 'Stock transfer documents and location-level receipts are pending.'),
+    view('register', 'Transfer Register'), view('transit', 'In Transit / Pending Receipt'), view('discrepancy', 'Discrepancies'), view('reversal', 'Reversals'),
   ],
   'stock-adjustment': [view('register', 'Adjustment Register')],
   gst: [
