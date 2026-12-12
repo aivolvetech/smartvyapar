@@ -1,0 +1,161 @@
+import './mock-electron';
+import {StockTransferService} from '../electron/services/stock-transfer.service';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { BackupService } from '../electron/database/backup/backup.service';
+import { RestoreService } from '../electron/database/backup/restore.service';
+import { closeDatabaseConnection, getDatabaseConnection } from '../electron/database/database-connection';
+import { initializeDatabase } from '../electron/database/database-initializer';
+import { BranchRepository } from '../electron/database/repositories/branch.repository';
+import { DmsReportRepository } from '../electron/database/repositories/dms-report.repository';
+import { InventoryTransactionRepository } from '../electron/database/repositories/inventory-transaction.repository';
+import { ShopService } from '../electron/services/shop.service';
+import { SupplierRepository } from '../electron/database/repositories/supplier.repository';
+import { WindowsDpapiKeyProvider } from '../electron/security/windows-dpapi-key-provider';
+import { ALL_BRANCHES_ID, ALL_LOCATIONS_ID, branchContextService } from '../electron/services/branch-context.service';
+import { CustomerService } from '../electron/services/customer.service';
+import { loginCompany, manageDmsUsers, setupCompanyAdministrator } from '../electron/services/dms-session.service';
+import { InventoryService } from '../electron/services/inventory.service';
+import { ProductService } from '../electron/services/product.service';
+import { PurchaseService } from '../electron/services/purchase.service';
+import { SalesOrderService } from '../electron/services/sales-order.service';
+import { SalesReturnService } from '../electron/services/sales-return.service';
+import { POSProductSearchService } from '../electron/services/pos-product-search.service';
+import { SalesService } from '../electron/services/sales.service';
+import { StockLocationService } from '../electron/services/stock-location.service';
+import { featureAccessAllowed } from '../electron/services/feature-control.service';
+
+async function main() {
+  const initialDirectory = process.cwd();
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-stock-transfer-test-'));
+  const source = path.join(initialDirectory, 'prisma', 'migrations');
+  const migrations = path.join(workspace, 'prisma', 'migrations');
+  const slMigration = '20261210000400_stock_location_management';
+  let passedAssertions = 0;
+  const check = (cond: unknown, msg: string) => {
+    assert.ok(cond, msg);
+    passedAssertions++;
+  };
+  const eq = <T>(a: T, b: T, msg: string) => {
+    assert.equal(a, b, msg);
+    passedAssertions++;
+  };
+
+  try {
+    // 1. Initialize at 52-migration baseline (before SL migration)
+    fs.cpSync(source, migrations, {
+      recursive: true,
+      filter: (entry) => !/^\d{14}_/.test(path.basename(entry)) || path.basename(entry) < slMigration,
+    });
+    process.chdir(workspace);
+    const keyProvider = new WindowsDpapiKeyProvider();
+    process.env.SMART_VYAPAR_DB_KEY = await keyProvider.createKey();
+    assert.equal(await initializeDatabase(), true);
+
+    const db = getDatabaseConnection();
+    const now = new Date().toISOString();
+    const shopId = 'shop-demo-upgrade';
+    const legacyBranchId = 'branch-main-upgrade';
+    const legacyLocId = 'loc-main-upgrade';
+    db.prepare(`INSERT INTO Shop (id, name, address, gstNumber, allowNegativeStockGlobally, createdAt, updatedAt)
+      VALUES (?, 'Demo Distributor', 'Pune Market Yard, Maharashtra', '27ABCDE1234F1Z5', 0, ?, ?)`).run(shopId, now, now);
+    db.prepare(`INSERT INTO Branch (id, shopId, code, name, branchType, isActive, isDefault, billingAddress, createdAt, updatedAt)
+      VALUES (?, ?, 'MAIN', 'Main Branch', 'MAIN', 1, 1, 'Pune Market Yard, Maharashtra', ?, ?)`).run(legacyBranchId, shopId, now, now);
+    db.prepare('UPDATE Shop SET legacyBranchId = ? WHERE id = ?').run(legacyBranchId, shopId);
+    db.prepare(`INSERT INTO StockLocation (id, shopId, branchId, code, name, locationType, isActive, isDefault, createdAt, updatedAt)
+      VALUES (?, ?, ?, 'MAIN-LOC', 'Main Godown', 'GODOWN', 1, 1, ?, ?)`).run(legacyLocId, shopId, legacyBranchId, now, now);
+
+    const admin = setupCompanyAdministrator(1, 'owner', 'OwnerPassword123!').user!;
+
+    // Seed unit, tax, product, customer, supplier before SL migration
+    const unitId = db.prepare("SELECT id FROM UnitOfMeasure WHERE shortName = 'PCS' LIMIT 1").get() as { id: string };
+    const taxId = db.prepare('SELECT id FROM TaxRate WHERE rate = 5 LIMIT 1').get() as { id: string } | undefined
+      ?? db.prepare('SELECT id FROM TaxRate LIMIT 1').get() as { id: string };
+    const prod = await new ProductService().createProduct({
+      product: {
+        productCode: 'SKU-LOC-1',
+        name: 'Refined Oil 1L',
+        productType: 'GOODS',
+        primaryUnitId: unitId.id,
+        taxRateId: taxId.id,
+        trackInventory: true,
+      },
+      barcodes: [],
+      defaultPrice: { purchasePrice: 100, sellingPrice: 120, mrp: 150 },
+    });
+    const cust = new CustomerService().createCustomer({
+      customerCode: 'CUST-LOC-1',
+      name: 'Shivaji Retail',
+      customerType: 'RETAIL',
+      state: 'Maharashtra',
+    });
+    const sup = new SupplierRepository().create({
+      supplierCode: 'SUP-LOC-1',
+      name: 'Maharashtra Oil Mills',
+      state: 'Maharashtra',
+      gstNumber: '27BBBBB2222B2Z2',
+    });
+
+    // Insert historical opening stock of 25 units in 52-migration schema before upgrade
+    db.prepare(`INSERT INTO InventoryTransaction (id, shopId, branchId, productId, transactionType, quantity, unitCost, totalCost, reasonCode, occurredAt, postedAt, createdAt, updatedAt)
+      VALUES ('hist-open-1', ?, ?, ?, 'OPENING', 25, 100, 2500, 'Pre-migration opening stock', ?, ?, ?, ?)`).run(shopId, legacyBranchId, prod.id, now, now, now, now);
+    const shop = { id: shopId };
+
+
+    await closeDatabaseConnection();
+    fs.cpSync(source,migrations,{recursive:true});
+    assert.equal(await initializeDatabase(),true);
+    const mainBranch=new BranchRepository().getDefaultBranch(shop.id)!;
+    const locations=new StockLocationService();
+    const from=locations.list(null,{branchId:mainBranch.id})[0];
+    const to=locations.create(admin.userId,admin.username,{branchId:mainBranch.id,code:'TRANSFER-DEST',name:'Transfer Destination',locationType:'GODOWN'});
+    const scope={branchIds:[mainBranch.id],writeBranchId:mainBranch.id,locationIds:[from.id,to.id]};
+    const ledger=new InventoryTransactionRepository(scope);
+    const actor={id:admin.userId,name:admin.username};
+    const transfer=new StockTransferService(shop.id,scope,actor);
+    const stock=(location:string)=>ledger.currentStock(shop.id,prod.id,location);
+    eq(stock(from.id),25,'historical source stock preserved');
+    eq(stock(to.id),0,'destination initially empty');
+    const input={sourceLocationId:from.id,destinationLocationId:to.id,reason:'Test replenishment',lines:[{productId:prod.id,quantity:10}]};
+    assert.throws(()=>transfer.create({...input,destinationLocationId:from.id}),/must differ/);
+    assert.throws(()=>transfer.create({...input,lines:[{productId:prod.id,quantity:0}]}),/Invalid transfer quantity/);
+    assert.throws(()=>new StockTransferService(shop.id,{...scope,locationIds:[from.id]},actor).create(input),/not authorized/);
+    const over=transfer.create({...input,lines:[{productId:prod.id,quantity:26}]});
+    assert.throws(()=>transfer.confirm(over.id,over.version),/Insufficient stock/);
+    const cancelled=transfer.cancel(over.id,over.version,'Test cancellation');
+    eq(cancelled.status,'CANCELLED','draft cancellation');
+    const draft=transfer.create(input);
+    eq(stock(from.id),25,'draft has no stock impact');
+    const confirmed=transfer.confirm(draft.id,draft.version);
+    eq(stock(from.id),25,'confirmation has no stock impact');
+    const sent=transfer.dispatch(confirmed.id,confirmed.version);
+    eq(stock(from.id),15,'dispatch deducts source');
+    eq(stock(to.id),0,'dispatch does not add destination');
+    assert.throws(()=>transfer.dispatch(sent.id,confirmed.version),/version changed/);
+    const lineId=sent.lines[0].id;
+    assert.throws(()=>transfer.receive(sent.id,sent.version,[{lineId,quantity:11}]),/exceeds/);
+    eq(stock(to.id),0,'failed receipt rolls back');
+    const partial=transfer.receive(sent.id,sent.version,[{lineId,quantity:4}]);
+    eq(partial.status,'PARTIALLY_RECEIVED','partial status');
+    eq(stock(to.id),4,'partial destination stock');
+    eq(stock(from.id)+stock(to.id)+partial.lines[0].quantity-partial.lines[0].received,25,'stock including transit conserved');
+    assert.throws(()=>transfer.receive(sent.id,sent.version,[{lineId,quantity:4}]),/version changed/);
+    const complete=transfer.receive(partial.id,partial.version,[{lineId,quantity:6}]);
+    eq(complete.status,'COMPLETED','completed status');
+    eq(stock(from.id)+stock(to.id),25,'completed total conserved');
+    eq(stock(to.id),10,'destination received full amount');
+    eq(getDatabaseConnection().prepare('PRAGMA foreign_key_check').all().length,0,'foreign keys valid');
+    await closeDatabaseConnection();
+    assert.equal(await initializeDatabase(),true);
+    eq(transfer.get(complete.id).status,'COMPLETED','restart preserves status');
+    eq(stock(to.id),10,'restart preserves destination stock');
+    console.log('Stock transfer backend integration PASS: '+passedAssertions+' counted checks plus rejection assertions');
+  } finally {
+    await closeDatabaseConnection();
+    process.chdir(initialDirectory);
+    fs.rmSync(workspace,{recursive:true,force:true});
+  }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
