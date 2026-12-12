@@ -14,7 +14,7 @@ import { buildHsnGstSummary } from '../../../shared/models/freight';
 
 interface Props {
   shopId: string;
-  onResume: (invoiceId: string) => void;
+  onResume?: (invoiceId: string) => void;
   onCreateReturn?: (invoiceId: string) => void;
   onPrint?: (printData: any) => void;
   invoiceWorkspace?: boolean;
@@ -448,7 +448,7 @@ export default function SalesHistoryModule({
                         label={`Actions for ${item.invoiceNumber || item.draftReference}`}
                         items={
                           item.status === 'DRAFT' || item.status === 'HELD'
-                            ? [{ key: 'resume', label: 'Resume Draft', icon: <Eye size={14} />, onClick: () => onResume(item.id) }]
+                            ? (onResume ? [{ key: 'resume', label: 'Resume Draft', icon: <Eye size={14} />, onClick: () => onResume(item.id) }] : [])
                             : [
                                 {
                                   key: 'view',

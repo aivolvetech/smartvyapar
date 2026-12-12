@@ -1030,6 +1030,8 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
   const [returnInvoiceId, setReturnInvoiceId] = useState<string>();
   const has = (capability: Capability) => !capabilities || capabilities.includes(capability);
   function canOpenRoute(route: DmsRouteId) {
+    // Temporarily suspend standalone POS entry in the distributor workspace only.
+    if (route === 'pos-billing') return false;
     if (!capabilities) return true;
     if (route === 'inventory-adjustment') return has('stockAdjustments.post');
     if (route === 'inventory-add') return has('inventory.post');
@@ -1736,19 +1738,19 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Sales Routes */}
           {dmsRoute === 'sales-orders-all' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="" onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-draft' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="DRAFT" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="DRAFT" onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-confirmed' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="CONFIRMED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="CONFIRMED" onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-invoiced' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="INVOICED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="INVOICED" onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-orders-cancelled' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="CANCELLED" onPos={() => navigateDms('pos-billing')} onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="CANCELLED" onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
           )}
           {dmsRoute === 'sales-invoices' && shop && (
             <SalesHistoryModule
@@ -1756,11 +1758,6 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
               shopId={shop.id}
               invoiceWorkspace
               initialStatus="POSTED"
-              onNewInvoice={() => navigateDms('pos-billing')}
-              onResume={(invoiceId) => {
-                setResumeSalesInvoiceId(invoiceId);
-                navigateDms('pos-billing');
-              }}
               onPrint={setPrintData}
               onCreateReturn={createSalesReturn}
               onNavigateNote={(kind) => navigateDms(kind === 'CREDIT' ? 'accounts-credit-notes' : 'accounts-debit-notes')}
@@ -1772,17 +1769,10 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
               shopId={shop.id}
               invoiceWorkspace
               initialStatus="CANCELLED"
-              onNewInvoice={() => navigateDms('pos-billing')}
-              onResume={(invoiceId) => {
-                setResumeSalesInvoiceId(invoiceId);
-                navigateDms('pos-billing');
-              }}
               onPrint={setPrintData}
             />
           )}
-          {dmsRoute === 'pos-billing' && shop && (
-            <BillingModule shopId={shop.id} initialInvoiceId={resumeSalesInvoiceId} onInitialInvoiceLoaded={() => setResumeSalesInvoiceId(null)} />
-          )}
+          {/* Standalone DMS POS screen temporarily suspended; shared billing services remain available to order conversion. */}
           {dmsRoute === 'sales-returns' && shop && (
             <SalesReturnView key={returnInvoiceId ?? 'list'} shop={shop} initialInvoiceId={returnInvoiceId} />
           )}
