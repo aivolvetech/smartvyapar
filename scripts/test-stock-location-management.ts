@@ -310,7 +310,7 @@ async function main() {
     const retDraft = retSvc.saveDraft(shop.id, admin.username, {
       salesInvoiceId: postedPos.invoice.id,
       stockLocationId: branchAReturn.id,
-      returnDate: '2026-12-10',
+      returnDate: postedPos.invoice.invoiceDate.slice(0, 10),
       reason: 'Customer return',
       notes: '',
       refundMode: 'CASH',
@@ -342,7 +342,7 @@ async function main() {
 
     // 8. Report & Dashboard breakdown
     branchContextService.selectBranch(1, ALL_BRANCHES_ID);
-    const report = new DmsReportRepository(branchContextService.requireInventoryScope(1)).overview(shop.id, '2026-12-10');
+    const report = new DmsReportRepository(branchContextService.requireInventoryScope(1)).overview(shop.id, postedPos.invoice.invoiceDate.slice(0, 10));
     check((report.locationStockBreakdown?.length ?? 0) >= 6, 'Dashboard includes location stock breakdown');
     check((report.sellableStockValue ?? 0) > 0 && (report.nonSellableStockValue ?? 0) > 0, 'Sellable & non-sellable stock values computed separately');
 

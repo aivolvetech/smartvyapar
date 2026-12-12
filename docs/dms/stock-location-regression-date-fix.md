@@ -1,0 +1,2 @@
+# Stock location regression date fix
+Windows regression at d57afcd blocked in SalesReturnService.validate because the fixture used December 10 while postSale assigns the actual posting date. Use the persisted posted invoice date for the return and dashboard test. Existing return date validation, production logic, security, database schema and version are unchanged. No assertions removed. Targeted stock location and remaining regression execution on Windows pending; no release-ready claim.
