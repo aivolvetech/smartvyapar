@@ -65,6 +65,10 @@ export default function SalesHistoryModule({
   
   // Outstanding recovery and cancellation state triggers
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
+  const [invoiceTab,setInvoiceTab]=useState('Overview');
+  const [documentBusy,setDocumentBusy]=useState(false);
+  useEffect(()=>{setInvoiceTab('Overview');},[selectedInvoice?.id]);
+  const invoiceMoney=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)?rupees.format(value):'—';
   const [, setLoadingInvoice] = useState(false);
   const [receivePaymentInvoiceId, setReceivePaymentInvoiceId] = useState<string | null>(null);
   const [cancelInvoiceId, setCancelInvoiceId] = useState<string | null>(null);
@@ -542,18 +546,29 @@ export default function SalesHistoryModule({
         open={Boolean(selectedInvoice) && !receivePaymentInvoiceId}
         title={selectedInvoice ? `Invoice Details · ${selectedInvoice.invoiceNumber || selectedInvoice.draftReference}` : 'Invoice Details'}
         onClose={() => setSelectedInvoice(null)}
-        maxWidth={880}
+        maxWidth={1200}
+        className="sv-invoice-360"
       >
         {selectedInvoice && (
           <>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginBottom: 14 }}>
-              <Button onClick={()=>void (async()=>{try{const r=await window.smartVyapar.outputSalesInvoice(selectedInvoice.id??selectedInvoice.invoice?.id,'preview');if(!r.success)throw new Error(r.error||'Preview failed.');}catch(e){alert(e instanceof Error?e.message:'Preview failed.');}})()}>Premium PDF Preview</Button>
+            <div className="sv-invoice-toolbar">
+              <div className="sv-invoice-identity"><strong>{selectedInvoice.cart?.customerName || customers.find(c=>c.id===selectedInvoice.customerId)?.name || (selectedInvoice.isWalkIn?'Walk-In Customer':'—')}</strong><span>{formatDateDisplay(selectedInvoice.invoiceDate)}</span><StatusBadge status={selectedInvoice.status}/><StatusBadge status={selectedInvoice.paymentStatus||'UNPAID'}/></div>
+              <div className="sv-invoice-actions">
+              <Button disabled={documentBusy} onClick={()=>void (async()=>{setDocumentBusy(true);try{const r=await window.smartVyapar.outputSalesInvoice(selectedInvoice.id??selectedInvoice.invoice?.id,'preview');if(!r.success)throw new Error(r.error||'Preview failed.');}catch(e){alert(e instanceof Error?e.message:'Preview failed.');}finally{setDocumentBusy(false);}})()}>PDF Preview</Button>
+              <Button disabled={documentBusy} onClick={()=>void (async()=>{setDocumentBusy(true);try{const r=await window.smartVyapar.outputSalesInvoice(selectedInvoice.id??selectedInvoice.invoice?.id,'pdf');if(!r.success)throw new Error(r.error||'Download failed.');}catch(e){alert(e instanceof Error?e.message:'Download failed.');}finally{setDocumentBusy(false);}})()}><Download size={15}/> Download PDF</Button>
               <Button variant="primary" onClick={() => handlePrint(selectedInvoice)}>
                 <Printer size={15} />
                 <span>Print / Reprint</span>
               </Button>
+              </div>
             </div>
-
+            <div className="sv-invoice-kpis">
+              <SummaryCard label="Invoice Total" value={invoiceMoney(selectedInvoice.cart?.grandTotal)}/>
+              <SummaryCard label="Received Amount" value={invoiceMoney(selectedInvoice.paidAmount)}/>
+              <SummaryCard label="Outstanding" value={invoiceMoney(selectedInvoice.outstandingAmount)}/>
+            </div>
+            <Tabs<string> active={invoiceTab} onChange={setInvoiceTab} items={['Overview','Products','GST Summary','Payments','Activity'].map(key=>({key,label:key}))}/>
+            <div className="sv-invoice-body" key={invoiceTab}>
             {selectedInvoice.status === 'CANCELLED' && (
               <div style={{ padding: '1rem', background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: '6px', color: '#f87171', marginBottom: '1rem' }}>
                 <div style={{ fontWeight: 'bold', marginBottom: '0.25rem' }}>⚠️ Invoice Cancelled</div>
@@ -564,7 +579,7 @@ export default function SalesHistoryModule({
               </div>
             )}
             
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', background: 'var(--bg-app)', padding: '1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
+            {invoiceTab==='Overview'&&<div className="sv-invoice-info">
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <div><strong style={{ color: 'var(--text-secondary)' }}>Invoice No:</strong> <span style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '1.1rem', color: 'var(--text-primary)' }}>{selectedInvoice.invoiceNumber || selectedInvoice.draftReference}</span></div>
                 <div>
@@ -584,20 +599,20 @@ export default function SalesHistoryModule({
                   </span>
                 </div>
               </div>
-            </div>
+            </div>}
 
-            <div className="table-responsive" style={{ marginBottom: '1rem' }}>
-              <table className="app-table" style={{ width: '100%' }}>
+            {invoiceTab==='Products'&&<div className="sv-table-wrap sv-invoice-products">
+              <table className="sv-table" style={{ minWidth: 1050 }}>
                 <thead>
                   <tr>
-                    <th>Item Name</th>
+                    <th>Item Name / Code</th><th>HSN / SAC</th><th>UOM</th>
                     <th className="sv-num">Qty</th>
                     <th className="sv-num">Wt</th>
                     <th>Rate</th>
                     <th>Discount</th>
                     <th>Taxable</th>
                     <th>CGST</th>
-                    <th>SGST</th>
+                    <th>SGST</th><th>IGST</th><th>Cess</th>
                     <th>Total</th>
                   </tr>
                 </thead>
@@ -608,9 +623,10 @@ export default function SalesHistoryModule({
                         <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{line.productNameSnapshot || line.productName || 'Unknown Product'}</div>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Code: {line.productCodeSnapshot || 'N/A'}</div>
                       </td>
+                      <td>{line.hsnSacCodeSnapshot||'—'}</td><td>{line.transactionUomSnapshot||line.uomSnapshot||'—'}</td>
                       <td className="sv-num">{line.transactionQuantity ?? line.quantity}</td>
                       <td className="sv-num">{formatWeight(line)}</td>
-                      <td>Rs {line.unitPrice?.toFixed(2)}</td>
+                      <td>{invoiceMoney(line.unitPrice)}</td>
                       <td>
                         {line.discountAmount > 0 ? (
                           <>
@@ -619,24 +635,23 @@ export default function SalesHistoryModule({
                           </>
                         ) : '—'}
                       </td>
-                      <td>Rs {line.taxableAmount?.toFixed(2)}</td>
+                      <td>{invoiceMoney(line.taxableAmount)}</td>
                       <td>Rs {line.cgstAmount?.toFixed(2)} <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>({line.cgstRate || (line.taxableAmount > 0 ? Math.round((line.cgstAmount / line.taxableAmount) * 1000) / 10 : 0)}%)</span></td>
                       <td>Rs {line.sgstAmount?.toFixed(2)} <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>({line.sgstRate || (line.taxableAmount > 0 ? Math.round((line.sgstAmount / line.taxableAmount) * 1000) / 10 : 0)}%)</span></td>
-                      <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>Rs {line.lineTotal?.toFixed(2)}</td>
+                      <td className="sv-num">{invoiceMoney(line.igstAmount)}</td><td className="sv-num">{invoiceMoney(line.cessAmount)}</td><td className="sv-num"><strong>{invoiceMoney(line.lineTotal)}</strong></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </div>}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '1rem', alignItems: 'start' }}>
               {/* Payment History inside detail modal */}
-              <div>
+              {invoiceTab==='Payments'&&<div className="sv-invoice-section">
                 {selectedInvoice.payments && selectedInvoice.payments.length > 0 ? (
                   <div>
-                    <h4 style={{ margin: '0 0 0.5rem 0' }}>Payment History</h4>
-                    <div className="table-responsive">
-                      <table className="app-table" style={{ fontSize: '0.85rem' }}>
+                    <h4>Payment &amp; Credit History</h4><p className="sv-page-desc">Credit entries represent amounts billed on credit, not cash received.</p>
+                    <div className="sv-table-wrap">
+                      <table className="sv-table">
                         <thead>
                           <tr>
                             <th>Date</th>
@@ -650,12 +665,12 @@ export default function SalesHistoryModule({
                           {selectedInvoice.payments.map((p: any) => (
                             <tr key={p.id}>
                               <td>{p.createdAt ? formatDateTimeDisplay(p.createdAt) : formatDateDisplay(p.paymentDate)}</td>
-                              <td style={{ fontWeight: 600 }}>Rs {p.amount.toFixed(2)}</td>
-                              <td>{p.paymentMode}</td>
+                              <td style={{ fontWeight: 600 }}>{invoiceMoney(p.amount)}</td>
+                              <td>{p.paymentMode==='CREDIT'?'Credit Sale':p.paymentMode}</td>
                               <td style={{ fontSize: '0.75rem' }}>{p.paymentSource || 'SALE_CHECKOUT'}</td>
                               <td>
                                 <span className={`pill-badge ${p.status === 'REVERSED' ? 'badge-offline' : 'badge-connected'}`}>
-                                  {p.status}
+                                  {p.paymentMode==='CREDIT'&&p.status!=='REVERSED'?'Credit Recorded':p.status}
                                 </span>
                               </td>
                             </tr>
@@ -667,13 +682,13 @@ export default function SalesHistoryModule({
                 ) : (
                   <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>No payments registered.</div>
                 )}
-              </div>
+              </div>}
 
               {/* Financial Totals */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.95rem', borderLeft: '1px solid var(--border-color)', paddingLeft: '1rem' }}>
+              {invoiceTab==='Overview'&&<div className="sv-invoice-section sv-invoice-financial"><h4>Financial Summary</h4>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Subtotal:</span>
-                  <span style={{ color: 'var(--text-primary)' }}>Rs {selectedInvoice.cart?.subtotal?.toFixed(2) || '0.00'}</span>
+                  <span style={{ color: 'var(--text-primary)' }}>{invoiceMoney(selectedInvoice.cart?.subtotal)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>GST Total:</span>
@@ -699,20 +714,19 @@ export default function SalesHistoryModule({
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.25rem', fontWeight: 700, borderTop: '2px solid var(--border-color)', paddingTop: '0.5rem', marginTop: '0.25rem' }}>
                   <span style={{ color: 'var(--text-primary)' }}>Grand Total:</span>
-                  <span style={{ color: 'var(--text-primary)' }}>Rs {selectedInvoice.cart?.grandTotal?.toFixed(2) || '0.00'}</span>
+                  <span style={{ color: 'var(--text-primary)' }}>{invoiceMoney(selectedInvoice.cart?.grandTotal)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, color: '#4ade80' }}>
                   <span>Paid Amount:</span>
-                  <span>Rs {selectedInvoice.paidAmount?.toFixed(2) || '0.00'}</span>
+                  <span>{invoiceMoney(selectedInvoice.paidAmount)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, color: selectedInvoice.outstandingAmount > 0.001 ? '#f87171' : 'var(--text-secondary)' }}>
                   <span>Outstanding:</span>
-                  <span>Rs {selectedInvoice.outstandingAmount?.toFixed(2) || '0.00'}</span>
+                  <span>{invoiceMoney(selectedInvoice.outstandingAmount)}</span>
                 </div>
-              </div>
-            </div>
+              </div>}
 
-            <div style={{ marginTop: 14 }}>
+            {invoiceTab==='GST Summary'&&<div>
               <HsnGstSummaryCard
                 rows={buildHsnGstSummary({
                   lines: (selectedInvoice.cart?.lines || []).map((l: any) => ({
@@ -738,9 +752,9 @@ export default function SalesHistoryModule({
                     : undefined,
                 })}
               />
-            </div>
+            </div>}
 
-            <div style={{ marginTop: 14 }}>
+            {invoiceTab==='Activity'&&<div>
               <h4 style={{ margin: '0 0 8px 0' }}>Invoice Activity Timeline</h4>
               <ActivityTimeline
                 items={[
@@ -766,7 +780,7 @@ export default function SalesHistoryModule({
                     : []),
                   ...((selectedInvoice.payments || []).map((p: any) => ({
                     id: `pay-${p.id}`,
-                    action: p.status === 'REVERSED' ? 'Payment Reversed' : `Payment Captured (${p.paymentMode})`,
+                    action: p.status === 'REVERSED' ? (p.paymentMode==='CREDIT'?'Credit Entry Reversed':'Payment Reversed') : p.paymentMode==='CREDIT'?'Credit Sale Recorded':`Payment Captured (${p.paymentMode})`,
                     status: p.status,
                     timestamp: p.createdAt || p.paymentDate,
                     reference: p.referenceNumber || undefined,
@@ -785,10 +799,11 @@ export default function SalesHistoryModule({
                     : []),
                 ]}
               />
+            </div>}
             </div>
 
             {/* Quick Actions inside detail modal */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16, borderTop: '1px solid #E2E8F0', paddingTop: 14 }}>
+            <div className="sv-invoice-footer">
               {selectedInvoice.status === 'POSTED' && onCreateReturn && (
                 <Button onClick={() => onCreateReturn(selectedInvoice.id)}>Create Sales Return</Button>
               )}

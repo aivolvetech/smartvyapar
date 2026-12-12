@@ -128,6 +128,7 @@ export function Modal({
   onClose,
   children,
   maxWidth = 560,
+  className = '',
   dismissible = true,
 }: {
   open: boolean;
@@ -135,6 +136,7 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
   maxWidth?: number;
+  className?: string;
   dismissible?: boolean;
 }) {
   useEscapeLayer('modal', open && dismissible, onClose);
@@ -144,7 +146,7 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div className="sv-backdrop" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => dismissible && e.target === e.currentTarget && onClose()}>
-      <div className="sv-modal" style={{ maxWidth }}>
+      <div className={`sv-modal ${className}`} style={{ maxWidth }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <h2 className="sv-section-title" style={{ margin: 0 }}>{title}</h2>
           {dismissible && <Button size="sm" variant="ghost" aria-label="Close" onClick={onClose}>
