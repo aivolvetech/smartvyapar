@@ -4,6 +4,14 @@ import type {TransferDetail,TransferLine,TransferStatus,TransferActor} from '../
 import {randomUUID} from 'crypto';
 export class StockTransferRepository {
  constructor(private readonly shopId:string,private readonly locations:readonly string[]){}
+ list(page:number,search:string,status:string){
+  const db=getDatabaseConnection(),scope=JSON.stringify(this.locations),where=`t.shopId=? AND t.sourceLocationId IN (SELECT value FROM json_each(?)) AND t.destinationLocationId IN (SELECT value FROM json_each(?)) AND (?='' OR t.status=?) AND (?='' OR instr(lower(t.transferNumber),lower(?))>0 OR instr(lower(s.name),lower(?))>0 OR instr(lower(d.name),lower(?))>0)`;
+  const from=`FROM StockTransfer t JOIN StockLocation s ON s.id=t.sourceLocationId JOIN StockLocation d ON d.id=t.destinationLocationId WHERE ${where}`;
+  const args=[this.shopId,scope,scope,status,status,search,search,search,search];
+  const total=(db.prepare(`SELECT COUNT(*) n ${from}`).get(...args) as {n:number}).n;
+  const items=db.prepare(`SELECT t.id,t.transferNumber,s.name sourceName,d.name destinationName,t.status,t.createdAt,t.version,(SELECT COUNT(*) FROM StockTransferLine l WHERE l.transferId=t.id) lineCount ${from} ORDER BY t.createdAt DESC,t.id DESC LIMIT 25 OFFSET ?`).all(...args,(page-1)*25) as import('../../../shared/models/stock-transfer').TransferListRow[];
+  return {items,total,page};
+ }
  get(id:string):TransferDetail{
   const db=getDatabaseConnection();
   const row=db.prepare(`SELECT id,transferNumber,sourceLocationId,destinationLocationId,status,reason,createdAt,version FROM StockTransfer

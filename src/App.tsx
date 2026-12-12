@@ -122,6 +122,7 @@ declare global {
         Promise<IPCResponse<import('../shared/models/commercial-note').CommercialNote[]>>;
       dmsUsers(request: import('../shared/models/dms-session').DmsUserRequest):
         Promise<IPCResponse<import('../shared/models/dms-session').DmsUserSummary[]>>;
+      stockTransfer(request: import('../shared/models/stock-transfer').TransferRequest): Promise<IPCResponse<import('../shared/models/stock-transfer').TransferResponse>>;
       banking(request: import('../shared/models/dms-banking').BankingRequest):
         Promise<IPCResponse<import('../shared/models/dms-banking').BankingWorkspace>>;
       distributorReport(filter?: import('../shared/models/dms-report').DmsReportFilter): Promise<IPCResponse<import('../shared/models/dms-report').DmsReport>>;
@@ -131,6 +132,7 @@ declare global {
 
 import ProductModule from './components/products/ProductModule';
 import InventoryModule from './components/inventory/InventoryModule';
+import StockTransferModule from './components/inventory/StockTransferModule';
 import SupplierModule from './components/suppliers/SupplierModule';
 import PurchaseModule from './components/purchases/PurchaseModule';
 import BulkImportModule from './components/import/BulkImportModule';
@@ -1032,6 +1034,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
   function canOpenRoute(route: DmsRouteId) {
     // Temporarily suspend standalone POS entry in the distributor workspace only.
     if (route === 'pos-billing') return false;
+    if(route==='inventory-transfer')return !capabilities && !assignedBankAccountsOnly;
     if (!capabilities) return true;
     if (route === 'inventory-adjustment') return has('stockAdjustments.post');
     if (route === 'inventory-add') return has('inventory.post');
@@ -1591,7 +1594,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
     const scopedCustomerAccounts = (route: DmsRouteId) => route === 'accounts-customer-ledger' || route === 'accounts-customer-outstanding';
     const bankingBranchProps = { readOnly: branchContext?.isAllBranches === true, scopeLabel: branchContext?.isAllBranches ? 'All Branches' : branchContext?.activeBranch?.name };
     const routeAvailable = canOpenRoute(dmsRoute) && !disabledFeatures.includes(feature) &&
-      (inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute || scopedReportRoute || scopedCustomerAccounts(dmsRoute) || (!branchContext?.isAllBranches && scopedSalesRoute(dmsRoute))) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature));
+      (dmsRoute==='inventory-transfer' ? Boolean(branchContext && !branchContext.isAllBranches) && !disabledFeatures.includes('inventory') : inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute || scopedReportRoute || scopedCustomerAccounts(dmsRoute) || (!branchContext?.isAllBranches && scopedSalesRoute(dmsRoute))) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature));
     const routeMeta = DMS_ROUTE_META[dmsRoute];
     const selfHeaderRoutes: DmsRouteId[] = [
       'dashboard',
@@ -1635,6 +1638,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
                 const entries = group.entries.filter(entry => {
                   const entryFeature = routeFeature(entry.id);
                   if (!canOpenRoute(entry.id) || disabledFeatures.includes(entryFeature)) return false;
+                  if(entry.id==='inventory-transfer')return Boolean(branchContext&&!branchContext.isAllBranches)&&!disabledFeatures.includes('inventory');
                   if (!branchContext || branchContext.supportsLegacyOperations !== false) return true;
                   if (entry.id.startsWith('reports-') || ['companyProfile','companyWorkspace','branches','users','documents'].includes(entryFeature)) return true;
                   if (['purchases-all','purchases-draft','purchases-posted','purchases-cancelled','accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup'].includes(entry.id)) return true;
@@ -1793,7 +1797,8 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'inventory-adjustment' && (
             <InventoryModule initialPage="ADJUSTMENT" {...inventoryModuleProps} />
           )}
-          {(dmsRoute === 'inventory-transfer' || dmsRoute === 'inventory-locations') && (
+          {dmsRoute==='inventory-transfer' && <StockTransferModule/>}
+          {dmsRoute === 'inventory-locations' && (
             <PendingModuleView title={routeMeta.label} description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
           )}
 

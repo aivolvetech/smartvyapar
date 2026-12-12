@@ -6,6 +6,10 @@ import {
   IPC_CHANNELS,
   IPCResponse,
 } from '../../shared/types/ipc';
+import { StockTransferService } from '../services/stock-transfer.service';
+import { getDmsSession } from '../services/dms-session.service';
+import { ShopRepository } from '../database/repositories/shop.repository';
+import type { TransferRequest,TransferResponse } from '../../shared/models/stock-transfer';
 import { InventoryService } from '../services/inventory.service';
 import { branchContextService } from '../services/branch-context.service';
 import { logError, logInfo } from '../utils/logger';
@@ -33,6 +37,25 @@ function pageSize(value: any): number {
 }
 
 export function registerInventoryIpc() {
+  handleBusinessIpc(IPC_CHANNELS.STOCK_TRANSFER,(event,request:TransferRequest):IPCResponse<TransferResponse>=>{
+    try{
+      const user=getDmsSession(event.sender.id).user,shop=new ShopRepository().getShop();
+      if(!user||user.role!=='ADMIN'||!shop)throw new Error('Administrator access required.');
+      const context=branchContextService.getContext(event.sender.id);
+      if(!context||context.isAllBranches||!context.operationalBranchId)throw new Error('Select an individual branch.');
+      const scope=branchContextService.requireInventoryScope(event.sender.id);
+      // Two explicit endpoints replace the single-location display selection only for this admin-only module.
+      const service=new StockTransferService(shop.id,{...scope,writeLocationId:null},{id:user.userId,name:user.username});
+      switch(request.action){
+        case 'locations':return {success:true,data:service.listLocations()};
+        case 'list':return {success:true,data:service.list(request.page,request.search,request.status)};
+        case 'products':return {success:true,data:service.searchProducts(request.sourceLocationId,request.search)};
+        case 'get':return {success:true,data:service.get(request.id)};
+        case 'create':return {success:true,data:service.create(request.input)};
+        default:throw new Error('Unknown stock transfer action.');
+      }
+    }catch(error){return {success:false,error:error instanceof Error?error.message:'Stock transfer failed.'};}
+  });
   handleBusinessIpc(IPC_CHANNELS.INVENTORY_SUMMARY, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {

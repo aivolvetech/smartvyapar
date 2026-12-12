@@ -115,7 +115,7 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
       { id: 'inventory-add', label: 'Add Stock', group: 'Inventory', description: 'Record opening stock and stock additions.' },
       { id: 'inventory-transactions', label: 'Stock Transactions', group: 'Inventory', description: 'Complete inventory movement and ledger history.' },
       { id: 'inventory-adjustment', label: 'Stock Adjustment', group: 'Inventory', description: 'Adjust stock for damage, expiry, loss, or count variance.' },
-      { id: 'inventory-transfer', label: 'Stock Transfer', group: 'Inventory', description: 'Inter-warehouse stock transfer vouchers.', statusTag: 'Pending' },
+      { id: 'inventory-transfer', label: 'Stock Transfer', group: 'Inventory', description: 'Inter-warehouse stock transfer vouchers.' },
       { id: 'inventory-locations', label: 'Stock Locations', group: 'Inventory', description: 'Godown and warehouse location master.', statusTag: 'Pending' },
     ],
   },

@@ -165,6 +165,11 @@ export function handleBusinessIpc(
       } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : 'Inventory branch authorization is unavailable.' };
       }
+    } else if (channel === IPC_CHANNELS.STOCK_TRANSFER) {
+      try {
+        if(role!=='ADMIN' || !session.user || !featureAccessAllowed(session.user,'stockTransfers.view') || !featureAccessAllowed(session.user,'inventory.view')) throw new Error('Administrator stock transfer access required.');
+        branchContextService.requireInventoryScope(event.sender.id);
+      } catch(error){return {success:false,error:error instanceof Error?error.message:'Transfer authorization unavailable.'};}
     } else if (branchSalesReads.has(channel) || branchSalesWrites.has(channel) || salesMasterReads.has(channel) ||
         channel === IPC_CHANNELS.SALES_ORDER || channel === IPC_CHANNELS.SALES_ORDER_CSV ||
         channel === IPC_CHANNELS.DMS_COMMERCIAL_NOTES || (channel === IPC_CHANNELS.DMS_ACCOUNTS && args[0]?.party === 'customer')) {

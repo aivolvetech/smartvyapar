@@ -66,6 +66,7 @@ const byChannel: Readonly<Record<string, Capability>> = {
   [channel.INVENTORY_PRODUCT_STOCK]: 'inventory.view',
   [channel.INVENTORY_REVERSE]: 'stockAdjustments.reverse',
   [channel.INVENTORY_SUGGESTIVE_STOCK]: 'inventory.view',
+  [channel.STOCK_TRANSFER]: 'stockTransfers.view',
   [channel.INVENTORY_SUMMARY]: 'inventory.view',
   [channel.LOCAL_SHOPS_CREATE]: 'companyWorkspace.create',
   [channel.NUMBER_SERIES_GET]: 'documents.view',
@@ -183,6 +184,8 @@ export function capabilityFor(registeredChannel: string, payload: unknown): Capa
         return undefined;
       }
       return lookup(saleOrderActions, request.action);
+    case channel.STOCK_TRANSFER:
+      return lookup({locations:'stockTransfers.view',list:'stockTransfers.view',products:'stockTransfers.view',get:'stockTransfers.view',create:'stockTransfers.create'} as const,request.action);
     case channel.BANKING_WORKSPACE:
       return lookup(bankingActions, request.action);
     case channel.DMS_COMMERCIAL_NOTES: {
