@@ -223,6 +223,9 @@ async function main() {
     eq(destinationLedger.currentStock(shop.id,prod.id,dest.id),0,'cross branch transit not on hand');
     assert.throws(()=>transfer.get(cs.id),/unavailable/);
     eq(transfer.report(1,cs.transferNumber,'HISTORY').total,0,'cross branch report scope isolation');
+    assert.throws(()=>destinationLedger.create({shopId:shop.id,productId:prod.id,stockLocationId:dest.id,transactionType:'TRANSFER_IN',quantity:1,unitCost:100,referenceType:'STOCK_TRANSFER',referenceId:'missing',reasonCode:'TRANSFER_RECEIPT'}),/matching transfer/);
+    assert.throws(()=>destinationLedger.create({shopId:shop.id,productId:prod.id,stockLocationId:dest.id,transactionType:'TRANSFER_OUT',quantity:-1,unitCost:100,referenceType:'STOCK_TRANSFER',referenceId:cs.id,reasonCode:'TRANSFER_DISPATCH'}),/matching transfer/);
+    eq(destinationLedger.currentStock(shop.id,prod.id,dest.id),0,'invalid transfer ledger writes rolled back');
     const cr=cross.receive(cs.id,cs.version,[{lineId:cs.lines[0].id,quantity:3}]);
     eq(destinationLedger.currentSellableStock(shop.id,prod.id,dest.id),3,'cross branch receipt sellable stock');
     const reported=cross.discrepancy(cr.id,cr.version,cr.lines[0].id,2,'DAMAGE','Physical damage');
