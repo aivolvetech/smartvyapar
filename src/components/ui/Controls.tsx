@@ -138,6 +138,7 @@ export function SearchableSelect<T = unknown>({
   emptyText = 'No matching options',
   ariaLabel,
   fallbackLabel,
+  searchOptions,
 }: {
   options: SearchableOption<T>[];
   value: string;
@@ -147,9 +148,12 @@ export function SearchableSelect<T = unknown>({
   emptyText?: string;
   ariaLabel?: string;
   fallbackLabel?: string;
+  searchOptions?: (query:string)=>Promise<SearchableOption<T>[]>;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [remote,setRemote]=useState<{query:string;loader:typeof searchOptions;options:SearchableOption<T>[];error:string}>();
+  useEffect(()=>{if(!open||!searchOptions)return;let active=true;setRemote(undefined);const timer=setTimeout(()=>{searchOptions(query.trim()).then(options=>{if(active)setRemote({query,loader:searchOptions,options,error:''});}).catch(e=>{if(active)setRemote({query,loader:searchOptions,options:[],error:e instanceof Error?e.message:'Search failed.'});});},200);return()=>{active=false;clearTimeout(timer);};},[open,query,searchOptions]);
   const [coords, setCoords] = useState({ top: 0, left: 0, width: 280, maxHeight: 264 });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -162,11 +166,12 @@ export function SearchableSelect<T = unknown>({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
+    if(searchOptions)return remote?.query===query&&remote?.loader===searchOptions?remote.options.slice(0,60):[];
     if (!q) return options.slice(0, 60);
     return options
       .filter((opt) => `${opt.label} ${opt.sublabel ?? ''} ${opt.meta ?? ''}`.toLowerCase().includes(q))
       .slice(0, 60);
-  }, [options, query]);
+  }, [options, query, searchOptions, remote]);
 
   useEffect(() => {
     if (!open) return;
@@ -291,7 +296,7 @@ export function SearchableSelect<T = unknown>({
                 </button>
               ))
             ) : (
-              <div style={{ padding: '12px 10px', fontSize: 13, color: '#64748B', textAlign: 'center' }}>{emptyText}</div>
+              <div style={{ padding: '12px 10px', fontSize: 13, color: '#64748B', textAlign: 'center' }}>{searchOptions?(remote?.query===query&&remote?.loader===searchOptions?(remote.error||emptyText):'Searching…'):emptyText}</div>
             )}
           </div>,
           document.body,

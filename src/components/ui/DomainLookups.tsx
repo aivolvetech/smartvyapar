@@ -130,6 +130,7 @@ export function ProductLookup({
   fallbackLabel,
   valueBy = 'code',
   purpose,
+  searchProducts,
 }: {
   products: ProductLookupRecord[];
   value: string;
@@ -139,10 +140,9 @@ export function ProductLookup({
   fallbackLabel?: string;
   valueBy?: 'code' | 'id';
   purpose?: 'purchase' | 'sale';
+  searchProducts?: (query:string)=>Promise<ProductLookupRecord[]>;
 }) {
-  const options: SearchableOption<ProductLookupRecord>[] = useMemo(
-    () =>
-      products.map((p) => {
+  const mapOptions = useMemo(()=> (records:ProductLookupRecord[]):SearchableOption<ProductLookupRecord>[] => records.map((p) => {
         const barcodes = [...new Set([p.primaryBarcode, ...(p.barcodes ?? []).map(b => b.barcode)].filter(Boolean))].join(' ');
         const selling = purpose === 'purchase' ? p.purchasePrice ?? undefined : p.sellingPrice ?? p.prices?.find((pr) => pr.priceType === 'SELLING')?.price;
         const qty = p.locationStock;
@@ -155,9 +155,9 @@ export function ProductLookup({
           stockTone: qty == null ? 'unknown' : qty > 0 ? 'positive' : 'zero',
           data: p,
         };
-      }),
-    [products, valueBy, purpose],
-  );
+      }),[valueBy,purpose]);
+  const options=useMemo(()=>mapOptions(products),[mapOptions,products]);
+  const searchOptions=useMemo(()=>searchProducts?async(query:string)=>mapOptions(await searchProducts(query)):undefined,[searchProducts,mapOptions]);
   return (
     <SearchableSelect
       options={options}
@@ -165,6 +165,7 @@ export function ProductLookup({
       disabled={disabled}
       placeholder={placeholder}
       fallbackLabel={fallbackLabel}
+      searchOptions={searchOptions}
       ariaLabel="Searchable Product Lookup"
       onChange={(next, opt) => onSelect(next, opt?.data)}
     />

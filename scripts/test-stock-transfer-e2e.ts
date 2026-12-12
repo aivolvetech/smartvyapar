@@ -161,12 +161,15 @@ async function main() {
     const partial=transfer.receive(sent.id,sent.version,[{lineId,quantity:4}]);
     eq(partial.status,'PARTIALLY_RECEIVED','partial status');
     eq(stock(to.id),4,'partial destination stock');
+    eq(ledger.currentSellableStock(shop.id,prod.id,to.id),4,'partial transfer available to sales at destination');
     eq(stock(from.id)+stock(to.id)+partial.lines[0].quantity-partial.lines[0].received,25,'stock including transit conserved');
     assert.throws(()=>transfer.receive(sent.id,sent.version,[{lineId,quantity:4}]),/version changed/);
     const complete=transfer.receive(partial.id,partial.version,[{lineId,quantity:6}]);
     eq(complete.status,'COMPLETED','completed status');
     eq(stock(from.id)+stock(to.id),25,'completed total conserved');
     eq(stock(to.id),10,'destination received full amount');
+    eq(ledger.currentSellableStock(shop.id,prod.id,to.id),10,'completed transfer available to sales at destination');
+    eq(ledger.currentSellableStock(shop.id,prod.id,from.id),15,'source sale availability after dispatch');
     eq(getDatabaseConnection().prepare('PRAGMA foreign_key_check').all().length,0,'foreign keys valid');
     await closeDatabaseConnection();
     assert.equal(await initializeDatabase(),true);

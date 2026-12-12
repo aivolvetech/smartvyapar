@@ -5,7 +5,7 @@ import { appendQuickSalesLines } from '../../../shared/models/quick-sales-lines'
 import type {QuickSalesCsvResult} from '../../../shared/models/sales-order';
 import { calculateSalesLineDiscount } from '../../../shared/models/sales-line-discount';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocationProductStock } from '../ui/useLocationProductStock';
+
 import { useTransactionLocations } from '../ui/useTransactionLocations';
 import {
   CheckCircle2, Download, Eye, FileSpreadsheet, FileText, Lock, Pencil, Plus, RefreshCw, ShoppingBag, Trash2, Upload, XCircle,
@@ -174,9 +174,25 @@ export default function SalesOrderModule({
   const [customers, setCustomers] = useState<CustomerLookupRecord[]>([]);
   const [products, setProducts] = useState<ProductLookupRecord[]>([]);
   const [stockRefresh, setStockRefresh] = useState(0);
-  const locationStock = useLocationProductStock(locationValid ? form.stockLocationId : undefined, 'sale', route === 'FORM', stockRefresh);
-  const stockById = useMemo(() => new Map(locationStock.products.map(p => [p.id, p.locationStock])), [locationStock.products]);
-  const lookupProducts = useMemo(() => products.map(p => ({ ...p, locationStock: stockById.get(p.id) })), [products, stockById]);
+  const stockLocationId=locationValid?form.stockLocationId:undefined;
+  const searchSaleProducts=useMemo(()=>async(query:string):Promise<ProductLookupRecord[]>=>{
+    if(!stockLocationId)throw new Error('Select a sales-enabled stock location first.');
+    const response=await window.smartVyapar.listProducts({search:query,page:1,pageSize:60,isActive:true,sortBy:'name',sortDirection:'ASC',stockLocationId,stockPurpose:'sale'});
+    if(!response.success||!response.data)throw new Error(response.error||'Product search failed.');
+    return response.data.items;
+  },[stockLocationId,stockRefresh]);
+  const selectedCodes=JSON.stringify([...new Set(form.lines.map(l=>l.productCode).filter(Boolean))].sort());
+  const stockKey=JSON.stringify([stockLocationId,selectedCodes,stockRefresh,route]);
+  const [locationStock,setLocationStock]=useState<{key:string;products:ProductLookupRecord[];error:string}>({key:'',products:[],error:''});
+  useEffect(()=>{if(route!=='FORM'||!stockLocationId)return;let active=true;
+    void(async()=>{try{const codes=JSON.parse(selectedCodes) as string[],rows:ProductLookupRecord[]=[];
+      for(let i=0;i<codes.length;i+=8){const batch=await Promise.all(codes.slice(i,i+8).map(async code=>(await searchSaleProducts(code)).find(p=>p.productCode===code)));if(!active)return;for(const product of batch)if(product)rows.push(product);}
+      if(active){setLocationStock({key:stockKey,products:rows,error:''});setProducts(old=>{const map=new Map(old.map(p=>[p.id,p]));for(const product of rows){const previous=map.get(product.id);map.set(product.id,{...previous,...product,units:previous?.units??product.units});}return [...map.values()];});}
+    }catch(e){if(active)setLocationStock({key:stockKey,products:[],error:e instanceof Error?e.message:'Unable to refresh stock.'});}})();
+    return()=>{active=false;};
+  },[stockKey,stockLocationId,selectedCodes,route,searchSaleProducts]);
+  const stockById=useMemo(()=>new Map((locationStock.key===stockKey?locationStock.products:[]).map(p=>[p.id,p.locationStock])),[locationStock,stockKey]);
+  const lookupProducts=useMemo(()=>products.map(p=>({...p,locationStock:stockById.get(p.id)})),[products,stockById]);
   const [selectedCustomerOutstanding, setSelectedCustomerOutstanding] = useState<number | null>(null);
   const [shopFreightConfig, setShopFreightConfig] = useState<FreightConfig>(DEFAULT_FREIGHT_CONFIG);
 
@@ -213,7 +229,7 @@ export default function SalesOrderModule({
               allProducts.push(...nextRes.data.items);
             }
           }
-          setProducts(allProducts);
+          setProducts(previous=>{const map=new Map(allProducts.map(p=>[p.id,p]));for(const p of previous)map.set(p.id,p);return [...map.values()];});
         }
         if (shopRes?.success && shopRes.data) {
           setShopFreightConfig({
@@ -402,6 +418,7 @@ export default function SalesOrderModule({
   }
 
   function selectProductForLine(index: number, productCode: string, product?: ProductLookupRecord) {
+    if(product)setProducts(previous=>{const map=new Map(previous.map(p=>[p.id,p]));const old=map.get(product.id);map.set(product.id,{...old,...product,units:old?.units??product.units});return [...map.values()];});
     setStockRefresh(v => v + 1);
     const defaultUom =
       product?.baseUnit?.shortName ||
@@ -1113,7 +1130,7 @@ export default function SalesOrderModule({
                 </div>
               }
             >
-              {locationStock.error && <ErrorState message={locationStock.error} />}
+              {locationStock.key===stockKey&&locationStock.error && <ErrorState message={locationStock.error} />}
               {quickPreview&&<Modal open title="Upload Product Lines" maxWidth={900} onClose={()=>setQuickPreview(undefined)}>
                 <p>Valid rows are added to this order only. Existing products are preserved. Stock, credit limit and prices are checked by the full order calculation after adding.</p>
                 <SummaryGrid><SummaryCard label="CSV Rows" value={quickPreview.result.rows.length}/><SummaryCard label="Ready to Add" value={quickPreview.result.rows.filter(r=>r.line&&!r.error).length}/><SummaryCard label="Invalid Rows" value={quickPreview.result.rows.filter(r=>r.error).length}/></SummaryGrid>
@@ -1167,6 +1184,8 @@ export default function SalesOrderModule({
                       <td style={{ minWidth: 260 }}>
                         <ProductLookup
                           products={lookupProducts}
+                          searchProducts={searchSaleProducts}
+                          disabled={!locationValid}
                           purpose="sale"
                           value={line.productCode}
                           fallbackLabel={qLine?.productName || details?.lines.find((dl) => dl.productCode === line.productCode)?.productName}

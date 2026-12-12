@@ -181,10 +181,12 @@ export class ProductRepository {
           EXISTS (SELECT 1 FROM ProductBarcode pb WHERE pb.productId=p.id AND pb.barcode=? AND pb.isActive=1) OR
           p.normalizedProductCode = ? OR
           p.normalizedSku = ? OR
+          instr(p.normalizedProductCode, ?) > 0 OR
+          instr(p.normalizedSku, ?) > 0 OR
           p.normalizedName LIKE ? OR
           p.normalizedName LIKE ?
         )`);
-        params.push(search.trim(), norm, norm, norm + '%', '%' + norm + '%');
+        params.push(search.trim(), norm, norm, norm, norm, norm + '%', '%' + norm + '%');
         searchRankSql = `CASE
           WHEN EXISTS (SELECT 1 FROM ProductBarcode pb WHERE pb.productId=p.id AND pb.barcode=? AND pb.isActive=1) THEN 1
           WHEN p.normalizedProductCode = ? THEN 2
