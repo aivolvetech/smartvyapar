@@ -91,9 +91,11 @@ function getTemplateForUser(user: DmsUserSummary): RoleTemplateId {
 export default function DmsUsersModule({
   onFeaturesSaved,
   currentUsername,
+  onSessionInvalidated,
 }: {
   onFeaturesSaved?: (disabled: FeatureId[]) => void;
   currentUsername?: string;
+  onSessionInvalidated?: () => void;
 }) {
   const [users, setUsers] = useState<DmsUserSummary[]>([]);
   const [customRoles, setCustomRoles] = useState<CustomDmsRole[]>([]);
@@ -143,6 +145,9 @@ export default function DmsUsersModule({
   // Reset password modal state
   const [resetTarget, setResetTarget] = useState<DmsUserSummary | null>(null);
   const [resetPassword, setResetPassword] = useState('');
+  const [resetConfirm, setResetConfirm] = useState('');
+  const [resetVisible, setResetVisible] = useState(false);
+  const [resetError, setResetError] = useState('');
 
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -390,16 +395,26 @@ export default function DmsUsersModule({
     if (ok) { setFormPassword(''); setFormOpen(false); }
   }
 
+  function openReset(target: DmsUserSummary) {
+    setResetPassword(''); setResetConfirm(''); setResetVisible(false); setResetError(''); setError(''); setMessage(''); setResetTarget(target);
+  }
+  function closeReset() {
+    if (busy) return;
+    setResetTarget(null); setResetPassword(''); setResetConfirm(''); setResetVisible(false); setResetError('');
+  }
   async function handleResetSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!resetTarget) return;
+    if (!resetTarget || busy) return;
+    setResetError('');
+    if (resetPassword.length < 12 || resetPassword.length > 200 || resetPassword !== resetConfirm) { setResetError('Enter matching passwords of 12 to 200 characters.'); return; }
+    const self = resetTarget.username.toLowerCase() === currentUsername?.toLowerCase();
     const ok = await runUserRequest(
       { action: 'reset', username: resetTarget.username, password: resetPassword },
       `Temporary password updated for "${resetTarget.username}".`,
     );
     if (ok) {
-      setResetTarget(null);
-      setResetPassword('');
+      setResetTarget(null); setResetPassword(''); setResetConfirm(''); setResetVisible(false);
+      if (self) onSessionInvalidated?.();
     }
   }
 
@@ -493,7 +508,7 @@ export default function DmsUsersModule({
           actions={
             <>
               <BackToListButton label="Back to Users" onClick={() => setDetailUsername(null)} />
-              <Button variant="secondary" onClick={() => { setResetTarget(detailUser); setResetPassword(''); }}>
+              <Button variant="secondary" onClick={() => openReset(detailUser)}>
                 <KeyRound size={15} /> Reset Password
               </Button>
               <Button variant="primary" onClick={() => openEditModal(detailUser)}>
@@ -504,6 +519,7 @@ export default function DmsUsersModule({
         />
 
         <ErrorState message={error} />
+        {message && <p role="status">{message}</p>}
 
         <div className="sv-grid-2">
           <RecordDetailsCard
@@ -991,15 +1007,18 @@ export default function DmsUsersModule({
 
         <Modal
           open={Boolean(resetTarget)}
-          onClose={() => { setResetTarget(null); setResetPassword(''); }}
+          onClose={closeReset}
+          dismissible={!busy}
           title={`Reset Password · ${resetTarget?.username ?? ''}`}
           maxWidth={440}
         >
           <form onSubmit={(e) => void handleResetSubmit(e)}>
+            <ErrorState message={resetError || error} />
+            <p className="sv-section-sub">Existing sessions for this user will be signed out. Sign in with the temporary password and choose a different permanent password.</p>
             <FormField label="New Temporary Password" required htmlFor="modal-reset-password" hint="12 to 200 characters.">
               <Input
                 id="modal-reset-password"
-                type="password"
+                type={resetVisible ? 'text' : 'password'}
                 autoComplete="new-password"
                 required
                 minLength={12}
@@ -1009,9 +1028,11 @@ export default function DmsUsersModule({
                 disabled={busy}
               />
             </FormField>
+            <FormField label="Confirm Temporary Password" required htmlFor="modal-reset-confirm"><Input id="modal-reset-confirm" type={resetVisible ? 'text' : 'password'} autoComplete="new-password" required minLength={12} maxLength={200} value={resetConfirm} disabled={busy} onChange={e => setResetConfirm(e.target.value)} /></FormField>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setResetVisible(v => !v)}>{resetVisible ? 'Hide passwords' : 'Show passwords'}</Button>
             <FormActionFooter>
-              <Button variant="secondary" onClick={() => setResetTarget(null)} disabled={busy}>Cancel</Button>
-              <Button type="submit" variant="primary" disabled={busy}>
+              <Button variant="secondary" onClick={closeReset} disabled={busy}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={busy || resetPassword.length < 12 || resetPassword !== resetConfirm}>
                 {busy ? 'Updating…' : 'Reset Password'}
               </Button>
             </FormActionFooter>
@@ -1175,7 +1196,7 @@ export default function DmsUsersModule({
                       <Button size="sm" variant="secondary" onClick={() => openEditModal(u)} title="Edit user">
                         <Edit3 size={14} /> Edit
                       </Button>
-                      <Button size="sm" variant="secondary" onClick={() => { setResetTarget(u); setResetPassword(''); }} title="Reset password">
+                      <Button size="sm" variant="secondary" onClick={() => openReset(u)} title="Reset password">
                         <KeyRound size={14} />
                       </Button>
                       <Button

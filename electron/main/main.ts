@@ -70,6 +70,7 @@ function ensureMainWindowVisibleAndFocused() {
 
   mainWindow.moveTop();
   mainWindow.focus();
+  if (mainWindow.isFocused() && !mainWindow.webContents.isDestroyed() && !mainWindow.webContents.isDevToolsFocused()) mainWindow.webContents.focus();
 }
 
 if (isDmsDemo) {
@@ -190,7 +191,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     title: 'Smart Vyapar',
-    show: true,
+    show: false,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -209,13 +210,13 @@ function createWindow() {
   mainWindow.webContents.once('did-finish-load', () => {
     if (mainWindow === windowRef) {
       windowRef.webContents.setZoomFactor(1);
-      ensureMainWindowVisibleAndFocused();
     }
   });
 
-  setTimeout(() => {
-    if (mainWindow === windowRef) ensureMainWindowVisibleAndFocused();
-  }, 3000);
+  // Restore renderer keyboard focus when Windows activates the application.
+  windowRef.on('focus', () => {
+    if (!windowRef.isDestroyed() && !windowRef.webContents.isDestroyed() && !windowRef.webContents.isDevToolsFocused()) windowRef.webContents.focus();
+  });
 
   // 9. Load Renderer based on Dev Server presence
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;

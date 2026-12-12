@@ -140,13 +140,26 @@ export function Modal({
   dismissible?: boolean;
 }) {
   useEscapeLayer('modal', open && dismissible, onClose);
-
-  useEscapeLayer('modal', open, onClose);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement;
+    const frame = requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel || panel.contains(document.activeElement)) return;
+      const field = panel.querySelector<HTMLElement>('input:not([type=hidden]):not([type=file]):not(:disabled):not([readonly]), textarea:not(:disabled):not([readonly]), select:not(:disabled)');
+      (field ?? panel).focus({ preventScroll: true });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (previous instanceof HTMLElement && previous.isConnected && (document.activeElement === document.body || panelRef.current?.contains(document.activeElement))) previous.focus({ preventScroll: true });
+    };
+  }, [open]);
 
   if (!open) return null;
   return createPortal(
     <div className="sv-backdrop" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => dismissible && e.target === e.currentTarget && onClose()}>
-      <div className={`sv-modal ${className}`} style={{ maxWidth }}>
+      <div ref={panelRef} tabIndex={-1} className={`sv-modal ${className}`} style={{ maxWidth }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <h2 className="sv-section-title" style={{ margin: 0 }}>{title}</h2>
           {dismissible && <Button size="sm" variant="ghost" aria-label="Close" onClick={onClose}>

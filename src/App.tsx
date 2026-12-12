@@ -1939,7 +1939,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'settings-branches' && (
             <BranchManagementView readOnly={!has('branches.editDraft')} onBranchesChanged={() => void refreshBranchContext()} />
           )}
-          {dmsRoute === 'settings-users' && <DmsUsersModule onFeaturesSaved={setDisabledFeatures} currentUsername={username} />}
+          {dmsRoute === 'settings-users' && <DmsUsersModule onFeaturesSaved={setDisabledFeatures} currentUsername={username} onSessionInvalidated={onLogout} />}
           {dmsRoute === 'settings-number-series' && <NumberSeriesSettings />}
           {dmsRoute === 'settings-pdf' && <DocumentSettingsView key={branchContext?.activeBranch?.id ?? 'all'} readOnly={!has('documents.manageSettings')} />}
           {dmsRoute === 'settings-invoice' && shop && (

@@ -27,7 +27,7 @@ import { CommercialNoteService } from '../electron/services/commercial-note.serv
 import { CustomerService } from '../electron/services/customer.service';
 import { DataExportService } from '../electron/services/data-export.service';
 import { DmsBankingService } from '../electron/services/dms-banking.service';
-import { changeCompanyPassword, loginCompany, manageDmsUsers, setupCompanyAdministrator } from '../electron/services/dms-session.service';
+import { changeCompanyPassword, getDmsSession, loginCompany, manageDmsUsers, setupCompanyAdministrator } from '../electron/services/dms-session.service';
 import { InventoryService } from '../electron/services/inventory.service';
 import { ProductService } from '../electron/services/product.service';
 import { PurchaseService } from '../electron/services/purchase.service';
@@ -69,6 +69,19 @@ async function main() {
     assert(await initializeDatabase());
     assert.equal(new SalesOrderService().get('historical-order').branchId, mainBranch.id);
     const owner = setupCompanyAdministrator(1, 'owner', 'Integration-Owner-Password!').user!;
+    // Isolated test credentials; confirm reset, forced change, and self-reset session invalidation.
+    manageDmsUsers(1,{action:'create',username:'reset_fixture',role:'ADMIN',password:'Fixture-Initial-Password!'});
+    assert.equal(loginCompany(80,'reset_fixture','Fixture-Initial-Password!').user?.mustChangePassword,true);
+    changeCompanyPassword(80,'Fixture-Initial-Password!','Fixture-First-Permanent!');
+    manageDmsUsers(1,{action:'reset',username:'reset_fixture',password:'Fixture-Temporary-Reset!'});
+    assert.equal(getDmsSession(80).user,null);
+    assert.throws(()=>loginCompany(80,'reset_fixture','Fixture-First-Permanent!'),/Invalid login/);
+    assert.equal(loginCompany(80,'reset_fixture','Fixture-Temporary-Reset!').user?.mustChangePassword,true);
+    assert.equal(changeCompanyPassword(80,'Fixture-Temporary-Reset!','Fixture-Second-Permanent!').user?.mustChangePassword,false);
+    manageDmsUsers(80,{action:'reset',username:'reset_fixture',password:'Fixture-Self-Reset!'});
+    assert.equal(getDmsSession(80).user,null);
+    assert.equal(loginCompany(80,'reset_fixture','Fixture-Self-Reset!').user?.mustChangePassword,true);
+    changeCompanyPassword(80,'Fixture-Self-Reset!','Fixture-Final-Permanent!');
     const orders = new SalesOrderService();
     const date = new Date().toISOString().slice(0, 10);
 
@@ -444,6 +457,7 @@ async function main() {
     assert.equal(a.sales.getDraft(a.detail.invoice.id).invoice.status, 'POSTED');
     assert.equal(new InventoryService(b.scope).getProductStock(product.id).quantityOnHand, 22);
     assert.deepEqual(getDatabaseConnection().pragma('foreign_key_check'), []);
+    assert.equal(loginCompany(80,'reset_fixture','Fixture-Final-Permanent!').user?.mustChangePassword,false);
     console.log('PASS: two-branch sales, GST, returns, banking, reports, access, upgrade, restart and encrypted restore.');
   } finally {
     try { await closeDatabaseConnection(); } finally { process.chdir(initialDirectory); }

@@ -50,8 +50,9 @@ export default function DesktopRoot() {
   async function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setBusy(true);
     setError('');
+    if (form.get('newPassword') !== form.get('confirmPassword')) { setError('New passwords do not match.'); return; }
+    setBusy(true);
     try {
       const result = await api.dmsChangePassword(String(form.get('password')), String(form.get('newPassword')));
       if (!result.success || !result.data) throw new Error(result.error || 'Password change failed.');
@@ -230,6 +231,7 @@ export default function DesktopRoot() {
         <FormField label="New password" htmlFor="new-password">
           <Input id="new-password" name="newPassword" type="password" autoComplete="new-password" minLength={12} maxLength={200} required />
         </FormField>
+        <FormField label="Confirm new password" htmlFor="confirm-password"><Input id="confirm-password" name="confirmPassword" type="password" autoComplete="new-password" minLength={12} maxLength={200} required /></FormField>
         {error && <p role="alert">{error}</p>}
         <Button type="submit" variant="primary" disabled={busy}>Change password</Button>
         <Button onClick={() => void logout()} disabled={busy}>Sign out</Button>
