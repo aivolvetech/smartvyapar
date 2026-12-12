@@ -1,10 +1,11 @@
 
 import {randomUUID} from 'crypto';
+import {parseQuickSalesCsv} from './import/quick-sales-csv';
 import {getDatabaseConnection} from '../database/database-connection';
 import {InventoryTransactionRepository} from '../database/repositories/inventory-transaction.repository';
 import {inventoryReadLocationIds,inventoryReadBranchIds,type InventoryBranchScope} from '../database/repositories/inventory-branch-scope';
 import {StockTransferRepository} from '../database/repositories/stock-transfer.repository';
-import type {TransferInput,TransferActor,TransferDetail} from '../../shared/models/stock-transfer';
+import type {TransferInput,TransferActor,TransferDetail,TransferProduct,TransferCsvResult} from '../../shared/models/stock-transfer';
 
 type Location={id:string;branchId:string};
 type ProductRow={id:string;productCode:string;name:string;uom:string;decimalAllowed:number;decimalPlaces:number;cachedPurchasePrice:number|null};
@@ -44,6 +45,56 @@ export class StockTransferService {
  list(page:number,search='',status=''){if(!Number.isSafeInteger(page)||page<1||page>100000)throw new Error('Invalid page.');if(typeof search!=='string'||search.length>200||!['','DRAFT','CONFIRMED','DISPATCHED','PARTIALLY_RECEIVED','COMPLETED','CANCELLED','REVERSED'].includes(status))throw new Error('Invalid filter.');return this.repo.list(page,search.trim(),status);}
  listLocations(){return getDatabaseConnection().prepare(`SELECT l.id,l.branchId,l.name,l.code FROM StockLocation l JOIN Branch b ON b.id=l.branchId AND b.shopId=l.shopId WHERE l.shopId=? AND l.id IN (SELECT value FROM json_each(?)) AND l.isActive=1 AND b.isActive=1 AND l.allowStockAdjustment=1 AND l.locationType IN ('GODOWN','WAREHOUSE','RETAIL_OUTLET','STORE','SHOWROOM','OTHER') ORDER BY l.name`).all(this.shopId,JSON.stringify(this.locations)) as import('../../shared/models/stock-transfer').TransferLocation[];}
  searchProducts(sourceId:string,search:string){const src=this.location(sourceId);if(typeof search!=='string'||search.length>200)throw new Error('Invalid search.');return getDatabaseConnection().prepare(`SELECT p.id,p.productCode,p.name,u.shortName uom,CASE WHEN u.decimalAllowed=1 THEN u.decimalPlaces ELSE 0 END decimalPlaces,COALESCE((SELECT SUM(t.quantity) FROM InventoryTransaction t WHERE t.shopId=? AND t.branchId=? AND t.stockLocationId=? AND t.productId=p.id),0) available FROM Product p JOIN UnitOfMeasure u ON u.id=p.primaryUnitId WHERE p.isActive=1 AND p.trackInventory=1 AND p.productType='GOODS' AND u.isActive=1 AND (instr(lower(p.productCode),lower(?))>0 OR instr(lower(p.name),lower(?))>0) ORDER BY p.productCode LIMIT 50`).all(this.shopId,src.branchId,src.id,search.trim(),search.trim()) as import('../../shared/models/stock-transfer').TransferProduct[];}
+ private productStock(src:Location,id:string):TransferProduct{
+  const p=this.product(id),decimalPlaces=p.decimalAllowed?p.decimalPlaces:0;
+  if(!Number.isInteger(decimalPlaces)||decimalPlaces<0||decimalPlaces>6)throw new Error('Unsupported UOM precision.');
+  return {id:p.id,productCode:p.productCode,name:p.name,uom:p.uom,decimalPlaces,available:this.ledger(src).currentStock(this.shopId,id,src.id)};
+ }
+ stock(sourceId:string,ids:string[]):TransferProduct[]{
+  const src=this.location(sourceId);
+  if(!Array.isArray(ids)||ids.length>500||ids.some(id=>typeof id!=='string'))throw new Error('Invalid product selection.');
+  return [...new Set(ids)].map(id=>this.productStock(src,id));
+ }
+ csv(sourceId:string,csv:string):TransferCsvResult{
+  const src=this.location(sourceId),db=getDatabaseConnection(),seen=new Set<string>();
+  return {rows:parseQuickSalesCsv(csv).map(row=>{
+   if(row.error)return row;
+   try{
+    const matches=db.prepare('SELECT id FROM Product WHERE normalizedProductCode=? LIMIT 2').all(row.productCode.trim().toLowerCase().replace(/\s+/g,' ')) as {id:string}[];
+    if(matches.length!==1)throw new Error('Product code not found or ambiguous.');
+    const product=this.productStock(src,matches[0].id);
+    qty(Number(row.quantity),product.decimalPlaces);
+    if(seen.has(product.id))throw new Error('Duplicate product in CSV; combine quantities and retry.');
+    seen.add(product.id);
+    return {...row,product};
+   }catch(error){return {...row,error:error instanceof Error?error.message:'Invalid product.'};}
+  })};
+ }
+ private insertLines(id:string,input:TransferInput){
+  const db=getDatabaseConnection(),seen=new Set<string>();
+  if(!Array.isArray(input.lines)||!input.lines.length||input.lines.length>500)throw new Error('Select 1–500 product lines.');
+  for(const line of input.lines){
+   const p=this.product(line.productId),places=p.decimalAllowed?p.decimalPlaces:0;
+   if(!Number.isInteger(places)||places<0||places>6)throw new Error('Unsupported UOM precision.');
+   if(seen.has(p.id))throw new Error('Merge duplicate product quantities before saving.');
+   seen.add(p.id);
+   db.prepare('INSERT INTO StockTransferLine(id,transferId,productId,productCode,productName,uom,decimalPlaces,quantity) VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),id,p.id,p.productCode,p.name,p.uom,places,qty(line.quantity,places));
+  }
+ }
+ edit(id:string,version:number,input:TransferInput):TransferDetail{
+  const db=getDatabaseConnection();
+  return db.transaction(()=>{
+   const old=this.checked(id,version,['DRAFT']),src=this.location(input.sourceLocationId),dst=this.location(input.destinationLocationId);
+   if(src.id===dst.id)throw new Error('Source and destination must differ.');
+   const reason=this.reason(input.reason);
+   this.repo.transition(id,version,'DRAFT');
+   db.prepare('UPDATE StockTransfer SET sourceLocationId=?,destinationLocationId=?,reason=? WHERE id=? AND shopId=?').run(src.id,dst.id,reason,id,this.shopId);
+   db.prepare('DELETE FROM StockTransferLine WHERE transferId=?').run(id);
+   this.insertLines(id,input);
+   this.repo.event(id,'EDIT',this.actor,JSON.stringify({previousSource:old.sourceLocationId,previousDestination:old.destinationLocationId,previousReason:old.reason,previousLines:old.lines.map(l=>({productId:l.productId,productCode:l.productCode,quantity:l.quantity,uom:l.uom}))}));
+   return this.get(id);
+  }).immediate();
+ }
  create(input:TransferInput):TransferDetail{
   const db=getDatabaseConnection();
   return db.transaction(()=>{
@@ -53,14 +104,7 @@ export class StockTransferService {
    const reason=this.reason(input.reason),id=randomUUID(),now=new Date().toISOString();
    const number='ST-'+id.toUpperCase();
    db.prepare('INSERT INTO StockTransfer(id,shopId,sourceLocationId,destinationLocationId,transferNumber,status,reason,createdAt) VALUES (?,?,?,?,?,?,?,?)').run(id,this.shopId,src.id,dst.id,number,'DRAFT',reason,now);
-   const seen=new Set<string>();
-   for(const line of input.lines){
-    const p=this.product(line.productId),places=p.decimalAllowed?p.decimalPlaces:0;
-    if(!Number.isInteger(places)||places<0||places>6)throw new Error('Unsupported UOM precision.');
-    if(seen.has(p.id))throw new Error('Merge duplicate product quantities before saving.');
-    seen.add(p.id);
-    db.prepare('INSERT INTO StockTransferLine(id,transferId,productId,productCode,productName,uom,decimalPlaces,quantity) VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),id,p.id,p.productCode,p.name,p.uom,places,qty(line.quantity,places));
-   }
+   this.insertLines(id,input);
    this.repo.event(id,'CREATE',this.actor,reason);
    return this.get(id);
   }).immediate();

@@ -16,11 +16,12 @@ export class StockTransferRepository {
   const db=getDatabaseConnection();
   const row=db.prepare(`SELECT id,transferNumber,sourceLocationId,destinationLocationId,status,reason,createdAt,version FROM StockTransfer
     WHERE id=? AND shopId=? AND sourceLocationId IN (SELECT value FROM json_each(?)) AND destinationLocationId IN (SELECT value FROM json_each(?))`)
-   .get(id,this.shopId,JSON.stringify(this.locations),JSON.stringify(this.locations)) as Omit<TransferDetail,'lines'>|undefined;
+   .get(id,this.shopId,JSON.stringify(this.locations),JSON.stringify(this.locations)) as Omit<TransferDetail,'lines'|'events'>|undefined;
   if(!row)throw new Error('Transfer unavailable in authorized locations.');
   const lines=db.prepare(`SELECT l.id,l.productId,l.productCode,l.productName,l.uom,l.decimalPlaces,l.quantity,l.unitCost,l.dispatchTransactionId,
     COALESCE((SELECT SUM(r.quantity) FROM StockTransferReceiptLine r WHERE r.lineId=l.id),0) received FROM StockTransferLine l WHERE l.transferId=? ORDER BY l.productCode`).all(id) as TransferLine[];
-  return {...row,lines};
+  const events=db.prepare('SELECT id,action,actorName,occurredAt,reason FROM StockTransferEvent WHERE transferId=? ORDER BY occurredAt,rowid').all(id) as import('../../../shared/models/stock-transfer').TransferEvent[];
+  return {...row,lines,events};
  }
  event(id:string,action:string,actor:TransferActor,reason:string|null=null){
   const eventId=randomUUID();

@@ -1,7 +1,7 @@
 
 import {useEffect,useRef,useState} from 'react';
 import {Button,Input,Select,FormField,Modal,ErrorState,LoadingState,StatusBadge,formatDateDisplay} from '../ui';
-import type {TransferRequest,TransferResponse,TransferPage,TransferLocation,TransferProduct,TransferDetail,TransferStatus} from '../../../shared/models/stock-transfer';
+import type {TransferRequest,TransferResponse,TransferPage,TransferLocation,TransferProduct,TransferDetail,TransferStatus,TransferCsvResult} from '../../../shared/models/stock-transfer';
 import {Plus,RefreshCw,Trash2} from 'lucide-react';
 const statuses:TransferStatus[]=['DRAFT','CONFIRMED','DISPATCHED','PARTIALLY_RECEIVED','COMPLETED','CANCELLED','REVERSED'];
 async function call<T extends TransferResponse>(request:TransferRequest):Promise<T>{
@@ -16,6 +16,43 @@ export default function StockTransferModule(){
  const [query,setQuery]=useState(''),[products,setProducts]=useState<TransferProduct[]>([]),[searching,setSearching]=useState(false);
  const [lines,setLines]=useState<(TransferProduct&{quantity:string})[]>([]);
  const lock=useRef(false);
+ const fileInput=useRef<HTMLInputElement>(null);
+ const [editing,setEditing]=useState<{id:string;version:number}>();
+ const [csvPreview,setCsvPreview]=useState<TransferCsvResult>();
+ const [action,setAction]=useState<'confirm'|'dispatch'|'receive'|'cancel'>();
+ const [actionReason,setActionReason]=useState(''),[actionError,setActionError]=useState('');
+ const [receipt,setReceipt]=useState<Record<string,string>>({});
+ const remaining=(l:TransferDetail['lines'][number])=>Number((l.quantity-l.received).toFixed(l.decimalPlaces));
+ async function edit(){
+  if(!detail||lock.current)return;lock.current=true;setBusy(true);setActionError('');
+  try{const t=detail;const products=await call<TransferProduct[]>({action:'stock',sourceLocationId:t.sourceLocationId,productIds:t.lines.map(l=>l.productId)});
+   setEditing({id:t.id,version:t.version});setSource(t.sourceLocationId);setDestination(t.destinationLocationId);setReason(t.reason);setQuery('');setFormError('');
+   setLines(t.lines.map(l=>({...products.find(p=>p.id===l.productId)!,quantity:String(l.quantity)})));setDetail(undefined);setCreating(true);
+  }catch(e){setActionError(e instanceof Error?e.message:'Unable to edit.');}finally{lock.current=false;setBusy(false);}
+ }
+ function template(){const url=URL.createObjectURL(new Blob(['ProductCode,Quantity\r\n'],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='stock-transfer-template.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ async function upload(file:File){
+  if(lock.current||!source)return;lock.current=true;setBusy(true);setFormError('');
+  try{if(!/\.csv$/i.test(file.name)||file.size>2_000_000)throw new Error('Choose a CSV file up to 2 MB.');
+   const preview=await call<TransferCsvResult>({action:'csv',sourceLocationId:source,csv:await file.text()});setCsvPreview(preview);
+  }catch(e){setFormError(e instanceof Error?e.message:'CSV import failed.');}finally{lock.current=false;setBusy(false);}
+ }
+ function addCsv(){
+  if(!csvPreview)return;
+  const next=lines.map(l=>({...l}));
+  for(const row of csvPreview.rows){if(row.error||!row.product)continue;const p=row.product,old=next.find(l=>l.id===p.id);
+   if(old){const sum=Number((Number(old.quantity)+Number(row.quantity)).toFixed(p.decimalPlaces));if(!Number.isFinite(sum)||sum<=0||sum>1e9){setFormError('Invalid combined quantity for '+p.productCode);return;}Object.assign(old,p,{quantity:String(sum)});}
+   else next.push({...p,quantity:row.quantity});
+  }
+  if(next.length>500){setFormError('Maximum 500 distinct products.');return;}setLines(next);setCsvPreview(undefined);setFormError('');
+ }
+ function prepareAction(next:'confirm'|'dispatch'|'receive'|'cancel'){if(!detail)return;setAction(next);setActionReason('');setActionError('');setReceipt(Object.fromEntries(detail.lines.map(l=>[l.id,String(remaining(l))])));}
+ async function execute(){
+  if(!detail||!action||lock.current)return;lock.current=true;setBusy(true);setActionError('');
+  try{const base={id:detail.id,version:detail.version};const request:TransferRequest=action==='receive'?{action,...base,items:detail.lines.filter(l=>Number(receipt[l.id])>0).map(l=>({lineId:l.id,quantity:Number(receipt[l.id])}))}:action==='cancel'?{action,...base,reason:actionReason}:{action,...base};
+   setDetail(await call<TransferDetail>(request));setAction(undefined);setReload(v=>v+1);
+  }catch(e){setActionError(e instanceof Error?e.message:'Transfer action failed.');}finally{lock.current=false;setBusy(false);}
+ }
  useEffect(()=>{let active=true;setLoading(true);setError('');setResult(undefined);
   call<TransferPage>({action:'list',page,search,status:status||undefined}).then(r=>{if(active)setResult(r);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;};
@@ -24,14 +61,14 @@ export default function StockTransferModule(){
  useEffect(()=>{setProducts([]);setSearching(false);if(!creating||!source)return;let active=true;setSearching(true);const timer=setTimeout(()=>{
   call<TransferProduct[]>({action:'products',sourceLocationId:source,search:query}).then(r=>{if(active)setProducts(r);}).catch(e=>{if(active)setFormError(e.message);}).finally(()=>{if(active)setSearching(false);});
  },250);return()=>{active=false;clearTimeout(timer);};},[creating,source,query]);
- function open(){setSource('');setDestination('');setReason('');setLines([]);setQuery('');setFormError('');setCreating(true);}
- function close(){if(lock.current)return;if((lines.length||reason)&&!window.confirm('Discard unsaved transfer?'))return;setCreating(false);}
+ function open(){setEditing(undefined);setCsvPreview(undefined);setSource('');setDestination('');setReason('');setLines([]);setQuery('');setFormError('');setCreating(true);}
+ function close(){if(lock.current)return;if((lines.length||reason)&&!window.confirm('Discard unsaved transfer?'))return;setCreating(false);setEditing(undefined);setCsvPreview(undefined);}
  async function save(){
   if(lock.current)return;lock.current=true;setBusy(true);setFormError('');
-  try{const t=await call<TransferDetail>({action:'create',input:{sourceLocationId:source,destinationLocationId:destination,reason,lines:lines.map(l=>({productId:l.id,quantity:Number(l.quantity)}))}});setCreating(false);setDetail(t);setPage(1);setReload(v=>v+1);}
+  try{const input={sourceLocationId:source,destinationLocationId:destination,reason,lines:lines.map(l=>({productId:l.id,quantity:Number(l.quantity)}))};const t=await call<TransferDetail>(editing?{action:'edit',...editing,input}:{action:'create',input});setCreating(false);setEditing(undefined);setActionError('');setDetail(t);setPage(1);setReload(v=>v+1);}
   catch(e){setFormError(e instanceof Error?e.message:'Unable to save draft.');}finally{lock.current=false;setBusy(false);}
  }
- async function view(id:string){if(lock.current)return;lock.current=true;setBusy(true);setError('');try{setDetail(await call<TransferDetail>({action:'get',id}));}catch(e){setError(e instanceof Error?e.message:'Unable to load transfer.');}finally{lock.current=false;setBusy(false);}}
+ async function view(id:string){if(lock.current)return;lock.current=true;setBusy(true);setError('');setActionError('');try{setDetail(await call<TransferDetail>({action:'get',id}));}catch(e){setError(e instanceof Error?e.message:'Unable to load transfer.');}finally{lock.current=false;setBusy(false);}}
  const name=(id:string)=>locations.find(l=>l.id===id)?.name??id;
  return <section className="sv-card">
   <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><div><h2 className="sv-section-title">Stock Transfer Register</h2><p className="sv-section-sub">Same-branch warehouse transfers. Drafts do not change inventory.</p></div><div style={{display:'flex',gap:8}}><Button disabled={busy||loading} onClick={()=>setReload(v=>v+1)}><RefreshCw size={14}/> Refresh</Button><Button variant="primary" disabled={busy||locations.length<2} onClick={open}><Plus size={16}/> New Transfer</Button></div></div>
@@ -40,21 +77,40 @@ export default function StockTransferModule(){
   <div className="sv-filter-bar"><FormField label="Search"><Input value={search} maxLength={200} placeholder="Transfer number or location" onChange={e=>{setSearch(e.target.value);setPage(1);}}/></FormField><FormField label="Status"><Select value={status} onChange={e=>{setStatus(e.target.value as TransferStatus|'');setPage(1);}}><option value="">All statuses</option>{statuses.map(s=><option key={s}>{s}</option>)}</Select></FormField></div>
   {loading?<LoadingState message="Loading transfers…"/>:<div className="sv-table-wrap"><table className="sv-table"><thead><tr>{['Transfer Number','Date','Source','Destination','Product Lines','Status','Actions'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{result?.items.map(t=><tr key={t.id}><td>{t.transferNumber}</td><td>{formatDateDisplay(t.createdAt)}</td><td>{t.sourceName}</td><td>{t.destinationName}</td><td className="sv-num">{t.lineCount}</td><td><StatusBadge status={t.status}/></td><td><Button size="sm" disabled={busy} onClick={()=>void view(t.id)}>View</Button></td></tr>)}</tbody></table>{result?.total===0&&<p>No stock transfers found.</p>}</div>}
   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginTop:12}}><span>{result?.total??0} records · Page {page}</span><div style={{display:'flex',gap:8}}><Button disabled={loading||page<=1} onClick={()=>setPage(p=>p-1)}>Previous</Button><Button disabled={loading||!result||page*25>=result.total} onClick={()=>setPage(p=>p+1)}>Next</Button></div></div>
-  <Modal open={creating} title="New Stock Transfer" maxWidth={1050} dismissible={!busy} onClose={close}>
+  <Modal open={creating} title={editing?'Edit Stock Transfer':'New Stock Transfer'} maxWidth={1050} dismissible={!busy} onClose={close}>
    <ErrorState message={formError}/>
    <div className="sv-form-grid">
-    <FormField label="Source Location" required><Select disabled={busy} value={source} onChange={e=>{if(lines.length&&!window.confirm('Changing source clears selected products. Continue?'))return;setSource(e.target.value);setDestination('');setLines([]);setQuery('');setFormError('');}}><option value="">Select source</option>{locations.map(l=><option key={l.id} value={l.id}>{l.code} — {l.name}</option>)}</Select></FormField>
-    <FormField label="Destination Location" required><Select disabled={busy||!source} value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Select destination</option>{locations.filter(l=>l.id!==source).map(l=><option key={l.id} value={l.id}>{l.code} — {l.name}</option>)}</Select></FormField>
+    <FormField label="Source Location" required><Select disabled={busy||Boolean(csvPreview)} value={source} onChange={e=>{if(lines.length&&!window.confirm('Changing source clears selected products. Continue?'))return;setSource(e.target.value);setDestination('');setLines([]);setQuery('');setFormError('');}}><option value="">Select source</option>{locations.map(l=><option key={l.id} value={l.id}>{l.code} — {l.name}</option>)}</Select></FormField>
+    <FormField label="Destination Location" required><Select disabled={busy||!source||Boolean(csvPreview)} value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Select destination</option>{locations.filter(l=>l.id!==source).map(l=><option key={l.id} value={l.id}>{l.code} — {l.name}</option>)}</Select></FormField>
     <FormField label="Transfer Reason" required><Input disabled={busy} value={reason} maxLength={500} onChange={e=>setReason(e.target.value)}/></FormField>
    </div>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>
+    <Button disabled={busy||Boolean(csvPreview)} onClick={template}>Download CSV Template</Button><Button disabled={!source||busy||Boolean(csvPreview)} onClick={()=>fileInput.current?.click()}>Upload CSV</Button>
+    <input ref={fileInput} type="file" accept=".csv" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);}}/>
+   </div>
+   {csvPreview&&<div className="sv-card"><strong>CSV Preview — {csvPreview.rows.filter(r=>!r.error&&r.product).length} valid / {csvPreview.rows.length} rows</strong><div className="sv-table-wrap" style={{maxHeight:230,overflow:'auto'}}><table className="sv-table"><thead><tr><th>Row</th><th>Product</th><th>Qty</th><th>Stock</th><th>Validation</th></tr></thead><tbody>{csvPreview.rows.map(r=><tr key={r.rowNumber}><td>{r.rowNumber}</td><td>{r.productCode}</td><td>{r.quantity}</td><td>{r.product?.available??'—'}</td><td>{r.error??(Number(r.quantity)>(r.product?.available??0)?'Valid draft; insufficient stock':'Valid')}</td></tr>)}</tbody></table></div><p>Valid products merge with existing lines. No stock changes until dispatch.</p><Button onClick={()=>setCsvPreview(undefined)}>Discard CSV</Button> <Button variant="primary" disabled={!csvPreview.rows.some(r=>!r.error&&r.product)} onClick={addCsv}>{csvPreview.rows.some(r=>r.error)?'Skip Invalid & Add Valid':'Add Products'}</Button></div>}
    <FormField label="Search Product"><Input disabled={!source||busy} value={query} maxLength={200} placeholder="Product code or name" onChange={e=>setQuery(e.target.value)}/></FormField>
    {searching?<LoadingState message="Searching source stock…"/>:<Select value="" disabled={!source||busy||lines.length>=500} onChange={e=>{const p=products.find(p=>p.id===e.target.value);if(p&&!lines.some(l=>l.id===p.id))setLines(old=>[...old,{...p,quantity:'1'}]);}}><option value="">Select product to add</option>{products.filter(p=>!lines.some(l=>l.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.productCode} — {p.name} | Stock: {p.available} {p.uom}</option>)}</Select>}
    <div className="sv-table-wrap"><table className="sv-table"><thead><tr>{['Product Code','Product','Available Stock','UOM','Quantity','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{lines.map(l=><tr key={l.id}><td>{l.productCode}</td><td>{l.name}</td><td className="sv-num">{l.available}</td><td>{l.uom}</td><td><Input type="number" min={10**(-l.decimalPlaces)} step={10**(-l.decimalPlaces)} disabled={busy} value={l.quantity} onChange={e=>setLines(old=>old.map(x=>x.id===l.id?{...x,quantity:e.target.value}:x))}/></td><td><Button size="sm" disabled={busy} onClick={()=>setLines(old=>old.filter(x=>x.id!==l.id))}><Trash2 size={14}/></Button></td></tr>)}</tbody></table></div>
    {lines.some(l=>Number(l.quantity)>l.available)&&<p className="sv-section-sub">Some quantities exceed current stock. Draft can be saved; confirmation requires sufficient stock.</p>}
-   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,marginTop:12}}><span>{lines.length} product lines</span><div style={{display:'flex',gap:8}}><Button disabled={busy} onClick={close}>Cancel</Button><Button variant="primary" disabled={busy||!source||!destination||!reason.trim()||!lines.length||lines.some(l=>!Number.isFinite(Number(l.quantity))||Number(l.quantity)<=0)} onClick={()=>void save()}>Save Draft</Button></div></div>
+   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,marginTop:12}}><span>{lines.length} product lines</span><div style={{display:'flex',gap:8}}><Button disabled={busy} onClick={close}>Cancel</Button><Button variant="primary" disabled={busy||Boolean(csvPreview)||!source||!destination||!reason.trim()||!lines.length||lines.some(l=>!Number.isFinite(Number(l.quantity))||Number(l.quantity)<=0)} onClick={()=>void save()}>Save Draft</Button></div></div>
   </Modal>
-  <Modal open={Boolean(detail)} title="Stock Transfer Details" maxWidth={1050} onClose={()=>setDetail(undefined)}>
-   {detail&&<><p><strong>{detail.transferNumber}</strong> · <StatusBadge status={detail.status}/></p><p>{name(detail.sourceLocationId)} → {name(detail.destinationLocationId)}</p><p>{formatDateDisplay(detail.createdAt)} · {detail.reason}</p><div className="sv-table-wrap"><table className="sv-table"><thead><tr>{['Product','UOM','Requested','Received'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{detail.lines.map(l=><tr key={l.id}><td>{l.productCode} — {l.productName}</td><td>{l.uom}</td><td className="sv-num">{l.quantity}</td><td className="sv-num">{l.received}</td></tr>)}</tbody></table></div><p className="sv-section-sub">Dispatch and receipt actions are not enabled in this checkpoint.</p><Button onClick={()=>setDetail(undefined)}>Close</Button></>}
+  <Modal open={Boolean(detail)} title="Stock Transfer Details" maxWidth={1050} dismissible={!busy} onClose={()=>{if(!lock.current){setDetail(undefined);setAction(undefined);}}}>
+   {detail&&<><ErrorState message={actionError}/><p><strong>{detail.transferNumber}</strong> · <StatusBadge status={detail.status}/></p><p>{name(detail.sourceLocationId)} → {name(detail.destinationLocationId)}</p><p>{formatDateDisplay(detail.createdAt)} · {detail.reason}</p>
+    <div className="sv-table-wrap"><table className="sv-table"><thead><tr>{['Product','UOM','Requested','Received','In Transit',...(action==='receive'?['Receive Now']:[])].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{detail.lines.map(l=><tr key={l.id}><td>{l.productCode} — {l.productName}</td><td>{l.uom}</td><td className="sv-num">{l.quantity}</td><td className="sv-num">{l.received}</td><td className="sv-num">{['DISPATCHED','PARTIALLY_RECEIVED'].includes(detail.status)?remaining(l):0}</td>{action==='receive'&&<td><Input type="number" min={0} max={remaining(l)} step={10**(-l.decimalPlaces)} disabled={busy||remaining(l)===0} value={receipt[l.id]??'0'} onChange={e=>setReceipt(old=>({...old,[l.id]:e.target.value}))}/></td>}</tr>)}</tbody></table></div>
+    {action&&<div className="sv-card" style={{marginTop:12}}><strong>{action==='confirm'?'Confirm transfer':action==='dispatch'?'Dispatch stock':action==='receive'?'Confirm receipt':'Cancel transfer'}</strong><p>{action==='confirm'?'Validate stock. No stock is reserved or deducted.':action==='dispatch'?'This deducts stock from the source and places it in transit. Verify physical dispatch before continuing.':action==='receive'?'Only enter quantities physically received. Remaining stock stays in transit.':'Cancellation is permanent. No inventory movements are posted.'}</p>
+     {action==='receive'&&<Button disabled={busy} onClick={()=>setReceipt(Object.fromEntries(detail.lines.map(l=>[l.id,String(remaining(l))])))}>Receive All Remaining</Button>}
+     {action==='cancel'&&<FormField label="Cancellation Reason" required><Input disabled={busy} maxLength={500} value={actionReason} onChange={e=>setActionReason(e.target.value)}/></FormField>}
+     <div style={{display:'flex',gap:8,justifyContent:'flex-end',marginTop:12}}><Button disabled={busy} onClick={()=>{setAction(undefined);setActionError('');}}>Back</Button><Button variant={action==='cancel'?'danger':'primary'} disabled={busy||(action==='cancel'&&!actionReason.trim())||(action==='receive'&&(!detail.lines.some(l=>Number(receipt[l.id])>0)||detail.lines.some(l=>{const n=Number(receipt[l.id]);return !Number.isFinite(n)||n<0||n>remaining(l)||n!==Number(n.toFixed(l.decimalPlaces));})))} onClick={()=>void execute()}>Confirm {action==='receive'?'Receipt':action==='dispatch'?'Dispatch':action==='cancel'?'Cancellation':'Transfer'}</Button></div></div>}
+    {!action&&<div style={{display:'flex',gap:8,flexWrap:'wrap',justifyContent:'flex-end',marginTop:12}}>
+     <Button disabled={busy} onClick={()=>setDetail(undefined)}>Close</Button>
+     {detail.status==='DRAFT'&&<><Button disabled={busy} onClick={()=>void edit()}>Edit Draft</Button><Button variant="primary" disabled={busy} onClick={()=>prepareAction('confirm')}>Confirm Transfer</Button></>}
+     {detail.status==='CONFIRMED'&&<Button variant="primary" disabled={busy} onClick={()=>prepareAction('dispatch')}>Dispatch Stock</Button>}
+     {['DISPATCHED','PARTIALLY_RECEIVED'].includes(detail.status)&&<Button variant="primary" disabled={busy} onClick={()=>prepareAction('receive')}>Receive Stock</Button>}
+     {['DRAFT','CONFIRMED'].includes(detail.status)&&<Button variant="danger" disabled={busy} onClick={()=>prepareAction('cancel')}>Cancel Transfer</Button>}
+    </div>}
+    <h3>Activity History</h3><div className="sv-table-wrap"><table className="sv-table"><thead><tr><th>Action</th><th>User</th><th>Date / Time</th><th>Reason</th></tr></thead><tbody>{detail.events.map(e=><tr key={e.id}><td>{e.action}</td><td>{e.actorName}</td><td>{new Date(e.occurredAt).toLocaleString()}</td><td>{e.action==='EDIT'?'Draft updated (prior values retained in audit)':e.reason??'—'}</td></tr>)}</tbody></table></div>
+   </>}
   </Modal>
  </section>;
 }

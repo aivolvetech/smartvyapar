@@ -52,6 +52,13 @@ export function registerInventoryIpc() {
         case 'products':return {success:true,data:service.searchProducts(request.sourceLocationId,request.search)};
         case 'get':return {success:true,data:service.get(request.id)};
         case 'create':return {success:true,data:service.create(request.input)};
+        case 'edit':return {success:true,data:service.edit(request.id,request.version,request.input)};
+        case 'csv':return {success:true,data:service.csv(request.sourceLocationId,request.csv)};
+        case 'stock':return {success:true,data:service.stock(request.sourceLocationId,request.productIds)};
+        case 'confirm':return {success:true,data:service.confirm(request.id,request.version)};
+        case 'dispatch':return {success:true,data:service.dispatch(request.id,request.version)};
+        case 'receive':return {success:true,data:service.receive(request.id,request.version,request.items)};
+        case 'cancel':return {success:true,data:service.cancel(request.id,request.version,request.reason)};
         default:throw new Error('Unknown stock transfer action.');
       }
     }catch(error){return {success:false,error:error instanceof Error?error.message:'Stock transfer failed.'};}
