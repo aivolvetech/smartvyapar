@@ -1,3 +1,4 @@
+import { upsertLegacyFeaturePolicy } from '../database/repositories/standard-role-policy.repository';
 import type { BankingScope } from './dms-banking.service';
 import { resolveCustomerFinanceScope } from './sales-order-scope.service';
 import { randomUUID } from 'node:crypto';
@@ -21,7 +22,9 @@ export function readFeaturePolicy(): Policy {
   const row = getDatabaseConnection().prepare(
     'SELECT policy FROM DmsFeaturePolicy WHERE shopId = (SELECT id FROM Shop LIMIT 1)',
   ).get() as { policy: string } | undefined;
-  return row ? { ...defaults, ...JSON.parse(row.policy) as Policy } : defaults;
+  if (!row) return defaults;
+  const { disabled, roleDenied, templateDenied } = { ...defaults, ...JSON.parse(row.policy) as Policy };
+  return { disabled, roleDenied, templateDenied };
 }
 
 export function featureAccessAllowed(user: NonNullable<DmsSession['user']>, capability: Capability): boolean {
@@ -119,10 +122,7 @@ export function manageFeaturePolicy(user: NonNullable<DmsSession['user']>, reque
   const policy = { disabled, roleDenied, templateDenied };
   db.transaction(() => {
     const previous = readFeaturePolicy();
-    db.prepare(`
-      INSERT INTO DmsFeaturePolicy (shopId, policy) VALUES (?, ?)
-      ON CONFLICT(shopId) DO UPDATE SET policy = excluded.policy
-    `).run(shop.id, JSON.stringify(policy));
+    upsertLegacyFeaturePolicy(db, shop.id, policy);
     db.prepare(`
       INSERT INTO DmsSecurityEvent (shopId, actorUserId, action, entity, details, occurredAt)
       VALUES (?, ?, 'FEATURE_POLICY_UPDATED', 'COMPANY', ?, ?)

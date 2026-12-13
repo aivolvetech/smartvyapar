@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3-multiple-ciphers';
+import { StandardRolePolicyRepository, upsertLegacyFeaturePolicy } from '../electron/database/repositories/standard-role-policy.repository';
+import { resolveStandardModuleCapabilities, decodeStandardRoleDraft, STANDARD_ROLE_DRAFT_KEY, type StandardPermissionContext } from '../shared/models/standard-role-policy';
+import type { Capability } from '../shared/models/feature-control';
+
+const supported: Capability[] = ['dashboard.view', 'salesOrders.view', 'salesOrders.create', 'salesOrders.post'];
+const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-role-policy-'));
+let db: Database.Database | undefined;
+try {
+  const file = path.join(workspace, 'fixture.db');
+  db = new Database(file);
+  db.pragma('foreign_keys = ON');
+  db.exec(`
+    CREATE TABLE Shop (id TEXT PRIMARY KEY);
+    CREATE TABLE DmsUser (userId TEXT PRIMARY KEY);
+    INSERT INTO Shop VALUES ('company-a'), ('company-b');
+    INSERT INTO DmsUser VALUES ('owner'), ('admin');
+  `);
+  db.exec(fs.readFileSync(path.resolve(__dirname, '../prisma/migrations/20261209000900_feature_control/migration.sql'), 'utf8'));
+  let repository = new StandardRolePolicyRepository(db, supported);
+  const owner = { userId: 'owner', role: 'COMPANY_OWNER' } as const;
+  const admin = { userId: 'admin', role: 'COMPANY_ADMIN' } as const;
+  const legacy = { disabled: [], roleDenied: { BANKING: ['banking.post'], ORDER_CREATION: [] }, templateDenied: { SALESPERSON: ['salesOrders.create'] } };
+  upsertLegacyFeaturePolicy(db, 'company-a', legacy);
+  assert.equal(repository.readDraft('company-a').revision, 0);
+  const draft = repository.saveDraft('company-a', owner, 'BRANCH_SALES_USER', ['dashboard.view', 'salesOrders.view', 'salesOrders.create'], 0);
+  assert.equal(draft.revision, 1);
+  assert.deepEqual(repository.readDraft('company-a'), draft);
+  assert.equal(repository.readDraft('company-b').revision, 0);
+  const raw = () => JSON.parse((db!.prepare("SELECT policy FROM DmsFeaturePolicy WHERE shopId='company-a'").get() as { policy: string }).policy);
+  assert.deepEqual(raw().roleDenied, legacy.roleDenied);
+  assert.throws(() => repository.saveDraft('company-a', admin, 'COMPANY_OWNER', [], 1));
+  assert.throws(() => repository.saveDraft('company-a', { userId: 'admin', role: 'BRANCH_MANAGER_ADMIN' }, 'BRANCH_SALES_USER', [], 1));
+  assert.throws(() => repository.saveDraft('company-a', owner, 'BRANCH_SALES_USER', ['salesOrders.post'], 1));
+  assert.throws(() => repository.saveDraft('company-a', owner, 'BRANCH_SALES_USER', ['salesOrders.modifyAll'], 1));
+  assert.throws(() => repository.saveDraft('company-a', owner, 'BRANCH_SALES_USER', [], 0));
+  assert.throws(() => repository.saveDraft('company-a', { ...owner, userId: 'missing' }, 'BRANCH_SALES_USER', [], 1));
+  assert.equal(repository.readDraft('company-a').revision, 1);
+  assert.equal((db.prepare('SELECT COUNT(*) AS count FROM DmsSecurityEvent').get() as { count: number }).count, 1);
+  upsertLegacyFeaturePolicy(db, 'company-a', { ...legacy, templateDenied: {} });
+  assert.deepEqual(raw().templateDenied, {});
+  assert.deepEqual(raw()[STANDARD_ROLE_DRAFT_KEY], draft);
+  const context: StandardPermissionContext = { role: 'BRANCH_SALES_USER', active: true, mustChangePassword: false, disabledFeatures: [], deniedCapabilities: [] };
+  assert.deepEqual(resolveStandardModuleCapabilities(draft, context, supported), ['dashboard.view', 'salesOrders.create', 'salesOrders.view']);
+  assert.deepEqual(resolveStandardModuleCapabilities(draft, { ...context, deniedCapabilities: ['salesOrders.view'] }, supported), ['dashboard.view']);
+  assert.deepEqual(resolveStandardModuleCapabilities(draft, { ...context, disabledFeatures: ['salesOrders'] }, supported), ['dashboard.view']);
+  assert.deepEqual(resolveStandardModuleCapabilities(draft, { ...context, active: false }, supported), []);
+  assert.deepEqual(resolveStandardModuleCapabilities(draft, { ...context, mustChangePassword: true }, supported), []);
+  assert.deepEqual(resolveStandardModuleCapabilities(draft, { ...context, role: 'COMPANY_OWNER' }, supported), []);
+  assert.throws(() => decodeStandardRoleDraft({ ...draft, version: 2 }, supported));
+  assert.throws(() => decodeStandardRoleDraft({ ...draft, grants: {} }, supported));
+  db.close();
+  db = new Database(file);
+  repository = new StandardRolePolicyRepository(db, supported);
+  assert.deepEqual(repository.readDraft('company-a'), draft);
+  console.log('PASS: persisted draft, company isolation, legacy preservation, rollback, revision, audit and operational permission resolution.');
+} finally {
+  if (db?.open) db.close();
+  fs.rmSync(workspace, { recursive: true, force: true });
+}
