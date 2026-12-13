@@ -21,6 +21,7 @@ interface UserRow {
   username: string;
   role: DmsRole;
   salt: string;
+  customRoleName: string | null;
   passwordHash: string;
   isActive: number;
 }
@@ -99,7 +100,7 @@ export function loginCompany(senderId: number, username: unknown, password: unkn
   const previous = attempts.get(senderId);
   if (previous && now < previous.unlockAt && previous.count >= 5) throw new Error('Too many attempts. Try again in one minute.');
   const row = getDatabaseConnection().prepare(`
-    SELECT u.username, u.role, u.salt, u.passwordHash, u.userId, u.mustChangePassword, u.customRoleId, u.profile,
+    SELECT u.username, u.role, u.salt, u.passwordHash, u.userId, u.mustChangePassword, u.customRoleId, r.name AS customRoleName, u.profile,
            CASE WHEN u.isActive = 1 AND (u.customRoleId IS NULL OR r.isActive = 1) THEN 1 ELSE 0 END AS isActive
     FROM DmsUser u LEFT JOIN DmsCustomRole r ON r.id = u.customRoleId WHERE u.username = ?
   `).get(username.trim().replace(/^@/, '').toLowerCase()) as UserRow | undefined;
@@ -116,7 +117,7 @@ export function loginCompany(senderId: number, username: unknown, password: unkn
   }
   const defaultVisibility = roleTemplate === 'SALESPERSON' ? 'OWN' : roleTemplate === 'SALES_MANAGER' ? 'TEAM' : 'COMPANY';
   sessions.set(senderId, { database: getDatabaseConnection(), user: {
-    username: row.username, userId: row.userId, roleTemplate, customRoleId: row.customRoleId, role: row.role,
+    username: row.username, userId: row.userId, roleTemplate, customRoleId: row.customRoleId, customRoleName: row.customRoleName ?? undefined, role: row.role,
     assignedBankAccountsOnly: row.role !== 'ADMIN' && profile.assignedBankAccountsOnly === true,
     assignedStockLocationsOnly: row.role !== 'ADMIN' && profile.assignedStockLocationsOnly === true,
     salesOrderVisibility: row.role === 'ORDER_CREATION' || (row.role === 'BANKING' && row.customRoleId)

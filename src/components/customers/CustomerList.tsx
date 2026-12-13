@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useState, useEffect } from 'react';
 import { CustomerListItem, CustomerFilter, CustomerType } from '../../../shared/models/customer';
 import { Button, DropdownMenu, EmptyState, Input, Pagination, Select, StatusBadge, Toast } from '../ui';
@@ -14,6 +15,7 @@ interface ListProps {
 }
 
 export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,onImport,canBulkStatus=false }: ListProps) {
+  const can = useWorkspaceAccess();
   const [selected,setSelected]=useState<string[]>([]);
   const [bulkBusy,setBulkBusy]=useState(false);
   const [items, setItems] = useState<CustomerListItem[]>([]);
@@ -119,7 +121,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       {/* Filters card */}
       <div className="card-surface" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div className="sv-master-list-actions">{onImport&&<Button onClick={onImport}>Import Customers</Button>}<Button variant="primary" onClick={onCreate}><Plus size={16} /> New Customer</Button></div>
+        <div className="sv-master-list-actions">{onImport&&<Button onClick={onImport}>Import Customers</Button>}<Button disabled={!can('customers.create')} variant="primary" onClick={onCreate}><Plus size={16} /> New Customer</Button></div>
 
         {canBulkStatus&&selected.length>0&&<div className="sv-master-list-actions"><span>{selected.length} selected on this page</span><Button disabled={bulkBusy} onClick={()=>void bulkStatus(true)}>Activate selected</Button><Button disabled={bulkBusy} onClick={()=>void bulkStatus(false)}>Deactivate selected</Button></div>}
         <div className="sv-master-filters">
@@ -278,8 +280,8 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
                     <td style={{ textAlign: 'right', paddingRight: '1rem' }}>
                       <DropdownMenu label={`Actions for ${item.name}`} items={[
                         { key: 'view', label: 'View', onClick: () => onView(item.id) },
-                        { key: 'edit', label: 'Edit', onClick: () => onEdit(item) },
-                        { key: 'status', label: item.isActive ? 'Deactivate' : 'Activate', disabled: item.isWalkIn,
+                        { key: 'edit', disabled: !can('customers.editDraft'), label: 'Edit', onClick: () => onEdit(item) },
+                        { key: 'status', label: item.isActive ? 'Deactivate' : 'Activate', disabled: !can('customers.activate') || item.isWalkIn,
                           danger: item.isActive, onClick: () => void handleToggleActive(item.id, item.isActive) },
                       ]} />
                     </td>

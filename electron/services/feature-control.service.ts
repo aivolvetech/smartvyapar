@@ -44,13 +44,21 @@ export function featureAccessAllowed(user: NonNullable<DmsSession['user']>, capa
   if (!user.customRoleId) {
     return templateCapabilities(user.roleTemplate).includes(capability);
   }
+  // Cross-module grants still require the source view and the record scope supported by its queries.
+  if (!DELEGATABLE_CAPABILITIES.includes(capability)) return false;
+  const view: Capability = `${feature}.view`;
+  if (capability !== view && DELEGATABLE_CAPABILITIES.includes(view) && !featureAccessAllowed(user, view)) return false;
+  const ownerScoped = user.salesOrderVisibility === 'OWN' || user.salesOrderVisibility === 'TEAM' ||
+    (user.role === 'BANKING' && user.salesOrderVisibility === undefined);
+  if (ownerScoped && (feature === 'banking' || capability === 'outstanding.customerBalance')) return false;
+  if ((ownerScoped || user.salesOrderVisibility === 'CUSTOMERS') &&
+      (feature === 'reports' || feature === 'salesInvoices' || feature === 'salesReturns')) return false;
   const custom = getDatabaseConnection().prepare(`
     SELECT permissions FROM DmsCustomRole WHERE id = ? AND baseRole = ? AND COALESCE(templateId, baseRole) = ?
       AND shopId = (SELECT id FROM Shop LIMIT 1) AND isActive = 1
   `).get(user.customRoleId, user.role, user.roleTemplate) as { permissions: string } | undefined;
   return Boolean(
     custom &&
-    DELEGATABLE_CAPABILITIES.includes(capability) &&
     (JSON.parse(custom.permissions) as Capability[]).includes(capability),
   );
 }

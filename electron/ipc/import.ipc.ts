@@ -1,3 +1,4 @@
+import { allowedMasterImport, type Capability } from '../../shared/models/feature-control';
 import { getDmsSession } from '../services/dms-session.service';
 import { featureAccessAllowed } from '../services/feature-control.service';
 import { branchContextService } from '../services/branch-context.service';
@@ -14,13 +15,24 @@ import { ImportFileParserService } from '../services/import/import-file-parser.s
 export function registerImportIpc(): void {
   ImportFileParserService.initialize();
   const service = new BulkImportService();
-  function authorizeCustomer(event:IpcMainInvokeEvent,type:unknown){
-    if(type!=='CUSTOMER')return;
-    const user=getDmsSession(event.sender.id).user;
-    if(!user||user.role!=='ADMIN'||user.mustChangePassword||!(['customers.create','customers.editDraft','customers.activate'] as const).every(c=>featureAccessAllowed(user,c)))throw new Error('Customer import requires company administrator and customer management permissions.');
+  function canImport(event: IpcMainInvokeEvent, type: unknown) {
+    const user = getDmsSession(event.sender.id).user;
+    if (!user || user.mustChangePassword) return false;
+    const has = (right: Capability) => featureAccessAllowed(user, right);
+    if (user.role !== 'ADMIN') return allowedMasterImport(type, has);
+    return type !== 'CUSTOMER' || (['customers.create','customers.editDraft','customers.activate'] as const).every(has);
+  }
+
+  function authorizeImport(event: IpcMainInvokeEvent, type: unknown) {
+    if (!canImport(event, type)) throw new Error('Import access is required for this module.');
     branchContextService.assertLegacyOperations(event.sender.id);
   }
-  function authorizeJob(event:IpcMainInvokeEvent,id:string){const job=getDatabaseConnection().prepare('SELECT importType FROM ImportJob WHERE id=?').get(id) as {importType:string}|undefined;authorizeCustomer(event,job?.importType);}
+
+  function authorizeJob(event: IpcMainInvokeEvent, id: string) {
+    const job = getDatabaseConnection().prepare('SELECT importType FROM ImportJob WHERE id=?').get(id) as {importType:string}|undefined;
+    if (!job) throw new Error('Import job unavailable.');
+    authorizeImport(event, job.importType);
+  }
 
   // 1. Select Import File (Native Dialog)
   handleBusinessIpc(IPC_CHANNELS.IMPORT_SELECT_FILE, async (event) => {
@@ -107,7 +119,7 @@ export function registerImportIpc(): void {
   }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
-      authorizeCustomer(event,payload.importType);
+      authorizeImport(event, payload.importType);
       return { success: true, data: service.createImportJob(payload) };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -118,6 +130,7 @@ export function registerImportIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.IMPORT_PARSE_JOB, async (event, payload: { jobId: string; token: string; worksheetName?: string }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
+      authorizeJob(event, payload.jobId);
       service.parseAndPrepareJob(payload.jobId, payload.token, payload.worksheetName);
       return { success: true };
     } catch (err: any) {
@@ -129,6 +142,7 @@ export function registerImportIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.IMPORT_MAPPING_PROFILE, async (event, payload: { jobId: string; token: string }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
+      authorizeJob(event, payload.jobId);
       const mapping = service.getColumnMappingProfile(payload.jobId, payload.token);
       return { success: true, data: mapping };
     } catch (err: any) {
@@ -152,6 +166,7 @@ export function registerImportIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.IMPORT_DUPLICATE_POLICY, async (event, payload: { jobId: string; policy: ImportDuplicatePolicy }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
+      authorizeJob(event, payload.jobId);
       service.setDuplicatePolicy(payload.jobId, payload.policy);
       return { success: true };
     } catch (err: any) {
@@ -184,6 +199,7 @@ export function registerImportIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.IMPORT_CANCEL, async (event, jobId: string) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
+      authorizeJob(event, jobId);
       service.cancelImportJob(jobId);
       return { success: true };
     } catch (err: any) {
@@ -195,7 +211,7 @@ export function registerImportIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.IMPORT_HISTORY, async (event, filter: any) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
-      return { success: true, data: service.getHistory(filter) };
+      return { success: true, data: service.getHistory(filter).filter(job => canImport(event, job.importType)) };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
@@ -205,6 +221,7 @@ export function registerImportIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.IMPORT_RESULT, async (event, jobId: string) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
+      authorizeJob(event, jobId);
       return { success: true, data: service.getJobResult(jobId) };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -215,6 +232,7 @@ export function registerImportIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.IMPORT_PREVIEW, async (event, payload: { jobId: string; pageIndex?: number; pageSize?: number }) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
+      authorizeJob(event, payload.jobId);
       const preview = service.getRowsPreview(payload.jobId, payload.pageIndex, payload.pageSize);
       return { success: true, data: preview };
     } catch (err: any) {
@@ -226,6 +244,7 @@ export function registerImportIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.IMPORT_ERRORS_CSV, async (event, jobId: string) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized IPC call.');
     try {
+      authorizeJob(event, jobId);
       return { success: true, data: service.getJobErrorsCsv(jobId) };
     } catch (err: any) {
       return { success: false, error: err.message };

@@ -40,11 +40,11 @@ export function registerInventoryIpc() {
   handleBusinessIpc(IPC_CHANNELS.STOCK_TRANSFER,(event,request:TransferRequest):IPCResponse<TransferResponse>=>{
     try{
       const user=getDmsSession(event.sender.id).user,shop=new ShopRepository().getShop();
-      if(!user||user.role!=='ADMIN'||!shop)throw new Error('Administrator access required.');
+      if (!user || !shop) throw new Error('Sign in to the company to continue.');
       const context=branchContextService.getContext(event.sender.id);
       if(!context)throw new Error('Select an authorized branch context.');
       const scope=branchContextService.requireInventoryScope(event.sender.id);
-      // Two explicit endpoints replace the single-location display selection only for this admin-only module.
+      // Two explicit endpoints replace the single-location display selection within the authorized scope.
       const service=new StockTransferService(shop.id,{...scope,writeLocationId:null},{id:user.userId,name:user.username});
       switch(request.action){
         case 'locations':return {success:true,data:service.listLocations()};

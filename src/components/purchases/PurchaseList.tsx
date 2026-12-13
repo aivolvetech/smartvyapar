@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Eye, FileSpreadsheet, Pencil, Plus, RefreshCw, Search, Upload } from 'lucide-react';
 import {MonthlyTransactionOverview} from '../ui/MonthlyTransactionOverview';
@@ -27,6 +28,7 @@ export default function PurchaseList({
   onEdit?: (id: string) => void;
   period:{year:number;month:number|null};onPeriod:(p:{year:number;month:number|null})=>void;
 }) {
+  const can = useWorkspaceAccess();
   const [result, setResult] = useState<PurchaseListResult | null>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState(initialStatus);
@@ -145,10 +147,10 @@ export default function PurchaseList({
               <Upload size={15} />
               <span>Import CSV</span>
             </Button>}
-            <Button disabled={busy} onClick={() => void exportPurchases()}>
+            {can('data.export') && <Button disabled={busy} onClick={() => void exportPurchases()}>
               <FileSpreadsheet size={15} />
               <span>Export</span>
-            </Button>
+            </Button>}
             {onCreate && <Button variant="primary" onClick={onCreate}>
               <Plus size={15} />
               <span>New Purchase</span>

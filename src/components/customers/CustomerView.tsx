@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useEffect, useState } from 'react';
 import { CustomerDetail, CustomerRelatedKind } from '../../../shared/models/customer';
 import { Wallet, CreditCard, CalendarDays, UserRound, Contact, FileCheck, BriefcaseBusiness, MapPin, Building2, Truck, Pencil, NotebookPen } from 'lucide-react';
@@ -17,6 +18,7 @@ interface ViewProps {
 }
 
 export default function CustomerView({ customerId, onBack, onEdit,relatedKinds=[] }: ViewProps) {
+  const can = useWorkspaceAccess();
   const [tab,setTab]=useState<'profile'|'ledger'|'pricing'|CustomerRelatedKind>('profile');
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
   const [error, setError] = useState('');
@@ -65,10 +67,10 @@ export default function CustomerView({ customerId, onBack, onEdit,relatedKinds=[
     <PageLayout className="sv-record-compact">
       <div className="sv-record-navigation"><div><span className="sv-page-desc">Masters / Customers / Profile</span><h1 className="sv-page-title">Customer 360</h1></div><BackToListButton label="Back to Customers" onClick={onBack}/></div>
       <RecordHeader avatar={customer.name.trim().split(/\s+/).slice(0,2).map(w=>w.charAt(0).toUpperCase()).join("")||"C"} title={customer.name} subtitle={[customer.customerCode,customer.customerType,customer.city,customer.state].filter(Boolean).join(' · ')} status={customer.isActive?'Active':'Inactive'} statusTone={customer.isActive?'success':'neutral'} actions={<>
-        <Button variant="primary" onClick={onEdit}><Pencil size={15}/> Edit Profile</Button>
-        {showPostObButton&&<Button onClick={()=>setShowObDialog(true)}>Post Opening Balance</Button>}
-        {!customer.isWalkIn&&customer.isActive&&<Button onClick={()=>setPaymentMode('ADVANCE')}>Advance</Button>}
-        {!customer.isWalkIn&&customer.isActive&&outstandingSummary.outstanding>0.001&&<Button onClick={()=>setPaymentMode('DUE')}>Receive Payment</Button>}
+        <Button variant="primary" disabled={!can('customers.editDraft')} onClick={onEdit}><Pencil size={15}/> Edit Profile</Button>
+        {can('customers.post')&&showPostObButton&&<Button onClick={()=>setShowObDialog(true)}>Post Opening Balance</Button>}
+        {can('customers.post')&&!customer.isWalkIn&&customer.isActive&&<Button onClick={()=>setPaymentMode('ADVANCE')}>Advance</Button>}
+        {can('customers.post')&&!customer.isWalkIn&&customer.isActive&&outstandingSummary.outstanding>0.001&&<Button onClick={()=>setPaymentMode('DUE')}>Receive Payment</Button>}
       </>}/>
       <SummaryGrid>
         <SummaryCard label="Current Outstanding" value={formatINR(Math.abs(outstandingSummary.outstanding))} hint={outstandingSummary.outstanding<0?'Advance':outstandingSummary.outstanding>0.001?'Receivable':'Settled'} icon={<Wallet size={18}/>}/>

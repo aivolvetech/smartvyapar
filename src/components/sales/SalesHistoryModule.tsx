@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { formatWeight } from '../../../shared/models/weight';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -39,6 +40,7 @@ export default function SalesHistoryModule({
   onNavigateNote,
   onCreateReturn,
 }: Props) {
+  const can = useWorkspaceAccess();
   const [result, setResult] = useState<SalesHistoryResult>(emptyResult);
   const [customers, setCustomers] = useState<any[]>([]);
   const [shop, setShop] = useState<any>(null);
@@ -522,7 +524,15 @@ export default function SalesHistoryModule({
                                   reason: 'Only posted invoices can be cancelled.',
                                   onClick: () => setCancelInvoiceId(item.id),
                                 },
-                              ]
+                              ].filter(action => {
+                                if (['print','pdf'].includes(action.key)) return can('documents.print');
+                                if (action.key === 'payment') return can('pos.post');
+                                if (action.key === 'cancel') return can('pos.cancel');
+                                if (action.key === 'credit-note') return can('creditNotes.view') && can('outstanding.customerBalance');
+                                if (action.key === 'debit-note') return can('debitNotes.view') && can('outstanding.customerBalance');
+                                if (action.key === 'return') return Boolean(onCreateReturn);
+                                return true;
+                              })
                         }
                       />
                     </td>
@@ -554,9 +564,9 @@ export default function SalesHistoryModule({
             <div className="sv-invoice-toolbar">
               <div className="sv-invoice-identity"><strong>{selectedInvoice.cart?.customerName || customers.find(c=>c.id===selectedInvoice.customerId)?.name || (selectedInvoice.isWalkIn?'Walk-In Customer':'—')}</strong><span>{formatDateDisplay(selectedInvoice.invoiceDate)}</span><StatusBadge status={selectedInvoice.status}/><StatusBadge status={selectedInvoice.paymentStatus||'UNPAID'}/></div>
               <div className="sv-invoice-actions">
-              <Button disabled={documentBusy} onClick={()=>void (async()=>{setDocumentBusy(true);try{const r=await window.smartVyapar.outputSalesInvoice(selectedInvoice.id??selectedInvoice.invoice?.id,'preview');if(!r.success)throw new Error(r.error||'Preview failed.');}catch(e){alert(e instanceof Error?e.message:'Preview failed.');}finally{setDocumentBusy(false);}})()}>PDF Preview</Button>
-              <Button disabled={documentBusy} onClick={()=>void (async()=>{setDocumentBusy(true);try{const r=await window.smartVyapar.outputSalesInvoice(selectedInvoice.id??selectedInvoice.invoice?.id,'download');if(!r.success)throw new Error(r.error||'Download failed.');}catch(e){alert(e instanceof Error?e.message:'Download failed.');}finally{setDocumentBusy(false);}})()}><Download size={15}/> Download PDF</Button>
-              <Button variant="primary" onClick={() => handlePrint(selectedInvoice)}>
+              <Button disabled={documentBusy || !can('documents.print')} onClick={()=>void (async()=>{setDocumentBusy(true);try{const r=await window.smartVyapar.outputSalesInvoice(selectedInvoice.id??selectedInvoice.invoice?.id,'preview');if(!r.success)throw new Error(r.error||'Preview failed.');}catch(e){alert(e instanceof Error?e.message:'Preview failed.');}finally{setDocumentBusy(false);}})()}>PDF Preview</Button>
+              <Button disabled={documentBusy || !can('documents.print')} onClick={()=>void (async()=>{setDocumentBusy(true);try{const r=await window.smartVyapar.outputSalesInvoice(selectedInvoice.id??selectedInvoice.invoice?.id,'download');if(!r.success)throw new Error(r.error||'Download failed.');}catch(e){alert(e instanceof Error?e.message:'Download failed.');}finally{setDocumentBusy(false);}})()}><Download size={15}/> Download PDF</Button>
+              <Button variant="primary" disabled={!can('documents.print')} onClick={() => handlePrint(selectedInvoice)}>
                 <Printer size={15} />
                 <span>Print / Reprint</span>
               </Button>
@@ -808,12 +818,12 @@ export default function SalesHistoryModule({
                 <Button onClick={() => onCreateReturn(selectedInvoice.id)}>Create Sales Return</Button>
               )}
               {selectedInvoice.status === 'POSTED' && selectedInvoice.outstandingAmount > 0.001 && !selectedInvoice.isWalkIn && (
-                <Button variant="primary" onClick={() => setReceivePaymentInvoiceId(selectedInvoice.id)}>
+                <Button variant="primary" disabled={!can('pos.post')} onClick={() => setReceivePaymentInvoiceId(selectedInvoice.id)}>
                   Receive Payment
                 </Button>
               )}
               {selectedInvoice.status === 'POSTED' && (
-                <Button variant="danger" onClick={() => setCancelInvoiceId(selectedInvoice.id)}>
+                <Button variant="danger" disabled={!can('pos.cancel')} onClick={() => setCancelInvoiceId(selectedInvoice.id)}>
                   Cancel Sale
                 </Button>
               )}

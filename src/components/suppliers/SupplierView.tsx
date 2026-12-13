@@ -1,9 +1,11 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useEffect, useState } from 'react';
 import { Supplier } from '../../../shared/models/supplier-purchase';
 import SupplierOutstandingCard from './SupplierOutstandingCard';
 import SupplierStatusBadge from './SupplierStatusBadge';
 
 export default function SupplierView({ supplierId, onBack, onEdit }: { supplierId: string; onBack: () => void; onEdit: () => void }) {
+  const can = useWorkspaceAccess();
   const [supplier, setSupplier] = useState<Supplier | null>(null);
   const [error, setError] = useState('');
 
@@ -30,7 +32,7 @@ export default function SupplierView({ supplierId, onBack, onEdit }: { supplierI
         <div className="info-row"><span className="info-key">Phone</span><span className="info-val">{supplier.phone || '-'}</span></div>
         <div className="info-row"><span className="info-key">GST / PAN</span><span className="info-val">{supplier.gstNumber || '-'} / {supplier.panNumber || '-'}</span></div>
         <div className="info-row"><span className="info-key">Address</span><span className="info-val">{[supplier.addressLine1, supplier.city, supplier.state, supplier.postalCode].filter(Boolean).join(', ') || '-'}</span></div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}><button className="app-btn" onClick={onBack}>Back</button><button className="app-btn btn-primary" onClick={onEdit}>Edit</button></div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}><button className="app-btn" onClick={onBack}>Back</button><button className="app-btn btn-primary" disabled={!can('suppliers.editDraft')} onClick={onEdit}>Edit</button></div>
       </div>
       <SupplierOutstandingCard outstanding={supplier.outstanding} />
     </div>

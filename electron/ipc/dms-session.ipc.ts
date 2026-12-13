@@ -25,7 +25,8 @@ function sessionResponse(session: DmsSession): DmsSession {
   const candidateCapabilities = user.customRoleId
     ? DELEGATABLE_CAPABILITIES
     : templateCapabilities(user.roleTemplate);
-  return { ...session, effectiveCapabilities: candidateCapabilities.filter(action => featureAccessAllowed(user, action)) };
+  const effectiveCapabilities = candidateCapabilities.filter(action => featureAccessAllowed(user, action));
+  return { ...session, effectiveCapabilities };
 }
 
 export function registerDmsSessionIpc() {

@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 ﻿import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Plus, Upload } from 'lucide-react';
 import type { SupplierFilter, SupplierListResult } from '../../../shared/models/supplier-purchase';
@@ -14,6 +15,7 @@ interface Props {
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
 export default function SupplierList({ onCreate, onEdit, onView, onImport, revision }: Props) {
+  const can = useWorkspaceAccess();
   const [result, setResult] = useState<SupplierListResult>();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('active');
@@ -76,7 +78,7 @@ export default function SupplierList({ onCreate, onEdit, onView, onImport, revis
         <option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
       </Select>
       {onImport && <Button onClick={onImport}><Upload size={16} /> Import</Button>}
-      <Button variant="primary" onClick={onCreate}><Plus size={16} /> New Supplier</Button>
+      <Button disabled={!can('suppliers.create')} variant="primary" onClick={onCreate}><Plus size={16} /> New Supplier</Button>
     </div>
     {error && <ErrorState message={error} onRetry={() => setRefresh((value) => value + 1)} />}
     {loading ? <LoadingState message="Loading suppliers…" /> : !result?.items.length
@@ -92,8 +94,8 @@ export default function SupplierList({ onCreate, onEdit, onView, onImport, revis
           <td><StatusBadge status={row.isActive ? 'ACTIVE' : 'INACTIVE'} /></td>
           <td><DropdownMenu label={`Actions for ${row.name}`} items={[
             { key: 'view', label: 'View', onClick: () => onView(row.id) },
-            { key: 'edit', label: 'Edit', onClick: () => onEdit(row.id) },
-            { key: 'status', label: row.isActive ? 'Deactivate' : 'Activate', danger: row.isActive,
+            { key: 'edit', disabled: !can('suppliers.editDraft'), label: 'Edit', onClick: () => onEdit(row.id) },
+            { key: 'status', disabled: !can('suppliers.activate'), label: row.isActive ? 'Deactivate' : 'Activate', danger: row.isActive,
               onClick: () => void toggleActive(row.id, row.isActive) },
           ]} /></td>
         </tr>)}</tbody>

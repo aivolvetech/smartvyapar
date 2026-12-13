@@ -146,6 +146,7 @@ export const FEATURE_CAPABILITIES: Partial<Record<FeatureId, Capability[]>> = {
   salesReturns: ['salesReturns.view', 'salesReturns.create', 'salesReturns.editDraft', 'salesReturns.deleteDraft', 'salesReturns.post', 'salesReturns.cancel'],
   inventory: ['inventory.view', 'inventory.editDraft', 'inventory.post', 'inventory.viewValuation'],
   stockAdjustments: ['stockAdjustments.post', 'stockAdjustments.reverse'],
+  stockTransfers: ['stockTransfers.view', 'stockTransfers.create', 'stockTransfers.editDraft', 'stockTransfers.import', 'stockTransfers.confirm', 'stockTransfers.post', 'stockTransfers.cancel', 'stockTransfers.reverse', 'stockTransfers.discrepancy'],
   creditNotes: ['creditNotes.view'],
   debitNotes: ['debitNotes.view'],
   outstanding: ['outstanding.customerBalance', 'outstanding.supplierBalance'],
@@ -185,7 +186,6 @@ export const DELEGATABLE_CAPABILITIES: Capability[] = Array.from(
 export const ADMIN_MATRIX_CAPABILITIES: Capability[] = [
   'branches.create', 'branches.editDraft', 'branches.activate',
   'companyWorkspace.create', 'companyProfile.create', 'users.manageSettings',
-  'stockTransfers.view', 'stockTransfers.create', 'stockTransfers.editDraft', 'stockTransfers.import', 'stockTransfers.confirm', 'stockTransfers.post', 'stockTransfers.cancel', 'stockTransfers.reverse', 'stockTransfers.discrepancy',
   'creditNotes.create', 'creditNotes.post', 'creditNotes.reverse',
   'debitNotes.create', 'debitNotes.post', 'debitNotes.reverse',
 ];
@@ -227,4 +227,28 @@ export function permissionMatrixCell(
   if (!templateCapabilities(role).includes(capability)) return cell('NOT_GRANTED', false, false, 'Not granted by this template; use a custom role for supported additional actions');
   if (capability === 'branches.view') return cell('PROTECTED', true, false, 'Required workspace capability');
   return cell('ALLOWED', true, true, 'Allowed by template policy');
+}
+
+/** The overview is a single financial projection. Only release it with all source grants. */
+export const overviewPermissions: readonly Capability[] = [
+  'stockTransfers.view', 'stockLocations.view', 'stockLocations.viewValuation',
+  'dashboard.view', 'reports.view', 'reports.viewFinancialReports', 'reports.viewProfitMargin',
+  'reports.viewStockValuation', 'salesOrders.view', 'salesInvoices.view', 'salesReturns.view',
+  'purchase.view', 'products.viewPurchasePrice', 'inventory.view', 'inventory.viewValuation',
+  'customers.view', 'suppliers.view', 'outstanding.customerBalance', 'outstanding.supplierBalance',
+  'banking.view', 'banking.viewCashBalance', 'banking.viewBankBalance',
+];
+
+/** Bulk jobs can update existing records. Types without a scoped writer remain protected. */
+export const masterImportPermissions = {
+  PRODUCT: ['products.view', 'products.create', 'products.editDraft', 'products.activate', 'products.viewPurchasePrice'],
+  PRODUCT_BARCODE: ['products.view', 'products.editDraft'],
+  UNIT: ['products.view', 'products.create', 'products.editDraft'],
+  SUPPLIER: ['suppliers.view', 'suppliers.create', 'suppliers.editDraft', 'suppliers.activate', 'outstanding.supplierBalance'],
+  OPENING_STOCK: ['inventory.view', 'inventory.post', 'inventory.viewValuation', 'products.view'],
+} as const satisfies Partial<Record<import('../types/import').ImportType, readonly Capability[]>>;
+
+export function allowedMasterImport(type: unknown, has: (right: Capability) => boolean) {
+  return typeof type === 'string' && Object.hasOwn(masterImportPermissions, type) &&
+    has('import.import') && masterImportPermissions[type as keyof typeof masterImportPermissions].every(has);
 }

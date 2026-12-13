@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { DragEvent, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Download, FileSpreadsheet, UploadCloud } from 'lucide-react';
 import {
@@ -27,6 +28,7 @@ export default function TransactionCsvWizard({
   kind: 'purchase' | 'sales';
   onOpen: (id: string) => void;
 }) {
+  const can = useWorkspaceAccess();
   const purchase = kind === 'purchase';
   const columns: readonly string[] = purchase ? PURCHASE_CSV_COLUMNS : SALES_CSV_COLUMNS;
   const required: readonly string[] = purchase ? PURCHASE_CSV_REQUIRED : SALES_CSV_REQUIRED;
@@ -317,14 +319,14 @@ export default function TransactionCsvWizard({
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <Button
                   variant="primary"
-                  disabled={busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
+                  disabled={!can(purchase ? 'purchase.create' : 'salesOrders.create') || busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
                   onClick={() => void run(true)}
                 >
                   Import Valid {purchase ? 'Invoices' : 'Orders'} as Drafts
                 </Button>
-                {purchase && (
+                {purchase && can('purchase.post') && (
                   <Button
-                    disabled={busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
+                    disabled={!can(purchase ? 'purchase.create' : 'salesOrders.create') || busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
                     onClick={() => setConfirmPost(true)}
                   >
                     Import and Submit

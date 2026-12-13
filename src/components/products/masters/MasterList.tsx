@@ -1,4 +1,5 @@
-﻿import { useState, type ReactNode } from 'react';
+﻿import { useWorkspaceAccess } from '../../../navigation/workspaceAccess';
+import { useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Plus } from 'lucide-react';
 import { Button, DropdownMenu, EmptyState, ErrorState, Input, LoadingState, Select, StatusBadge } from '../../ui';
 import type { DropdownMenuItem } from '../../ui';
@@ -23,6 +24,9 @@ export default function MasterList<T extends RecordRow>({
   onNew?: () => void;
   actions?: (row: T) => DropdownMenuItem[];
 }) {
+  const can = useWorkspaceAccess();
+  if (!can('products.create')) onNew = undefined;
+  if (!can('products.editDraft')) actions = undefined;
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [sort, setSort] = useState<{ index: number; descending: boolean }>();

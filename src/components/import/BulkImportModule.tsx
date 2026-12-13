@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+import { WorkspaceAccess } from '../../navigation/workspaceAccess';
+import { allowedMasterImport } from '../../../shared/models/feature-control';
 import { DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Barcode, BookOpen, Boxes, Check, CheckCircle2, Download,
@@ -69,6 +72,7 @@ export default function BulkImportModule({
   preselectedType?: ImportType | null;
   onClearPreselect?: () => void;
 }) {
+  const grants = useContext(WorkspaceAccess);
   const [view, setView] = useState<ModuleView>('LANDING');
   const [step, setStep] = useState<WizardStep>(1);
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -442,11 +446,13 @@ export default function BulkImportModule({
 
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
-    if (!q) return IMPORT_CATALOG;
-    return IMPORT_CATALOG.filter((item) =>
+    const catalog = !grants ? IMPORT_CATALOG : IMPORT_CATALOG.filter(item =>
+      allowedMasterImport(item.type, right => grants.includes(right)));
+    if (!q) return catalog;
+    return catalog.filter((item) =>
       `${item.title} ${item.description} ${item.section}`.toLowerCase().includes(q),
     );
-  }, [catalogSearch]);
+  }, [catalogSearch, grants]);
 
   const filteredValidationRows = useMemo(() => {
     const q = valSearch.trim().toLowerCase();

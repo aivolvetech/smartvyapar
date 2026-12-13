@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { formatWeight } from '../../../shared/models/weight';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pencil } from 'lucide-react';
@@ -74,6 +75,7 @@ function ProductRates({ product }: { product: ProductData }) {
 }
 
 export default function ProductView({ productId, onEdit, onBack, readOnly = false }: Props) {
+  const can = useWorkspaceAccess();
   const [product, setProduct] = useState<ProductData>();
   const [stock, setStock] = useState<InventoryStockSummary>();
   const [stockValue, setStockValue] = useState<number | null>(null);
@@ -137,7 +139,7 @@ export default function ProductView({ productId, onEdit, onBack, readOnly = fals
       </div>
       <div className="sv-report-actions">
         <StatusBadge status={product.isActive ? 'ACTIVE' : 'INACTIVE'} />
-        {!readOnly && <Button variant="primary" onClick={() => onEdit(product.id)}><Pencil size={15} /> Edit Product</Button>}
+        {(!readOnly || can('products.editDraft')) && <Button variant="primary" onClick={() => onEdit(product.id)}><Pencil size={15} /> Edit Product</Button>}
       </div>
     </header>
     <div className="sv-report-metrics">

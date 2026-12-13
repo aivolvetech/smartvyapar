@@ -1114,7 +1114,7 @@ export default function SalesOrderModule({
                 <div className="sv-page-actions">
                   <input ref={quickFile} type="file" accept=".csv,text/csv" hidden aria-label="Upload product lines CSV" onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)void uploadQuickCsv(file);}}/>
                   <Button onClick={()=>saveCsv("sales_order_items.csv",[["ProductCode","Quantity"]])}><Download size={14}/> Download Template</Button>
-                  <Button variant="primary" disabled={quickBusy||!locationValid||!form.retailerCode.trim()||!(details?canEdit:canCreate)} onClick={()=>quickFile.current?.click()}><Upload size={14}/> {quickBusy?"Reading CSV…":"Upload CSV"}</Button>
+                  <Button variant="primary" disabled={!canImport||quickBusy||!locationValid||!form.retailerCode.trim()||!(details?canEdit:canCreate)} onClick={()=>quickFile.current?.click()}><Upload size={14}/> {quickBusy?"Reading CSV…":"Upload CSV"}</Button>
                   <Button
                     onClick={() =>
                       void perform(async () => {
@@ -1295,7 +1295,7 @@ export default function SalesOrderModule({
                 <>
                   <Button onClick={() => navigate('LIST')}>Cancel</Button>
                   <Button type="submit" disabled={busy || !calculationReady || !(details ? canEdit : canCreate)}>Save Draft</Button>
-                  {!orderEntryOnly && (
+                  {!orderEntryOnly && canAdvance('INVOICED') && (
                     <Button variant="primary" disabled={busy || !calculationReady} onClick={(e) => save(e as unknown as FormEvent, true)}>
                       <CheckCircle2 size={15} />
                       <span>Convert to Invoice</span>

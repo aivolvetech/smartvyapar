@@ -111,6 +111,7 @@ async function main() {
       managerId: admin.userId, deniedPermissions: ['salesOrders.editDraft'], profile: { ownSalesOrdersOnly: true } });
     assert.equal(getDmsSession(3).user, null);
     const restricted = loginCompany(3, 'entry', 'Permanent-Password!').user!;
+    assert.equal(restricted.customRoleName, 'Order review');
     assert.equal(featureAccessAllowed(restricted, 'salesOrders.view'), true);
     assert.equal(featureAccessAllowed(restricted, 'salesOrders.confirm'), false);
     assert.equal(featureAccessAllowed(restricted, 'salesOrders.editDraft'), false);
@@ -217,6 +218,10 @@ async function main() {
     assert.deepEqual(banking.run({ action: 'list' }, crossBankUser.username, resolveBankingScope(crossBankUser))
       .accounts.map(account => account.id), [cash.id]);
 
+    manageCustomRoles(admin, {action:'save', id:crossBankRole.id, name:crossBankRole.name,
+      baseRole:'ORDER_CREATION', permissions:['banking.post'], isActive:true});
+    assert.equal(getDmsSession(8).user, null);
+    assert.equal(featureAccessAllowed(crossBankUser, 'banking.view'), false);
     const crossSalesRole = manageCustomRoles(admin, {
       action: 'save', name: 'Cross-module scoped sales', baseRole: 'BANKING',
       permissions: ['salesOrders.view'], isActive: true,
@@ -237,6 +242,26 @@ async function main() {
     assert.equal(defaultCrossSales.salesOrderVisibility, 'OWN');
     assert.deepEqual(resolveSalesOrderScope(defaultCrossSales).ownerUserIds, [defaultCrossSales.userId]);
 
+    manageDmsUsers(1, { action:'create', username:'standard-sales', role:'ORDER_CREATION',
+      profile:{roleTemplate:'SALESPERSON'}, branchIds:[mainBranch.id], password:'Sales-Test-Password!' });
+    const standard = loginCompany(81, 'standard-sales', 'Sales-Test-Password!').user!;
+    assert.equal(standard.salesOrderVisibility, 'OWN');
+    assert.equal(standard.customRoleId, null);
+    assert(featureAccessAllowed(standard, 'salesOrders.view'));
+    assert(!featureAccessAllowed(standard, 'purchase.view'));
+
+    const transferRole = manageCustomRoles(admin, {action:'save', name:'Transfer fixture', templateId:'INVENTORY',
+      baseRole:'ORDER_CREATION', permissions:['inventory.view','inventory.viewValuation','stockTransfers.view',
+        'stockTransfers.create','salesOrders.confirm'], isActive:true}).find(r => r.name === 'Transfer fixture')!;
+    manageDmsUsers(1, {action:'create', username:'transfer-staff', role:'ORDER_CREATION', customRoleId:transferRole.id,
+      profile:{roleTemplate:'INVENTORY'}, branchIds:[mainBranch.id], password:'Transfer-Staff-Password!'});
+    loginCompany(82,'transfer-staff','Transfer-Staff-Password!');
+    const staff = changeCompanyPassword(82,'Transfer-Staff-Password!', 'Transfer-Changed-Password!').user!;
+    assert(featureAccessAllowed(staff,'stockTransfers.view'));
+    assert(featureAccessAllowed(staff,'stockTransfers.create'));
+    assert(!featureAccessAllowed(staff,'stockTransfers.post'));
+    assert(!featureAccessAllowed(staff,'salesOrders.confirm'));
+    assert.throws(() => branchContextService.selectBranch(82,remote.id), /not assigned/);
     const mainLocation = repository.listLocationsByBranch(shop.id, mainBranch.id)[0];
     assert.ok(mainLocation);
     manageDmsUsers(1, { action: 'create', username: 'warehouse', role: 'ORDER_CREATION', password: 'Warehouse-Password!',

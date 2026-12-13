@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Download, Play, RotateCcw, X } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -120,6 +121,7 @@ function monthStart() {
 interface Props { report: ReportId; initialView?: string; productId?: string; fixedView?: boolean }
 
 export default function ReportLayout({ report, initialView, productId, fixedView = false }: Props) {
+  const can = useWorkspaceAccess();
   const views = REPORT_VIEWS[report];
   const [applied, setApplied] = useState<ReportRequest>(() => ({
     report, view: initialView ?? views[0].key, productId, page: 1,
@@ -217,10 +219,10 @@ export default function ReportLayout({ report, initialView, productId, fixedView
           <Button type="submit" variant="primary" disabled={loading}><Play size={15} /> Run Report</Button>
           <Button onClick={() => activate({ report, view: draft.view, productId })}><X size={15} /> Clear Filters</Button>
           <Button disabled={loading} onClick={() => setRefresh((value) => value + 1)}><RotateCcw size={15} /> Refresh</Button>
-          <Button disabled={loading || exporting || filtersChanged || !result?.totalRows} onClick={() => void exportReport('csv')}>
+          <Button disabled={!can('reports.export') || loading || exporting || filtersChanged || !result?.totalRows} onClick={() => void exportReport('csv')}>
             <Download size={15} /> CSV
           </Button>
-          <Button disabled={loading || exporting || filtersChanged || !result?.totalRows} onClick={() => void exportReport('xlsx')}>
+          <Button disabled={!can('reports.export') || loading || exporting || filtersChanged || !result?.totalRows} onClick={() => void exportReport('xlsx')}>
             <Download size={15} /> Excel
           </Button>
         </div>

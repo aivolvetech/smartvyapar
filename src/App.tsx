@@ -132,6 +132,8 @@ declare global {
 
 import ProductModule from './components/products/ProductModule';
 import InventoryModule from './components/inventory/InventoryModule';
+import { allowedMasterImport, overviewPermissions } from '../shared/models/feature-control';
+import { WorkspaceAccess } from './navigation/workspaceAccess';
 import StockTransferModule from './components/inventory/StockTransferModule';
 import SupplierModule from './components/suppliers/SupplierModule';
 import PurchaseModule from './components/purchases/PurchaseModule';
@@ -159,7 +161,7 @@ import AccountsModule from './components/accounts/AccountsModule';
 import CommercialNotesModule from './components/accounts/CommercialNotesModule';
 import { WorkspaceHeader, WorkspacePage } from './components/workspace/Workspace';
 import { AppShell, Button, EmptyState, FormActionFooter, FormField, FormGrid, FormSection, Input, Select, PageHeader, Sidebar, SidebarGroup, SidebarItem, TopHeader } from './components/ui';
-import { DMS_NAV_GROUPS, DMS_ROUTE_META, routeFeature, DmsRouteId } from './navigation/dmsNavigation';
+import { DMS_NAV_GROUPS, DMS_ROUTE_META, workspaceRoutes, routeFeature, DmsRouteId } from './navigation/dmsNavigation';
 import { PendingModuleView } from './components/workspace/PendingModuleView';
 import BrandManager from './components/products/masters/BrandManager';
 import CategoryManager from './components/products/masters/CategoryManager';
@@ -1031,27 +1033,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
   const [returnInvoiceId, setReturnInvoiceId] = useState<string>();
   const has = (capability: Capability) => !capabilities || capabilities.includes(capability);
-  function canOpenRoute(route: DmsRouteId) {
-    // Temporarily suspend standalone POS entry in the distributor workspace only.
-    if (route === 'pos-billing') return false;
-    if(route==='inventory-transfer')return !capabilities && !assignedBankAccountsOnly;
-    if (!capabilities) return true;
-    if (route === 'inventory-adjustment') return has('stockAdjustments.post');
-    if (route === 'inventory-add') return has('inventory.post');
-    if (route === 'banking-accounts' || route === 'banking-cash' || route === 'banking-transactions' || route === 'banking-reconciliation') return has('banking.view');
-    if (route === 'banking-receive' || route === 'banking-make') return has('banking.post');
-    if (route === 'accounts-customer-outstanding' || route === 'accounts-customer-ledger') return has('accounts.view') && has('outstanding.customerBalance');
-    if (route === 'accounts-supplier-outstanding' || route === 'accounts-supplier-ledger') return has('accounts.view') && has('outstanding.supplierBalance');
-    if (route === 'settings-branches') return has('branches.view');
-    if (route === 'settings-company' || route === 'e-invoice' || route === 'purchases-returns') return false;
-    const feature = routeFeature(route);
-    return has(`${feature}.view`);
-  }
-  const initialRoute = () => {
-    if (canOpenRoute('dashboard')) return 'dashboard';
-    return DMS_NAV_GROUPS.flatMap(group => group.entries).find(entry => !entry.statusTag && canOpenRoute(entry.id))?.id ?? 'dashboard';
-  };
-  const [dmsRoute, setDmsRoute] = useState<DmsRouteId>(initialRoute);
+  const [requestedRoute, setDmsRoute] = useState<DmsRouteId>('dashboard');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({ Sales: true });
   const [resumeSalesInvoiceId, setResumeSalesInvoiceId] = useState<string | null>(null);
   const [branchContext, setBranchContext] = useState<BranchContextState | null>(null);
@@ -1060,6 +1042,10 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
   const [draftLogo, setDraftLogo] = useState<string>();
   const [disabledFeatures, setDisabledFeatures] = useState<FeatureId[]>([]);
+  const { allowed: canOpenRoute, first } = workspaceRoutes(capabilities, branchContext, disabledFeatures);
+  const dmsRoute = canOpenRoute(requestedRoute) ? requestedRoute : first ?? 'dashboard';
+  const workspaceShop = shop ?? (branchContext && { id: branchContext.shopId, name: branchContext.companyName });
+  const [branchError, setBranchError] = useState(false);
 
   useEffect(() => {
     if (!onLogout || capabilities) return;
@@ -1071,11 +1057,11 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
   const refreshBranchContext = async () => {
     try {
       const res = await window.smartVyapar.getBranchContext();
-      if (res.success && res.data !== undefined) {
-        setBranchContext(res.data);
-      }
+      setBranchError(!res.success || !res.data);
+      setBranchContext(res.success ? res.data ?? null : null);
     } catch {
-      // Ignore if not available in mock mode
+      setBranchError(true);
+      setBranchContext(null);
     }
   };
 
@@ -1132,6 +1118,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
   };
 
   const navigateDms = (route: DmsRouteId) => {
+    if (!canOpenRoute(route)) return;
     setReturnInvoiceId(undefined);
     setDmsRoute(route);
     const meta = DMS_ROUTE_META[route];
@@ -1224,7 +1211,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
   }, []);
 
   useEffect(() => {
-    if (startupState !== 'READY' || activeTab !== 'dashboard') return;
+    if (onLogout || startupState !== 'READY' || activeTab !== 'dashboard') return;
     window.smartVyapar.getInventoryDashboardSummary()
       .then((res) => {
         if (res.success && res.data) setInventoryDashboard(res.data);
@@ -1252,6 +1239,15 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
   const runStartupSequence = async () => {
     try {
+      if (capabilities) {
+        setStartupState('READY');
+        void refreshBranchContext();
+        if (has('companyProfile.view')) {
+          const profile = await window.smartVyapar.getShop();
+          if (profile.success && profile.data) setShop(profile.data);
+        }
+        return;
+      }
       setStartupState('APP_STARTING');
       setErrorMessage(null);
 
@@ -1570,6 +1566,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
   // Render DMS Workspace Shell when authenticated via DesktopRoot
   if (onLogout) {
+    const fullOverview = overviewPermissions.every(has);
     const feature = routeFeature(dmsRoute);
     const companyFeature = ['companyProfile', 'companyWorkspace', 'branches', 'users', 'documents'].includes(feature);
     const inventoryRoute = ['inventory-summary', 'inventory-add', 'inventory-transactions', 'inventory-adjustment'].includes(dmsRoute);
@@ -1594,7 +1591,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
     const scopedCustomerAccounts = (route: DmsRouteId) => route === 'accounts-customer-ledger' || route === 'accounts-customer-outstanding';
     const bankingBranchProps = { readOnly: branchContext?.isAllBranches === true, scopeLabel: branchContext?.isAllBranches ? 'All Branches' : branchContext?.activeBranch?.name };
     const routeAvailable = canOpenRoute(dmsRoute) && !disabledFeatures.includes(feature) &&
-      (dmsRoute==='inventory-transfer' ? Boolean(branchContext) && !disabledFeatures.includes('inventory') : inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute || scopedReportRoute || scopedCustomerAccounts(dmsRoute) || (!branchContext?.isAllBranches && scopedSalesRoute(dmsRoute))) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature));
+      (dmsRoute==='inventory-transfer' ? Boolean(branchContext) && !disabledFeatures.includes('inventory') : inventoryRoute ? inventoryRouteAvailable : (purchaseRoute || scopedPurchaseReadRoute || scopedBankingRoute || scopedReportRoute || scopedCustomerAccounts(dmsRoute) || (!branchContext?.isAllBranches && scopedSalesRoute(dmsRoute))) ? Boolean(branchContext) : (branchContext?.supportsLegacyOperations !== false || companyFeature || dmsRoute === 'masters-stock-locations'));
     const routeMeta = DMS_ROUTE_META[dmsRoute];
     const selfHeaderRoutes: DmsRouteId[] = [
       'dashboard',
@@ -1617,6 +1614,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
     return (
       <>
+        <WorkspaceAccess.Provider value={capabilities}>
         <AppShell
           scrollKey={`${dmsRoute}:${branchContext?.activeBranchId || ''}`}
           collapsed={sidebarCollapsed}
@@ -1637,6 +1635,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
               {DMS_NAV_GROUPS.map((group) => {
                 const entries = group.entries.filter(entry => {
                   const entryFeature = routeFeature(entry.id);
+                  if (capabilities) return canOpenRoute(entry.id);
                   if (!canOpenRoute(entry.id) || disabledFeatures.includes(entryFeature)) return false;
                   if(entry.id==='inventory-transfer')return Boolean(branchContext)&&!disabledFeatures.includes('inventory');
                   if (!branchContext || branchContext.supportsLegacyOperations !== false) return true;
@@ -1686,12 +1685,12 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           }
           header={
             <TopHeader
-              distributor={shop?.name}
+              distributor={workspaceShop?.name}
               username={username}
               collapsed={sidebarCollapsed}
               onToggle={() => setSidebarCollapsed((v) => !v)}
               onLogout={onLogout}
-              dbConnected={dbStatus?.state === 'CONNECTED'}
+              dbConnected={capabilities ? Boolean(branchContext) : dbStatus?.state === 'CONNECTED'}
               branchContext={branchContext}
               onSelectBranch={(branchId) => void handleSelectBranch(branchId)}
               onSelectLocation={(locationId) => void handleSelectLocation(locationId)}
@@ -1701,7 +1700,10 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           }
         >
           <div key={branchSwitchKey}>
-          {branchBusy ? <PageHeader title="Switching business location" description="Please select transactions only after the new location has loaded." /> : !routeAvailable ? <PageHeader title="Workspace view unavailable"
+          {capabilities && !branchContext ? (branchError
+            ? <div role="alert">Could not load your assigned branch. <button className="sv-btn" onClick={() => void refreshBranchContext()}>Retry</button></div>
+            : <p>Loading branch...</p>) : !first ? <PageHeader title="No Access Assigned" description="Contact your company administrator to request access." />
+          : branchBusy ? <PageHeader title="Switching business location" description="Please select transactions only after the new location has loaded." /> : !routeAvailable ? <PageHeader title="Workspace view unavailable"
             description={disabledFeatures.includes(feature) ? 'This feature is disabled for the company.'
               : !canOpenRoute(dmsRoute) ? 'This feature is outside your authorized workspace.'
               : inventoryRoute && inventoryReadOnly ? 'Select an individual branch before submitting stock movements.'
@@ -1716,7 +1718,16 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
             />
           )}
 
-          {dmsRoute === 'dashboard' && <DmsDashboard key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} onNavigate={navigateDms} />}
+          {dmsRoute === 'dashboard' && !fullOverview && <section className="sv-card">
+            <PageHeader title="Dashboard" description={branchContext?.activeBranch?.name ?? branchContext?.companyName ?? ''} />
+            <div className="sv-master-list-actions">
+              {canOpenRoute('sales-orders-all') && has('salesOrders.create') && <button className="sv-btn" onClick={() => navigateDms('sales-orders-all')}>Sales Orders</button>}
+              {canOpenRoute('purchases-all') && has('purchase.create') && <button className="sv-btn" onClick={() => navigateDms('purchases-all')}>Purchases</button>}
+              {canOpenRoute('banking-receive') && <button className="sv-btn" onClick={() => navigateDms('banking-receive')}>Receive Payment</button>}
+              {canOpenRoute('inventory-adjustment') && <button className="sv-btn" onClick={() => navigateDms('inventory-adjustment')}>Stock Adjustment</button>}
+            </div>
+          </section>}
+          {dmsRoute === 'dashboard' && fullOverview && <DmsDashboard canOpen={canOpenRoute} key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} onNavigate={navigateDms} />}
 
           {/* Purchase Routes */}
           {(dmsRoute === 'purchases-all' || dmsRoute === 'purchases-draft' || dmsRoute === 'purchases-posted' || dmsRoute === 'purchases-cancelled') && (
@@ -1742,43 +1753,43 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Sales Routes */}
           {dmsRoute === 'sales-orders-all' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="" onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="" onInvoices={canOpenRoute('sales-invoices') ? () => navigateDms('sales-invoices') : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
           )}
           {dmsRoute === 'sales-orders-draft' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="DRAFT" onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="DRAFT" onInvoices={canOpenRoute('sales-invoices') ? () => navigateDms('sales-invoices') : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
           )}
           {dmsRoute === 'sales-orders-confirmed' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="CONFIRMED" onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="CONFIRMED" onInvoices={canOpenRoute('sales-invoices') ? () => navigateDms('sales-invoices') : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
           )}
           {dmsRoute === 'sales-orders-invoiced' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="INVOICED" onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="INVOICED" onInvoices={canOpenRoute('sales-invoices') ? () => navigateDms('sales-invoices') : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
           )}
           {dmsRoute === 'sales-orders-cancelled' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="CANCELLED" onInvoices={() => navigateDms('sales-invoices')} onCreateReturn={createSalesReturn} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="CANCELLED" onInvoices={canOpenRoute('sales-invoices') ? () => navigateDms('sales-invoices') : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
           )}
-          {dmsRoute === 'sales-invoices' && shop && (
+          {dmsRoute === 'sales-invoices' && workspaceShop && (
             <SalesHistoryModule
               canExport={has('data.export')}
-              shopId={shop.id}
+              shopId={workspaceShop.id}
               invoiceWorkspace
               initialStatus="POSTED"
-              onPrint={setPrintData}
-              onCreateReturn={createSalesReturn}
+              onPrint={has('documents.print') ? setPrintData : undefined}
+              onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined}
               onNavigateNote={(kind) => navigateDms(kind === 'CREDIT' ? 'accounts-credit-notes' : 'accounts-debit-notes')}
             />
           )}
-          {dmsRoute === 'sales-invoices-cancelled' && shop && (
+          {dmsRoute === 'sales-invoices-cancelled' && workspaceShop && (
             <SalesHistoryModule
               canExport={has('data.export')}
-              shopId={shop.id}
+              shopId={workspaceShop.id}
               invoiceWorkspace
               initialStatus="CANCELLED"
               onPrint={setPrintData}
             />
           )}
           {/* Standalone DMS POS screen temporarily suspended; shared billing services remain available to order conversion. */}
-          {dmsRoute === 'sales-returns' && shop && (
-            <SalesReturnView key={returnInvoiceId ?? 'list'} shop={shop} initialInvoiceId={returnInvoiceId} />
+          {dmsRoute === 'sales-returns' && workspaceShop && (
+            <SalesReturnView key={returnInvoiceId ?? 'list'} shop={workspaceShop} initialInvoiceId={returnInvoiceId} />
           )}
           {dmsRoute === 'e-invoice' && (
             <PendingModuleView title="E-Invoice" description={routeMeta.description} isSoon onBackToDashboard={() => navigateDms('dashboard')} />
@@ -1797,7 +1808,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'inventory-adjustment' && (
             <InventoryModule initialPage="ADJUSTMENT" {...inventoryModuleProps} />
           )}
-          {dmsRoute==='inventory-transfer' && <StockTransferModule key={branchContext?.activeBranchId??'all'}/>}
+          {dmsRoute==='inventory-transfer' && <StockTransferModule capabilities={capabilities} key={branchContext?.activeBranchId??'all'}/>}
           {dmsRoute === 'inventory-locations' && (
             <PendingModuleView title={routeMeta.label} description={routeMeta.description} onBackToDashboard={() => navigateDms('dashboard')} />
           )}
@@ -1812,7 +1823,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Accounts Routes */}
           {(dmsRoute === 'accounts-customer-ledger' || dmsRoute === 'accounts-customer-outstanding') && (
-            <AccountsModule initialParty="customer" canExport={has('data.export')} />
+            <AccountsModule initialParty="customer" parties={capabilities ? ['customer'] : undefined} canExport={has('data.export')} />
           )}
           {(dmsRoute === 'accounts-supplier-ledger' || dmsRoute === 'accounts-supplier-outstanding') && (
             <AccountsModule initialParty="supplier" parties={['supplier']} canExport={has('data.export')} />
@@ -1821,10 +1832,10 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
 
           {/* Masters Routes */}
-          {dmsRoute === 'masters-customers' && <CustomerModule ownHeader key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} canBulkStatus={has('customers.activate')} relatedKinds={(['orders','invoices','returns','credit','debit','payments'] as const).filter(kind=>has(({orders:'salesOrders.view',invoices:'salesInvoices.view',returns:'salesReturns.view',credit:'creditNotes.view',debit:'debitNotes.view',payments:'outstanding.customerBalance'} as const)[kind]))} onNavigateToImport={has('import.import')&&has('customers.create')&&has('customers.editDraft')?()=>{setPreselectedImportType('CUSTOMER');navigateDms('settings-import');}:undefined} />}
+          {dmsRoute === 'masters-customers' && <CustomerModule ownHeader key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} canBulkStatus={!capabilities && has('customers.activate')} relatedKinds={(['orders','invoices','returns','credit','debit','payments'] as const).filter(kind=>has(({orders:'salesOrders.view',invoices:'salesInvoices.view',returns:'salesReturns.view',credit:'creditNotes.view',debit:'debitNotes.view',payments:'outstanding.customerBalance'} as const)[kind]))} onNavigateToImport={!capabilities&&has('import.import')&&has('customers.create')&&has('customers.editDraft')?()=>{setPreselectedImportType('CUSTOMER');navigateDms('settings-import');}:undefined} />}
           {dmsRoute === 'masters-suppliers' && (
             <SupplierModule
-              onNavigateToImport={() => {
+              onNavigateToImport={!canOpenRoute('settings-import') || (capabilities && !allowedMasterImport('SUPPLIER', has)) ? undefined : () => {
                 setPreselectedImportType('SUPPLIER');
                 navigateDms('settings-import');
               }}
@@ -1835,7 +1846,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
               initialSection="LIST"
               hideTabs
               readOnly={Boolean(capabilities)}
-              onNavigateToImport={() => {
+              onNavigateToImport={!canOpenRoute('settings-import') || (capabilities && !allowedMasterImport('PRODUCT', has)) ? undefined : () => {
                 setPreselectedImportType('PRODUCT');
                 navigateDms('settings-import');
               }}
@@ -1951,6 +1962,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'settings-backup' && <DataManagementModule purchaseOnly={branchContext?.supportsLegacyOperations === false} />}
           </>}</div>
         </AppShell>
+        </WorkspaceAccess.Provider>
 
         {toast && (
           <div className={`toast-msg ${toast.type === 'success' ? 'toast-success' : 'toast-error'}`} role="alert">
@@ -2105,7 +2117,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
       {/* Main Panel Content */}
       <div className="main-content">
-        {onLogout ? <WorkspaceHeader distributor={shop?.name} username={username} onLogout={onLogout}
+        {onLogout ? <WorkspaceHeader distributor={workspaceShop?.name} username={username} onLogout={onLogout}
           collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)} /> : <header className="app-header">
           <div className="header-left">
             <h2 className="header-title">

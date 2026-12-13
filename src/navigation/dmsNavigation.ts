@@ -1,4 +1,6 @@
-import type { FeatureId } from '../../shared/models/feature-control';
+import { allowedMasterImport, masterImportPermissions } from '../../shared/models/feature-control';
+import type { BranchContextState } from "../../shared/models/branch";
+import type { Capability, FeatureId } from '../../shared/models/feature-control';
 export type DmsRouteId =
   | 'dashboard'
   | 'purchases-all'
@@ -227,4 +229,43 @@ export function routeFeature(route: DmsRouteId): FeatureId {
   if (route === 'settings-import') return 'import';
   if (route === 'settings-backup') return 'data';
   return 'documents';
+}
+
+/** Inputs are the server-filtered session grants. Only the legacy unrestricted shell omits them. */
+export function workspaceRoutes(grants: readonly Capability[] | undefined, branch: BranchContextState | null,
+  disabled: readonly FeatureId[] = []) {
+  const has = (right: Capability) => !grants || grants.includes(right);
+  function allowed(route: DmsRouteId) {
+    if (!Object.hasOwn(DMS_ROUTE_META, route) || route === 'pos-billing') return false;
+    const feature = routeFeature(route);
+    if (disabled.includes(feature) || (route === 'inventory-transfer' && disabled.includes('inventory'))) return false;
+    if (!grants) return true;
+    if (!branch || DMS_ROUTE_META[route].statusTag) return false;
+    if (branch.supportsLegacyOperations === false && !(
+      route === 'dashboard' || route.startsWith('reports-') || route.startsWith('purchases-') ||
+      route.startsWith('inventory-') || route.startsWith('banking-') || route.startsWith('accounts-') ||
+      route.startsWith('sales-') || ['masters-products','masters-customers','masters-stock-locations'].includes(route)
+    )) return false;
+    if (route.startsWith('settings-')) return route === 'settings-import' && Object.keys(masterImportPermissions).some(type => allowedMasterImport(type, has));
+    if (route.startsWith('banking-')) return has('banking.view') &&
+      (!['banking-receive','banking-make'].includes(route) || has('banking.post'));
+    if (route.startsWith('accounts-')) {
+      if (feature !== 'accounts') return has(`${feature}.view`) && has('outstanding.customerBalance');
+      return has('accounts.view') && has(route.startsWith('accounts-customer') ? 'outstanding.customerBalance' : 'outstanding.supplierBalance');
+    }
+    if (route.startsWith('inventory-')) {
+      if (!has('inventory.view') || !has('inventory.viewValuation')) return false;
+      if (route === 'inventory-transfer') return has('stockTransfers.view');
+      if (route === 'inventory-add') return has('inventory.post');
+      if (route === 'inventory-adjustment') return has('stockAdjustments.post');
+    }
+    if (feature === 'reports' && !(has('reports.viewFinancialReports') && has('reports.viewProfitMargin') && has('reports.viewStockValuation'))) return false;
+    if (feature === 'purchase' && !(has('products.viewPurchasePrice') && has('outstanding.supplierBalance'))) return false;
+    if (feature === 'suppliers' && !has('outstanding.supplierBalance')) return false;
+    if (feature === 'salesInvoices' && !has('outstanding.customerBalance')) return false;
+    return has(`${feature}.view`);
+  }
+  const first = allowed('dashboard') ? 'dashboard' :
+    DMS_NAV_GROUPS.flatMap(group => group.entries).find(entry => !entry.statusTag && allowed(entry.id))?.id;
+  return { allowed, first };
 }

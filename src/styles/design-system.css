@@ -427,6 +427,12 @@ body {
 .sv-header-right { flex-wrap: wrap; justify-content: flex-end; }
 .sv-header-left > button { flex-shrink: 0; }
 
+@media (max-width: 1240px) {
+  .sv-top-header { flex-wrap: wrap; }
+  .sv-header-left { flex-wrap: wrap; }
+  .sv-header-shop { min-width: 100px; }
+}
+
 .sv-header-shop {
   font-size: 15px;
   font-weight: 700;

@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useEffect, useRef, useState } from 'react';
 import { calculateReturnLine, sumReturnLines } from '../../../shared/models/sales-return';
 import type {
@@ -68,7 +69,8 @@ function ReturnTotals({ totals }: { totals: ReturnType<typeof sumReturnLines> })
   );
 }
 
-export default function SalesReturnView({ shop, initialInvoiceId }: { shop: ShopData; initialInvoiceId?: string }) {
+export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Pick<ShopData, 'name'> & Partial<ShopData>; initialInvoiceId?: string }) {
+  const can = useWorkspaceAccess();
   const [rows, setRows] = useState<SalesReturnSummary[]>([]);
   const [filter, setFilter] = useState<SalesReturnFilter>({ status: 'ALL' });
   const [revision, setRevision] = useState(0);
@@ -160,7 +162,7 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Shop
       const current = unwrap(await api().getSalesReturnById(id));
       setNote(current);
       setDraft(current);
-      setEditing(current.status === 'DRAFT');
+      setEditing(current.status === 'DRAFT' && (can('salesReturns.editDraft') || can('salesReturns.deleteDraft')));
     });
   }
 
@@ -200,7 +202,7 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Shop
       description={note ? 'Structured credit note and restock breakdown.' : 'Customer sales return and restock workflow.'}
       actions={editing || note
         ? <BackToListButton label="Back to Returns" disabled={busy} onClick={reset} />
-        : <Button variant="primary" disabled={busy} onClick={() => { reset(); setEditing(true); }}>Create Sales Return</Button>} />
+        : <Button variant="primary" disabled={busy || !can('salesReturns.create')} onClick={() => { reset(); setEditing(true); }}>Create Sales Return</Button>} />
     {error && <ErrorState message={error} />}
     {success && <div className="sv-alert sv-alert-success" role="status">{success}</div>}
 
@@ -232,7 +234,7 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Shop
         </table></div>}
     </PageSection>}
 
-    {editing && <form onSubmit={(event) => { event.preventDefault(); if (valid && !busy) save(false); }}>
+    {editing && <form onSubmit={(event) => { event.preventDefault(); if (valid && !busy && can(note ? 'salesReturns.editDraft' : 'salesReturns.create')) save(false); }}>
       <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
         {!note && <div className="sv-toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
           <FormField label="Find posted invoices"><Input disabled={busy} placeholder="Invoice number or customer" value={invoiceQuery}
@@ -301,11 +303,11 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Shop
           <ReturnTotals totals={preview} />
         </>}
         <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-          <Button type="submit" disabled={busy || !valid}>Save Draft</Button>
-          <Button variant="primary" disabled={busy || !valid} onClick={(event) => {
+          <Button type="submit" disabled={busy || !valid || !can(note ? 'salesReturns.editDraft' : 'salesReturns.create')}>Save Draft</Button>
+          <Button variant="primary" disabled={busy || !valid || !can('salesReturns.post') || !can(note ? 'salesReturns.editDraft' : 'salesReturns.create')} onClick={(event) => {
             if (event.currentTarget.form?.reportValidity()) save(true);
           }}>Post Return</Button>
-          {note && <Button variant="danger" disabled={busy} onClick={() => {
+          {note && can('salesReturns.deleteDraft') && <Button variant="danger" disabled={busy} onClick={() => {
             if (!window.confirm('Delete this sales return draft?')) return;
             void run(async () => {
               unwrap(await api().deleteSalesReturnDraft(note.id, note.version));
@@ -324,12 +326,12 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Shop
         status={note.status}
         actions={
           <>
-            <Button disabled={busy} onClick={() => void run(async () => {
+            <Button disabled={busy || !can('documents.print')} onClick={() => void run(async () => {
               if (printRef.current) unwrap(await api().printWindow({ html: printRef.current.innerHTML }));
             })}>
               <Printer size={15} /> Print Credit Note
             </Button>
-            {note.status === 'POSTED' && cancelReason === null && (
+            {can('salesReturns.cancel') && note.status === 'POSTED' && cancelReason === null && (
               <Button variant="danger" disabled={busy} onClick={() => setCancelReason('')}>
                 <XCircle size={15} /> Cancel Return
               </Button>

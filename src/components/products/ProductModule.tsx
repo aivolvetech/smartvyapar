@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Modal } from '../ui';
 import ProductList from './ProductList';
@@ -25,6 +26,7 @@ export default function ProductModule({
   initialSection?: 'LIST' | 'MASTERS';
   initialMasterTab?: 'units' | 'categories' | 'brands' | 'taxRates';
 }) {
+  const can = useWorkspaceAccess();
   const [revision, setRevision] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const [route, setRoute] = useState<ProductRoute>({ page: initialSection });
@@ -46,7 +48,7 @@ export default function ProductModule({
         : <ProductList onView={(productId) => setRoute({ page: 'VIEW', productId })}
           onEdit={(productId) => setRoute({ page: 'EDIT', productId })}
           onCreate={() => setRoute({ page: 'CREATE' })} onImport={onNavigateToImport} revision={revision} readOnly={readOnly} />}
-      {editing && !readOnly && <Modal open title={route.page === 'EDIT' ? 'Edit Product' : 'New Product'} maxWidth={1000} onClose={close} dismissible={false}>
+      {editing && (!readOnly || can(route.page === 'EDIT' ? 'products.editDraft' : 'products.create')) && <Modal open title={route.page === 'EDIT' ? 'Edit Product' : 'New Product'} maxWidth={1000} onClose={close} dismissible={false}>
         <div className="sv-master-form">
           <ProductForm productId={route.page === 'EDIT' ? route.productId : undefined} onCancel={close}
             onSuccess={() => { setRevision((value) => value + 1); close(); }} />

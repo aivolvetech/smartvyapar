@@ -1,5 +1,5 @@
 import { getDatabaseConnection } from '../database/database-connection';
-import { ROLE_TEMPLATES } from '../../shared/models/feature-control';
+import { ROLE_TEMPLATES, overviewPermissions } from '../../shared/models/feature-control';
 import type { Capability } from '../../shared/models/feature-control';
 import { capabilityFor } from './business-capabilities';
 import { featureAccessAllowed } from '../services/feature-control.service';
@@ -118,6 +118,10 @@ export function authorizeFinancialReport(senderId: number, capability: Capabilit
         'reports.viewStockValuation'] as const).every(right => featureAccessAllowed(user, right)))) {
     throw new Error('Financial report access is required.');
   }
+  if (capability === 'dashboard.view' && user.role !== 'ADMIN' &&
+      !overviewPermissions.every(right => featureAccessAllowed(user, right))) {
+    throw new Error('Dashboard financial data is restricted.');
+  }
   if (resolveCustomerFinanceScope(user) !== undefined) throw new Error('These reports require branch-wide sales visibility.');
   const scope=branchContextService.requireInventoryScope(senderId);
   // Unallocated account balances cannot be narrowed to individual warehouses.
@@ -143,6 +147,15 @@ export function handleBusinessIpc(
     try {
       if (!capability || !session.user || !featureAccessAllowed(session.user, capability)) {
         return { success: false, error: 'Your role does not have access to this action.' };
+      }
+      if (role !== 'ADMIN' && channel === IPC_CHANNELS.SALES_DASHBOARD) {
+        authorizeFinancialReport(event.sender.id, 'dashboard.view');
+      }
+      if (session.user.customRoleId) {
+        const user = session.user;
+        if (channel === IPC_CHANNELS.SALES_ORDER && args[0]?.action === 'quickCsv' && !featureAccessAllowed(user, 'salesOrders.import')) {
+          return { success: false, error: 'Order import access is required.' };
+        }
       }
       if (channel === IPC_CHANNELS.PURCHASE_CSV && ((args[0]?.importDrafts && !featureAccessAllowed(session.user,'purchase.create')) || (args[0]?.postPurchases && !featureAccessAllowed(session.user,'purchase.post')))) return {success:false,error:'Purchase submission access required.'};
       if (channel === IPC_CHANNELS.SALES_ORDER_CSV && args[0]?.importDrafts === true &&
@@ -174,8 +187,14 @@ export function handleBusinessIpc(
       }
     } else if (channel === IPC_CHANNELS.STOCK_TRANSFER) {
       try {
-        if(role!=='ADMIN' || !session.user || !featureAccessAllowed(session.user,'stockTransfers.view') || !featureAccessAllowed(session.user,'inventory.view')) throw new Error('Administrator stock transfer access required.');
-        branchContextService.requireInventoryScope(event.sender.id);
+        if (!session.user || !featureAccessAllowed(session.user, 'stockTransfers.view') ||
+            !featureAccessAllowed(session.user, 'inventory.view') ||
+            (role !== 'ADMIN' && (!session.user.customRoleId || session.user.assignedStockLocationsOnly ||
+              !featureAccessAllowed(session.user, 'inventory.viewValuation')))) {
+          throw new Error('Stock transfer and inventory access required.');
+        }
+        const transferWrite = capability !== 'stockTransfers.view' && capability !== 'stockTransfers.import';
+        branchContextService.requireInventoryScope(event.sender.id, role !== 'ADMIN' && transferWrite);
       } catch(error){return {success:false,error:error instanceof Error?error.message:'Transfer authorization unavailable.'};}
     } else if (branchSalesReads.has(channel) || branchSalesWrites.has(channel) || salesMasterReads.has(channel) ||
         channel === IPC_CHANNELS.SALES_ORDER || channel === IPC_CHANNELS.SALES_ORDER_CSV ||

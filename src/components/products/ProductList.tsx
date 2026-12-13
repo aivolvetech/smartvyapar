@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import type { ProductDeleteResult } from '../../../shared/models/product-delete';
 import { formatWeight } from '../../../shared/models/weight';
 import { saveCsv } from '../import/saveCsv';
@@ -23,6 +24,7 @@ const DEFAULT_FILTER: ProductListFilter = {
 };
 
 export default function ProductList({ onView, onEdit, onCreate, onImport, revision = 0, readOnly = false }: Props) {
+  const can = useWorkspaceAccess();
   const [result, setResult] = useState<ProductListResult | null>(null);
   const [filter, setFilter] = useState<ProductListFilter>(DEFAULT_FILTER);
   const [searchInput, setSearchInput] = useState('');
@@ -169,10 +171,10 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
             <input type="checkbox" checked={showAll} onChange={toggleShowAll} />
             Show inactive
           </label>
-          {!readOnly && <Button disabled={exporting || loading} onClick={() => void exportProducts()}><Download size={16} /> Export CSV</Button>}
-          {!readOnly && onImport && <Button onClick={onImport}><Upload size={16} /> Import</Button>}
+          {can('data.export') && <Button disabled={exporting || loading} onClick={() => void exportProducts()}><Download size={16} /> Export CSV</Button>}
+          {can('import.import') && onImport && <Button onClick={onImport}><Upload size={16} /> Import</Button>}
           {!readOnly && <Button variant="danger" disabled={!selected.length||loading||deleting} onClick={()=>setPendingDelete([...selected])}>Delete Selected ({selected.length})</Button>}
-          {!readOnly && <Button id="product-create-btn" variant="primary" onClick={onCreate}><Plus size={16} /> New Product</Button>}
+          {can('products.create') && <Button id="product-create-btn" variant="primary" onClick={onCreate}><Plus size={16} /> New Product</Button>}
         </div>
       </div>
 
@@ -244,9 +246,10 @@ export default function ProductList({ onView, onEdit, onCreate, onImport, revisi
                   <td>
                     <DropdownMenu label={`Actions for ${item.name}`} items={[
                         { key: 'view', label: 'View', onClick: () => onView(item.id) },
-                        ...(!readOnly ? [{ key: 'edit', label: 'Edit', onClick: () => onEdit(item.id) },
-                        { key: 'status', label: item.isActive ? 'Deactivate' : 'Activate', danger: item.isActive,
-                          onClick: () => void toggleActive(item) },
+                        ...(can('products.editDraft') ? [{ key: 'edit', label: 'Edit', onClick: () => onEdit(item.id) }] : []),
+                        ...(can('products.activate') ? [{ key: 'status', label: item.isActive ? 'Deactivate' : 'Activate', danger: item.isActive,
+                          onClick: () => void toggleActive(item) }] : []),
+                        ...(!readOnly ? [
                         {key:'delete',label:'Delete',danger:true,onClick:()=>{if(!deleting)setPendingDelete([item.id]);}}] : []),
                       ]} />
                   </td>

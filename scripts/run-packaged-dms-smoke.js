@@ -12,6 +12,7 @@ const evidence = path.join(run, 'evidence');
 fs.mkdirSync(evidence);
 const executable = process.argv.slice(2).find(arg => !arg.startsWith('--'))
   || path.join(root, 'dist-package', 'distributor-demo', 'win-unpacked', 'Smart Vyapar Distributor Demo.exe');
+const workspaceSmoke = process.argv.includes('--custom-workspace');
 const seedOnly = process.argv.includes('--seed-only');
 const upgradeFixture = process.argv.find(arg => arg.startsWith('--upgrade-fixture='))?.slice('--upgrade-fixture='.length);
 if (upgradeFixture) {
@@ -20,17 +21,22 @@ if (upgradeFixture) {
     fs.cpSync(path.join(fixture, folder), path.join(userData, folder), { recursive: true, errorOnExist: true });
   }
 }
-const log = fs.openSync(path.join(run, 'electron.txt'), 'w');
+
 const env = { ...process.env, SMART_VYAPAR_ELECTRON_SMOKE: 'true', SMART_VYAPAR_ELECTRON_SMOKE_USER_DATA: userData };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.SMART_VYAPAR_TEST;
-const app = spawn(executable, ['--remote-debugging-port=0', '--disable-gpu'], {
-  cwd: root,
-  env,
-  stdio: ['ignore', log, log],
-  windowsHide: true,
-});
-fs.closeSync(log);
+function launch() {
+  const log = fs.openSync(path.join(run, 'electron.txt'), 'a');
+  const child = spawn(executable, ['--remote-debugging-port=0', '--disable-gpu', ...(workspaceSmoke ? ['--dms-demo'] : [])], {
+    cwd: root,
+    env,
+    stdio: ['ignore', log, log],
+    windowsHide: true,
+  });
+  fs.closeSync(log);
+  return child;
+}
+let app = launch();
 
 const results = [];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -85,7 +91,7 @@ async function navigate(group, label) {
 
 async function screenshot(name) {
   const layouts = [[1366, 768, 1, '1366x768'], [1920, 1080, 1, '1920x1080']];
-  if (['01-admin-dashboard', '06-sales-invoices'].includes(name)) {
+  if (workspaceSmoke || ['01-admin-dashboard', '06-sales-invoices'].includes(name)) {
     layouts.push([800, 600, 1, '800x600'], [1093, 614, 1.25, '125pct-emulated']);
   }
   for (const [width, height, deviceScaleFactor, tag] of layouts) {
@@ -126,7 +132,7 @@ async function upload(fileName, text) {
   await waitText('Total Records');
 }
 
-async function runSmoke() {
+async function connectRenderer() {
   let target;
   await poll(async () => {
     const portFile = path.join(userData, 'DevToolsActivePort');
@@ -147,6 +153,10 @@ async function runSmoke() {
     if (complete) { pending.delete(response.id); complete(response); }
   });
   await waitText('Sign in');
+}
+
+async function runSmoke() {
+  await connectRenderer();
   const unauthorized = await evaluate('window.smartVyapar.getPurchases({})');
   assert.equal(unauthorized.success, false);
   results.push('Unauthenticated purchase IPC denied');
@@ -157,6 +167,98 @@ async function runSmoke() {
   assert.equal(report.data.activeRetailers, 50);
   assert.ok(report.data.purchases > 0 && report.data.sales > 0 && report.data.collection > 0);
   await screenshot('01-admin-dashboard');
+  if (workspaceSmoke) {
+    const roles = [
+      ['Billing','SALESPERSON',['salesOrders.view','customers.view','products.view'],'Sales Orders'],
+      ['Warehouse','INVENTORY',['stockTransfers.view','inventory.view','inventory.viewValuation'],'Inventory'],
+      ['Finance','BANKING',['banking.view','banking.viewCashBalance','accounts.view','outstanding.customerBalance'],'Banking'],
+      ['Overview only','READ_ONLY',['dashboard.view'],'Dashboard'],
+      ['No modules','READ_ONLY',[],'No Access Assigned'],
+      ['Purchasing','PURCHASE',['purchase.view','outstanding.supplierBalance','products.viewPurchasePrice','suppliers.view','products.view','salesOrders.view'],'Purchase'],
+    ];
+    const fixture = await evaluate(`(async () => {
+      const api = window.smartVyapar;
+      const branch = (await api.getBranchContext()).data.branches[0].id;
+      for (const [i, [name,templateId,permissions]] of ${JSON.stringify(roles)}.entries()) {
+        const baseRole = templateId === 'BANKING' ? 'BANKING' : 'ORDER_CREATION';
+        const saved = await api.dmsCustomRoles({action:'save', name, templateId, baseRole, permissions, isActive:true});
+        if (!saved.success) return saved.error;
+        const created = await api.dmsUsers({action:'create', username:'role'+i, password:'Temporary-Fixture-712!',
+          role:baseRole, profile:{roleTemplate:templateId,...(baseRole==='BANKING'?{salesOrderVisibility:'COMPANY'}:{})}, customRoleId:saved.data.find(r=>r.name===name).id,
+          branchIds:[branch], defaultBranchId:branch});
+        if (!created.success) return created.error;
+      }
+      return true;
+    })()`);
+    assert.equal(fixture,true);
+    for (const [i,[name,,,target]] of roles.entries()) {
+      await button('Sign out');
+      await signIn('role'+i, 'Temporary-Fixture-712!', 'Change your temporary password');
+      assert.equal(await evaluate('(async()=> (await window.smartVyapar.getBranchContext()).success)()'),false);
+      await evaluate(`(() => {
+        document.getElementById('current-password').value='Temporary-Fixture-712!';
+        document.getElementById('new-password').value='Permanent-Fixture-845!';
+        document.getElementById('confirm-password').value='Permanent-Fixture-845!';
+      })()`);
+      await button('Change password');
+      await waitText(name);
+      await waitText(target);
+      const denied = await evaluate(`(async()=>{
+        const api=window.smartVyapar;
+        return (await Promise.all([api.dmsUsers({action:'list'}),api.distributorReport(),
+          api.stockTransfer({action:'confirm',id:'missing',version:1}),api.salesOrders({action:'advance',id:'missing',status:'CONFIRMED'})]))
+          .every(r=>!r.success && !r.data);
+      })()`);
+      assert(denied);
+      if (i===0) await waitText('Masters');
+      if (i===1) {
+        await navigate('Inventory','Stock Transfer');
+        await waitText('Stock Transfer Register');
+        assert(await evaluate('(async()=> (await window.smartVyapar.stockTransfer({action:"locations"})).success)()'));
+      }
+      if (i===2) {
+        await waitText('Accounts');
+        assert(await evaluate('(async()=> (await window.smartVyapar.banking({action:"list"})).success)()'));
+      }
+      if (i===3) assert(!await evaluate("document.body.innerText.includes('Business Overview')"));
+      if (i===5) {
+        await waitText('Sales');
+        assert(!await evaluate("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Export')"));
+      }
+      await sleep(450);
+      await screenshot('role-'+i);
+      if (i === 0) {
+        await navigate('Masters', 'Products');
+        await waitText('Products');
+        await sleep(500);
+        assert(!await evaluate("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='New Product')"));
+        await screenshot('billing-products');
+      }
+      if (i === 2) {
+        await navigate('Accounts', 'Customer Outstanding');
+        await waitText('Customer Outstanding');
+        await sleep(500);
+        assert(!await evaluate("document.body.innerText.includes('Supplier Outstanding')"));
+        await screenshot('finance-outstanding');
+      }
+      results.push(name+' workspace and IPC denials');
+    }
+    const closed = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Packaged app did not exit')), 30000);
+      app.once('exit', () => { clearTimeout(timeout); resolve(); });
+    });
+    await send('Browser.close').catch(() => undefined);
+    await closed;
+    socket.close();
+    app = launch();
+    await connectRenderer();
+    await signIn('role0', 'Permanent-Fixture-845!', 'Billing');
+    await waitText('Sales Orders');
+    await waitText('Masters');
+    assert.equal(await evaluate('(async()=> (await window.smartVyapar.dmsUsers({action:"list"})).success)()'), false);
+    results.push('Restart retained role, changed password and restricted access');
+    return;
+  }
   if (seedOnly) {
     results.push(upgradeFixture ? 'Upgraded an isolated copy of the encrypted demo profile and retained its dashboard records'
       : 'Seeded isolated encrypted demo profile without running transaction scenarios');

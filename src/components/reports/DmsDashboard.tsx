@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, AlertTriangle, BarChart3, Box, Building2, ChevronRight,
@@ -53,12 +54,15 @@ function Chart({ title, values }: { title: string; values: { label: string; valu
 }
 
 export default function DmsDashboard({
+  canOpen = () => true,
   reports = false,
   onNavigate,
 }: {
+  canOpen?: (route: DmsRouteId) => boolean;
   reports?: boolean;
   onNavigate?: (route: DmsRouteId) => void;
 }) {
+  const can = useWorkspaceAccess();
   const [dateRange, setDateRange] = useState<'today' | 'week' | 'month' | 'custom'>('month');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -280,27 +284,27 @@ export default function DmsDashboard({
       {/* 2. Quick Actions */}
       <div className="sv-quick-actions">
         <span className="sv-quick-actions-label">Quick Actions</span>
-        <Button variant="primary" size="sm" onClick={() => onNavigate?.('sales-orders-all')}>
+        {can('salesOrders.create') && canOpen('sales-orders-all') && <Button variant="primary" size="sm" onClick={() => onNavigate?.('sales-orders-all')}>
           <Plus size={14} />
           <span>New Sales Order</span>
-        </Button>
-        <Button size="sm" onClick={() => onNavigate?.('purchases-all')}>
+        </Button>}
+        {can('purchase.create') && canOpen('purchases-all') && <Button size="sm" onClick={() => onNavigate?.('purchases-all')}>
           <ShoppingBag size={14} />
           <span>New Purchase</span>
-        </Button>
+        </Button>}
 
-        <Button size="sm" onClick={() => onNavigate?.('banking-receive')}>
+        {can('banking.post') && canOpen('banking-receive') && <Button size="sm" onClick={() => onNavigate?.('banking-receive')}>
           <Wallet size={14} />
           <span>Receive Payment</span>
-        </Button>
-        <Button size="sm" onClick={() => onNavigate?.('inventory-adjustment')}>
+        </Button>}
+        {can('stockAdjustments.post') && canOpen('inventory-adjustment') && <Button size="sm" onClick={() => onNavigate?.('inventory-adjustment')}>
           <Layers size={14} />
           <span>Stock Adjustment</span>
-        </Button>
-        <Button size="sm" onClick={() => onNavigate?.('settings-import')}>
+        </Button>}
+        {can('import.import') && canOpen('settings-import') && <Button size="sm" onClick={() => onNavigate?.('settings-import')}>
           <Upload size={14} />
           <span>Import CSV</span>
-        </Button>
+        </Button>}
       </div>
 
       {/* 3. Sales & Purchase Overview (6 KPI Cards) */}
