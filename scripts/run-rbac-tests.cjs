@@ -12,6 +12,7 @@ const tests = [
   ['test-standard-role-cutover', false],
   ['test-owner-account-authorization', false],
   ['test-standard-role-session-identity', false],
+  ['test-standard-role-assignment-migration', true],
 ];
 let passed = 0;
 for (const [name, native] of tests) {

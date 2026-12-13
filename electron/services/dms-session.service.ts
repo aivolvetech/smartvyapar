@@ -1,4 +1,4 @@
-import { proposedStandardRole } from '../../shared/models/standard-role-migration';
+import { proposedStandardRole, STANDARD_ROLES, type StandardRoleId } from '../../shared/models/standard-role-migration';
 import { assertOwnerAccountAdministration } from '../../shared/models/owner-account-authorization';
 import { DELEGATABLE_CAPABILITIES, ROLE_TEMPLATES, templateCapabilities, type Capability } from '../../shared/models/feature-control';
 import type Database from 'better-sqlite3-multiple-ciphers';
@@ -16,6 +16,7 @@ const sessions = new Map<number, { user: NonNullable<DmsSession['user']>; databa
 const attempts = new Map<number, { count: number; unlockAt: number }>();
 
 interface UserRow {
+  standardRoleId: StandardRoleId | null;
   userId: string;
   customRoleId: string | null;
   mustChangePassword: number;
@@ -102,7 +103,7 @@ export function loginCompany(senderId: number, username: unknown, password: unkn
   const previous = attempts.get(senderId);
   if (previous && now < previous.unlockAt && previous.count >= 5) throw new Error('Too many attempts. Try again in one minute.');
   const row = getDatabaseConnection().prepare(`
-    SELECT u.username, u.role, u.salt, u.passwordHash, u.userId, u.mustChangePassword, u.customRoleId, r.name AS customRoleName, u.profile,
+    SELECT u.standardRoleId, u.username, u.role, u.salt, u.passwordHash, u.userId, u.mustChangePassword, u.customRoleId, r.name AS customRoleName, u.profile,
            CASE WHEN u.isActive = 1 AND (u.customRoleId IS NULL OR r.isActive = 1) THEN 1 ELSE 0 END AS isActive
     FROM DmsUser u LEFT JOIN DmsCustomRole r ON r.id = u.customRoleId WHERE u.username = ?
   `).get(username.trim().replace(/^@/, '').toLowerCase()) as UserRow | undefined;
@@ -119,7 +120,7 @@ export function loginCompany(senderId: number, username: unknown, password: unkn
   }
   const defaultVisibility = roleTemplate === 'SALESPERSON' ? 'OWN' : roleTemplate === 'SALES_MANAGER' ? 'TEAM' : 'COMPANY';
   sessions.set(senderId, { database: getDatabaseConnection(), user: {
-    username: row.username, userId: row.userId, roleTemplate, proposedStandardRole: proposedStandardRole(roleTemplate, row.customRoleId), customRoleId: row.customRoleId, customRoleName: row.customRoleName ?? undefined, role: row.role,
+    username: row.username, userId: row.userId, roleTemplate, proposedStandardRole: proposedStandardRole(roleTemplate, row.customRoleId), stagedStandardRole: row.standardRoleId && Object.hasOwn(STANDARD_ROLES, row.standardRoleId) ? row.standardRoleId : null, customRoleId: row.customRoleId, customRoleName: row.customRoleName ?? undefined, role: row.role,
     assignedBankAccountsOnly: row.role !== 'ADMIN' && profile.assignedBankAccountsOnly === true,
     assignedStockLocationsOnly: row.role !== 'ADMIN' && profile.assignedStockLocationsOnly === true,
     salesOrderVisibility: row.role === 'ORDER_CREATION' || (row.role === 'BANKING' && row.customRoleId)

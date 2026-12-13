@@ -53,5 +53,5 @@ export interface DmsSession {
   needsAdministrator?: boolean;
   demo?: boolean;
   effectiveCapabilities?: Capability[];
-  user: { proposedStandardRole?: StandardRoleId | null; userId: string; roleTemplate: RoleTemplateId; customRoleId: string | null; customRoleName?: string; salesOrderVisibility?: SalesOrderVisibility; assignedBankAccountsOnly?: boolean; assignedStockLocationsOnly?: boolean; username: string; role: DmsRole; mustChangePassword: boolean } | null;
+  user: { proposedStandardRole?: StandardRoleId | null; stagedStandardRole?: StandardRoleId | null; userId: string; roleTemplate: RoleTemplateId; customRoleId: string | null; customRoleName?: string; salesOrderVisibility?: SalesOrderVisibility; assignedBankAccountsOnly?: boolean; assignedStockLocationsOnly?: boolean; username: string; role: DmsRole; mustChangePassword: boolean } | null;
 }
