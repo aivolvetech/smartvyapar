@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import { proposedStandardRole } from '../shared/models/standard-role-migration';
+import type { RoleTemplateId } from '../shared/models/feature-control';
+assert.equal(proposedStandardRole('COMPANY_OWNER', null), 'COMPANY_OWNER');
+assert.equal(proposedStandardRole('COMPANY_ADMIN', null), 'COMPANY_ADMIN');
+assert.equal(proposedStandardRole('BRANCH_ADMIN', null), 'BRANCH_MANAGER_ADMIN');
+assert.equal(proposedStandardRole('SALESPERSON', null), 'BRANCH_SALES_USER');
+assert.equal(proposedStandardRole('ORDER_CREATION', null), 'BRANCH_SALES_USER');
+assert.equal(proposedStandardRole('ACCOUNTANT', null), 'BRANCH_ACCOUNTING_USER');
+assert.equal(proposedStandardRole('BANKING', null), 'BRANCH_ACCOUNTING_USER');
+assert.equal(proposedStandardRole('SALESPERSON', 'custom-id'), null);
+assert.equal(proposedStandardRole('POS_CASHIER', null), null);
+assert.equal(proposedStandardRole('READ_ONLY', null), null);
+assert.equal(proposedStandardRole('__proto__' as RoleTemplateId, null), null);
+assert.equal(proposedStandardRole('toString' as RoleTemplateId, null), null);
+console.log('PASS: proposed session identity mapping; live authorization is unchanged.');
