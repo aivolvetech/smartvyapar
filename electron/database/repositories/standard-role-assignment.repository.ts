@@ -4,8 +4,8 @@ import type Database from 'better-sqlite3-multiple-ciphers';
 
 /** Stage identity only; this must never grant operational access. */
 export function stageUserStandardRole(db: Database.Database, userId: string): void {
-  const row = db.prepare('SELECT role, profile, customRoleId FROM DmsUser WHERE userId = ?').get(userId)
-    as {role:string; profile:string|null; customRoleId:string|null} | undefined;
+  const row = db.prepare('SELECT role, profile, customRoleId FROM DmsUser WHERE userId = ?').get(userId) as
+    { role: string; profile: string | null; customRoleId: string | null } | undefined;
   if (!row) throw new Error('User account unavailable.');
   const profile = row.profile ? JSON.parse(row.profile) : {};
   const template = (profile?.roleTemplate ?? (row.role === 'ADMIN' ? 'COMPANY_ADMIN' : row.role)) as RoleTemplateId;

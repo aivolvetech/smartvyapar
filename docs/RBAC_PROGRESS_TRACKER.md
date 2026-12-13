@@ -43,3 +43,6 @@ For each batch record date, scope, files/commits, exact commands, environment, p
 ## Phase 4C follow-up batch
 - Implemented staged role assignment synchronization for managed user creation/update and initial owner enrollment, with native in-memory fixture regression. New test and full typecheck not executed in this environment. Last verified baseline remains 0b01be3 (8/8).
 - This is not live authorization activation. All ADMIN bypass removal, explicit reconciliation, full fresh/upgrade/E2E and scope enforcement remain pending. Release HOLD.
+
+### Lifecycle regression correction
+- Windows user run on f32d9e7: 8/9 PASS; lifecycle test exit 1 before execution, TypeScript parser TS1434/TS1109 (newline before `as`), typecheck failed. Corrected type assertion syntax; no authorization or database logic changed. Re-run full RBAC suite and typecheck; correction remains unverified on Windows. Batch 1 gate remains closed.
