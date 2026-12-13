@@ -1,3 +1,4 @@
+import type { StandardRoleId } from './standard-role-migration';
 import type { Capability, RoleTemplateId } from './feature-control';
 
 export type DmsRole = 'ADMIN' | 'BANKING' | 'ORDER_CREATION';
@@ -52,5 +53,5 @@ export interface DmsSession {
   needsAdministrator?: boolean;
   demo?: boolean;
   effectiveCapabilities?: Capability[];
-  user: { userId: string; roleTemplate: RoleTemplateId; customRoleId: string | null; customRoleName?: string; salesOrderVisibility?: SalesOrderVisibility; assignedBankAccountsOnly?: boolean; assignedStockLocationsOnly?: boolean; username: string; role: DmsRole; mustChangePassword: boolean } | null;
+  user: { proposedStandardRole?: StandardRoleId | null; userId: string; roleTemplate: RoleTemplateId; customRoleId: string | null; customRoleName?: string; salesOrderVisibility?: SalesOrderVisibility; assignedBankAccountsOnly?: boolean; assignedStockLocationsOnly?: boolean; username: string; role: DmsRole; mustChangePassword: boolean } | null;
 }
