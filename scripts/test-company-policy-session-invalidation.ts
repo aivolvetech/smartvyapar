@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { invalidateMatchingSessions } from '../shared/models/session-invalidation';
+const a = {}, b = {};
+const sessions = new Map([[1,{database:a}],[2,{database:b}],[3,{database:a}]]);
+const removed:number[] = [];
+invalidateMatchingSessions(sessions, entry=>entry.database===a, id=>{removed.push(id);sessions.delete(id);});
+assert.deepEqual(removed,[1,3]);
+assert.deepEqual([...sessions.keys()],[2]);
+invalidateMatchingSessions(sessions, entry=>entry.database===a, ()=>{throw new Error('Unexpected invalidation');});
+console.log('PASS: company-scoped session invalidation selection and removal.');
