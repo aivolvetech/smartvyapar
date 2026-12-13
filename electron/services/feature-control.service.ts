@@ -2,7 +2,7 @@ import { upsertLegacyFeaturePolicy } from '../database/repositories/standard-rol
 import type { BankingScope } from './dms-banking.service';
 import { resolveCustomerFinanceScope } from './sales-order-scope.service';
 import { randomUUID } from 'node:crypto';
-import { invalidateCustomRoleSessions } from './dms-session.service';
+import { invalidateCustomRoleSessions, invalidateCompanyPolicySessions } from './dms-session.service';
 import type { CustomDmsRole, CustomRoleRequest } from '../../shared/models/feature-control';
 import { getDatabaseConnection } from '../database/database-connection';
 import { DELEGATABLE_CAPABILITIES, FEATURE_REGISTRY, ROLE_DEFAULTS, ROLE_TEMPLATES, templateCapabilities, type RoleTemplateId, type Capability, type FeatureControlRequest, type FeatureControlState, type FeatureId } from '../../shared/models/feature-control';
@@ -128,6 +128,7 @@ export function manageFeaturePolicy(user: NonNullable<DmsSession['user']>, reque
       VALUES (?, ?, 'FEATURE_POLICY_UPDATED', 'COMPANY', ?, ?)
     `).run(shop.id, user.userId, JSON.stringify({ previous, current: policy }), new Date().toISOString());
   }).immediate();
+  invalidateCompanyPolicySessions();
   return { ...policy, implemented, roleDefaults: ROLE_DEFAULTS };
 }
 
