@@ -1,3 +1,4 @@
+import { inspectStandardOperationalGrants } from './standard-operational-authorization.service';
 import { getDmsSession } from './dms-session.service';
 import { featureAccessAllowed, readFeaturePolicy } from './feature-control.service';
 import { manageStandardRoleDraft } from './standard-role-policy.service';
@@ -33,8 +34,9 @@ export function inspectOwnStandardRoleCutover(senderId: number, proposedRole: St
     role: proposedRole, active: true, mustChangePassword: user.mustChangePassword,
     disabledFeatures: readFeaturePolicy().disabled, deniedCapabilities: denied as Capability[],
   }, supported);
+  const scopedCandidate = proposedRole === user.stagedStandardRole ? inspectStandardOperationalGrants(senderId) : [];
   const currentTemplate: RoleTemplateId = user.roleTemplate;
   return { userId: user.userId, currentTemplate, revision: draft.revision,
     ...compareRuntimeGrants(proposedRole, legacy, target, true),
-    scopeVerified: false as const, activationAllowed: false as const };
+    scopedCandidate, scopeVerified: false as const, activationAllowed: false as const };
 }

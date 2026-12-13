@@ -15,6 +15,7 @@ const tests = [
   ['test-standard-role-assignment-migration', true],
   ['test-company-policy-session-invalidation', false],
   ['test-standard-role-assignment-lifecycle', true],
+  ['test-standard-operational-authorization', false],
 ];
 let passed = 0;
 for (const [name, native] of tests) {

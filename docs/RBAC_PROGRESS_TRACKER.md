@@ -1,6 +1,6 @@
 # Smart Vyapar — RBAC Progress Tracker
 
-Updated: 13 December 2026. Branch: feature/five-role-access-replacement. Verified code baseline: 0b01be3. App version 0.2.0. Release HOLD.
+Updated: 13 December 2026. Branch: feature/five-role-access-replacement. Verified code baseline: b3928e2. App version 0.2.0. Release HOLD.
 
 ## Verified evidence (user Windows terminal)
 - npm run test:rbac: 8/8 PASS, 0 failed.
@@ -46,3 +46,7 @@ For each batch record date, scope, files/commits, exact commands, environment, p
 
 ### Lifecycle regression correction
 - Windows user run on f32d9e7: 8/9 PASS; lifecycle test exit 1 before execution, TypeScript parser TS1434/TS1109 (newline before `as`), typecheck failed. Corrected type assertion syntax; no authorization or database logic changed. Re-run full RBAC suite and typecheck; correction remains unverified on Windows. Batch 1 gate remains closed.
+
+## Combined operational authorization preparation
+- Windows b3928e2: 9/9 RBAC PASS and typecheck completed without reported errors; lifecycle correction verified.
+- Added conservative standard-role operational candidate with persisted identity checks, explicit denies, module disable, location/bank restrictions and record-visibility constraints; integrated into read-only cutover inspection. New pure regression registered. No live authorization changes, schema changes or activation. Windows verification pending. Existing ADMIN bypass and actual query/IPC cutover remain open.
