@@ -25,6 +25,12 @@ const proposedRoleByLegacyTemplate: Partial<Record<RoleTemplateId, StandardRoleI
   ACCOUNTANT: 'BRANCH_ACCOUNTING_USER',
 };
 
+/** Proposed identity only; never authorizes a live operation. */
+export function proposedStandardRole(template: RoleTemplateId, customRoleId: string | null): StandardRoleId | null {
+  if (customRoleId !== null || !Object.hasOwn(proposedRoleByLegacyTemplate, template)) return null;
+  return proposedRoleByLegacyTemplate[template] ?? null;
+}
+
 export interface LegacyRoleSnapshot {
   userId: string;
   template: RoleTemplateId;
@@ -46,7 +52,7 @@ export function assessRoleMigration(
   user: LegacyRoleSnapshot,
   targetGrants: Readonly<Partial<Record<StandardRoleId, readonly Capability[]>>>,
 ): RoleMigrationAssessment {
-  const proposedRole = proposedRoleByLegacyTemplate[user.template];
+  const proposedRole = Object.hasOwn(proposedRoleByLegacyTemplate, user.template) ? proposedRoleByLegacyTemplate[user.template] : undefined;
   const review = (reason: string): RoleMigrationAssessment => ({
     status: 'REVIEW_REQUIRED', userId: user.userId, proposedRole, reason,
   });
