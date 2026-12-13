@@ -62,6 +62,8 @@ import {
   formatDateTimeDisplay,
 } from '../ui';
 import { useEscapeLayer } from '../../utils/escapeNavigation';
+import { STANDARD_ROLES, type StandardRoleId } from '../../../shared/models/standard-role-migration';
+import { storageTemplate, supportedFor } from '../../../shared/models/live-access';
 import StandardAccessPanel from './StandardAccessPanel';
 import FeatureControlPanel from './FeatureControlPanel';
 
@@ -91,13 +93,17 @@ function getTemplateForUser(user: DmsUserSummary): RoleTemplateId {
 
 export default function DmsUsersModule({
   onFeaturesSaved,
-  currentUsername,
+  currentUsername, standardRole,
   onSessionInvalidated,
 }: {
+  standardRole?: StandardRoleId;
   onFeaturesSaved?: (disabled: FeatureId[]) => void;
   currentUsername?: string;
   onSessionInvalidated?: () => void;
 }) {
+  const roleFor = (template:RoleTemplateId) => (Object.keys(storageTemplate) as StandardRoleId[]).find(r=>storageTemplate[r]===template);
+  const labelFor = (template:RoleTemplateId) => standardRole && roleFor(template) ? STANDARD_ROLES[roleFor(template)!] : ROLE_TEMPLATES[template]?.label;
+  const templates = Object.entries(ROLE_TEMPLATES).filter(([id])=>!standardRole || roleFor(id as RoleTemplateId));
   const [users, setUsers] = useState<DmsUserSummary[]>([]);
   const [customRoles, setCustomRoles] = useState<CustomDmsRole[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -182,7 +188,7 @@ export default function DmsUsersModule({
 
   useEffect(() => {
     void runUserRequest({ action: 'list' });
-    void window.smartVyapar.dmsCustomRoles({ action: 'list' }).then((res) => {
+    if (!standardRole) void window.smartVyapar.dmsCustomRoles({ action: 'list' }).then((res) => {
       if (res.success) setCustomRoles(res.data ?? []);
     });
     void window.smartVyapar.listBranches({ status: 'ACTIVE' }).then((res) => {
@@ -281,7 +287,7 @@ export default function DmsUsersModule({
     setEditingUser(null);
     setFormUsername('');
     setFormPassword('');
-    setFormTemplate('ORDER_CREATION');
+    setFormTemplate(standardRole?'SALESPERSON':'ORDER_CREATION');
     setFormCustomRoleId('');
     setFormManagerId('');
     setFormBranchIds([]);
@@ -290,7 +296,7 @@ export default function DmsUsersModule({
     setFormAssignedLocationsOnly(false);
     setFormBankAccountIds([]);
     setFormAssignedAccountsOnly(false);
-    setFormOrderVisibility('COMPANY');
+    setFormOrderVisibility(standardRole?'OWN':'COMPANY');
     setFormCustomerCodes([]);
     setCustomerSearch('');
     setCustomerPage(1);
@@ -355,8 +361,8 @@ export default function DmsUsersModule({
       ...formProfile,
       roleTemplate: formTemplate,
       ...(role !== 'ADMIN' ? { assignedStockLocationsOnly: formAssignedLocationsOnly } : {}),
-      ...(role === 'BANKING' || formCustomRoleId ? { assignedBankAccountsOnly: formAssignedAccountsOnly } : {}),
-      ...(role === 'ORDER_CREATION' || formCustomRoleId ? { salesOrderVisibility: formOrderVisibility } : {}),
+      ...((standardRole && role !== 'ADMIN') || role === 'BANKING' || formCustomRoleId ? { assignedBankAccountsOnly: formAssignedAccountsOnly } : {}),
+      ...(standardRole || role === 'ORDER_CREATION' || formCustomRoleId ? { salesOrderVisibility: role === 'ADMIN' ? 'COMPANY' : formOrderVisibility } : {}),
     };
 
     const validLocationIds = formStockLocationIds.filter((id) => {
@@ -370,8 +376,8 @@ export default function DmsUsersModule({
       customRoleId: formCustomRoleId || null,
       managerId: formManagerId || null,
       deniedPermissions: role !== 'ADMIN' ? formDeniedPermissions : [],
-      customerCodes: role === 'ORDER_CREATION' || formCustomRoleId ? formCustomerCodes : [],
-      bankAccountIds: role === 'BANKING' || formCustomRoleId ? formBankAccountIds : [],
+      customerCodes: standardRole || role === 'ORDER_CREATION' || formCustomRoleId ? formCustomerCodes : [],
+      bankAccountIds: (standardRole && role !== 'ADMIN') || role === 'BANKING' || formCustomRoleId ? formBankAccountIds : [],
       stockLocationIds: role !== 'ADMIN' ? validLocationIds : [],
     };
 
@@ -442,6 +448,9 @@ export default function DmsUsersModule({
         role: target.role,
         isActive: nextActive,
         profile: target.profile,
+        ...(standardRole ? {branchIds:target.branchIds,defaultBranchId:target.defaultBranchId,managerId:target.managerId,
+          deniedPermissions:target.deniedPermissions,customerCodes:target.customerCodes,stockLocationIds:target.stockLocationIds,
+          bankAccountIds:target.bankAccountIds}:{}),
       },
       `User "${target.username}" ${nextActive ? 'activated' : 'deactivated'}.`,
     );
@@ -454,8 +463,9 @@ export default function DmsUsersModule({
       if (cr) return cr.permissions.filter((a) => a !== 'branches.view');
       return DELEGATABLE_CAPABILITIES.filter((a) => a !== 'branches.view');
     }
+    if (standardRole && roleFor(formTemplate)) return supportedFor(roleFor(formTemplate)!);
     return templateCapabilities(formTemplate).filter((a) => a !== 'branches.view');
-  }, [formBaseRole, formCustomRoleId, formTemplate, customRoleMap]);
+  }, [standardRole, formBaseRole, formCustomRoleId, formTemplate, customRoleMap]);
 
   const currentCustomerResult = customerResult?.search === customerSearch.trim() &&
     customerResult.page === customerPage ? customerResult : null;
@@ -497,7 +507,7 @@ export default function DmsUsersModule({
   // ==================== DETAIL VIEW ====================
   if (detailUser) {
     const templateId = getTemplateForUser(detailUser);
-    const templateLabel = ROLE_TEMPLATES[templateId]?.label ?? ROLE_LABELS[detailUser.role];
+    const templateLabel = labelFor(templateId) ?? ROLE_LABELS[detailUser.role];
     const assignedCustomRole = detailUser.customRoleId ? customRoleMap.get(detailUser.customRoleId) : undefined;
     const managerUser = detailUser.managerId ? users.find((u) => u.userId === detailUser.userId) : undefined;
     const managerDisplay = detailUser.managerId
@@ -687,9 +697,9 @@ export default function DmsUsersModule({
               </FormGrid>
             </FormSection>
 
-            <FormSection title="Role & Custom Role Assignment">
+            <FormSection title="Role assignment">
               <FormGrid columns={2}>
-                <FormField label="Role Template" required htmlFor="modal-user-role" hint="Select a standard template or an active custom role. Custom roles automatically use their saved base template.">
+                <FormField label="Role Template" required htmlFor="modal-user-role" hint="Choose the role for this user.">
                   <Select
                     id="modal-user-role"
                     value={formCustomRoleId ? 'custom:' + formCustomRoleId : 'standard:' + formTemplate}
@@ -712,21 +722,21 @@ export default function DmsUsersModule({
                     }}
                   >
                     <optgroup label="Standard Role Templates">
-                      {Object.entries(ROLE_TEMPLATES).map(([key, def]) => (
-                        <option key={key} value={'standard:' + key}>{def.label}</option>
+                      {templates.map(([key]) => (
+                        <option key={key} value={'standard:' + key}>{labelFor(key as RoleTemplateId)}</option>
                       ))}
                     </optgroup>
-                    <optgroup label="Custom Role Templates">
+                    {!standardRole && <optgroup label="Custom Role Templates">
                       {customRoles.filter(r => r.isActive && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole).map(r => (
                         <option key={r.id} value={'custom:' + r.id}>{r.name} — {ROLE_TEMPLATES[r.templateId ?? r.baseRole].label}</option>
                       ))}
                       {formCustomRoleId && !customRoles.some(r => r.id === formCustomRoleId && r.isActive && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole) &&
                         <option value={'custom:' + formCustomRoleId} disabled>{customRoleMap.get(formCustomRoleId)?.name ?? 'Assigned custom role'} (unavailable — select an active role)</option>}
-                    </optgroup>
+                    </optgroup>}
                   </Select>
                 </FormField>
                 <FormField label="Base Role">
-                  <div className="sv-section-sub">{ROLE_TEMPLATES[formTemplate].label} · {ROLE_LABELS[formBaseRole]}</div>
+                  <div className="sv-section-sub">{labelFor(formTemplate)} · {ROLE_LABELS[formBaseRole]}</div>
                 </FormField>
                 <FormField label="Reporting Manager" htmlFor="modal-user-manager">
                   <Select
@@ -835,10 +845,10 @@ export default function DmsUsersModule({
               )}
             </FormSection>
 
-            {(formBaseRole === 'ORDER_CREATION' || formCustomRoleId) && (
+            {((standardRole && formBaseRole !== 'ADMIN') || formBaseRole === 'ORDER_CREATION' || formCustomRoleId) && (
               <FormSection title="Sales & Customer Visibility">
                 <FormGrid columns="auto">
-                  {(formBaseRole === 'ORDER_CREATION' || formCustomRoleId) && (
+                  {((standardRole && formBaseRole !== 'ADMIN') || formBaseRole === 'ORDER_CREATION' || formCustomRoleId) && (
                     <FormField label="Sales Order Visibility Scope" htmlFor="modal-user-order-scope">
                       <Select
                         id="modal-user-order-scope"
@@ -952,7 +962,7 @@ export default function DmsUsersModule({
               </FormSection>
             )}
 
-            {(formBaseRole === 'BANKING' || formCustomRoleId) && (
+            {((standardRole && formBaseRole !== 'ADMIN') || formBaseRole === 'BANKING' || formCustomRoleId) && (
               <FormSection title="Bank & Cash Account Access">
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 500, marginBottom: 8, cursor: 'pointer' }}>
                   <input
@@ -1098,7 +1108,7 @@ export default function DmsUsersModule({
         <SummaryCard label="Total Users" value={summary.total} icon={<Users size={18} />} />
         <SummaryCard label="Active Users" value={summary.active} icon={<UserCheck size={18} />} />
         <SummaryCard label="Inactive Users" value={summary.inactive} icon={<UserMinus size={18} />} />
-        <SummaryCard label="Custom Roles" value={customRoles.length} icon={<Shield size={18} />} />
+        <SummaryCard label={standardRole?'Standard roles':'Custom Roles'} value={standardRole?5:customRoles.length} icon={<Shield size={18} />} />
       </SummaryGrid>
 
       <PageSection title="Company Users">
@@ -1115,8 +1125,8 @@ export default function DmsUsersModule({
           </div>
           <Select aria-label="Filter by role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} style={{ width: 200 }}>
             <option value="ALL">All Roles</option>
-            {Object.entries(ROLE_TEMPLATES).map(([key, def]) => (
-              <option key={key} value={key}>{def.label}</option>
+            {templates.map(([key]) => (
+              <option key={key} value={key}>{labelFor(key as RoleTemplateId)}</option>
             ))}
           </Select>
           <Select aria-label="Filter by branch" value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} style={{ width: 190 }}>
@@ -1155,10 +1165,10 @@ export default function DmsUsersModule({
               },
               {
                 key: 'role',
-                header: 'Role & Custom Role',
+                header: 'Role',
                 render: (u) => {
                   const templateId = getTemplateForUser(u);
-                  const roleLabel = ROLE_TEMPLATES[templateId]?.label ?? ROLE_LABELS[u.role];
+                  const roleLabel = labelFor(templateId) ?? ROLE_LABELS[u.role];
                   const cr = u.customRoleId ? customRoleMap.get(u.customRoleId) : undefined;
                   return (
                     <>
@@ -1239,12 +1249,12 @@ export default function DmsUsersModule({
       </PageSection>
 
       <StandardAccessPanel logout={onSessionInvalidated}/>
-      <FeatureControlPanel
+      {!standardRole && <FeatureControlPanel
         onSaved={onFeaturesSaved}
         customRoles={customRoles}
         onRolesChanged={setCustomRoles}
         users={users}
-      />
+      />}
 
       {renderModals()}
     </PageLayout>

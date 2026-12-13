@@ -66,7 +66,7 @@ export default function DesktopRoot() {
 
   const [branchError, setBranchError] = useState('');
   const [branchRetry, setBranchRetry] = useState(0);
-  const useSharedShell = session?.user && (session.user.customRoleId != null ||
+  const useSharedShell = session?.user && (session.user.standardRole || session.user.customRoleId != null ||
     ROLE_TEMPLATES[session.user.roleTemplate].surface === 'WORKSPACE');
   const restrictedUsername = session?.user && !useSharedShell && session.user.role !== 'ADMIN' && !session.user.mustChangePassword
     ? session.user.username : undefined;
@@ -246,11 +246,11 @@ export default function DesktopRoot() {
       </form>
     </main>;
   }
-  if (user.role === 'ADMIN') return <App username={user.username} onLogout={() => void logout()} />;
+  if (!user.standardRole && user.role === 'ADMIN') return <App username={user.username} onLogout={() => void logout()} />;
   const effective = session.effectiveCapabilities ?? [];
   if (useSharedShell) {
-    return <App key={JSON.stringify([user.userId, user.customRoleId, effective])}
-      username={user.username} roleLabel={user.customRoleName ?? ROLE_TEMPLATES[user.roleTemplate].label}
+    return <App key={JSON.stringify([user.userId, user.standardRole, user.policyRevision, user.customRoleId, effective])}
+      username={user.username} standardRole={user.standardRole} roleLabel={user.standardRole ? STANDARD_ROLES[user.standardRole] : user.customRoleName ?? ROLE_TEMPLATES[user.roleTemplate].label}
       capabilities={effective} assignedBankAccountsOnly={user.assignedBankAccountsOnly} onLogout={() => void logout()} />;
   }
   const accountParties: AccountParty[] = [];
@@ -306,3 +306,5 @@ export default function DesktopRoot() {
     </AppShell>
   );
 }
+
+import { STANDARD_ROLES } from '../shared/models/standard-role-migration';

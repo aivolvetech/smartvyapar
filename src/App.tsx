@@ -1018,10 +1018,11 @@ const workspacePages: Partial<Record<Tab, [string | undefined, string, string]>>
   'e-invoice': ['Sales', 'E-Invoice', 'Online GST E-Invoice Integration will be available in a future release.'],
 };
 
-export default function App({ onLogout, username = '', roleLabel = 'Administrator', capabilities, assignedBankAccountsOnly = false }: {
+export default function App({ onLogout, username = '', roleLabel = 'Administrator', standardRole, capabilities, assignedBankAccountsOnly = false }: {
   onLogout?: () => void;
   username?: string;
   roleLabel?: string;
+  standardRole?: import('../shared/models/standard-role-migration').StandardRoleId;
   capabilities?: Capability[];
   assignedBankAccountsOnly?: boolean;
 }) {
@@ -1701,7 +1702,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           }
         >
           <div key={branchSwitchKey}>
-          {capabilities && !branchContext ? (branchError
+          {capabilities && !branchContext && dmsRoute !== 'settings-users' ? (branchError
             ? <div role="alert">Could not load your assigned branch. <button className="sv-btn" onClick={() => void refreshBranchContext()}>Retry</button></div>
             : <p>Loading branch...</p>) : !first ? <PageHeader title="No Access Assigned" description="Contact your company administrator to request access." />
           : branchBusy ? <PageHeader title="Switching business location" description="Please select transactions only after the new location has loaded." /> : !routeAvailable ? <PageHeader title="Workspace view unavailable"
@@ -1951,7 +1952,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'settings-branches' && (
             <BranchManagementView readOnly={!has('branches.editDraft')} onBranchesChanged={() => void refreshBranchContext()} />
           )}
-          {dmsRoute === 'settings-users' && <DmsUsersModule onFeaturesSaved={setDisabledFeatures} currentUsername={username} onSessionInvalidated={onLogout} />}
+          {dmsRoute === 'settings-users' && <DmsUsersModule standardRole={standardRole} onFeaturesSaved={setDisabledFeatures} currentUsername={username} onSessionInvalidated={onLogout} />}
           {dmsRoute === 'settings-number-series' && <NumberSeriesSettings />}
           {dmsRoute === 'settings-pdf' && <DocumentSettingsView key={branchContext?.activeBranch?.id ?? 'all'} readOnly={!has('documents.manageSettings')} />}
           {dmsRoute === 'settings-invoice' && shop && (

@@ -240,6 +240,11 @@ export function workspaceRoutes(grants: readonly Capability[] | undefined, branc
     const feature = routeFeature(route);
     if (disabled.includes(feature) || (route === 'inventory-transfer' && disabled.includes('inventory'))) return false;
     if (!grants) return true;
+    if (route === 'settings-users') return has('users.manageSettings');
+    if (route === 'settings-branches') return has('users.manageSettings') && has('branches.view');
+    if (route === 'settings-company') return has('companyProfile.view') && has('companyProfile.create');
+    if (route === 'settings-company-workspaces') return has('companyWorkspace.create');
+    if (['settings-pdf','settings-invoice','settings-number-series'].includes(route)) return has('documents.manageSettings');
     if (!branch || DMS_ROUTE_META[route].statusTag) return false;
     if (branch.supportsLegacyOperations === false && !(
       route === 'dashboard' || route.startsWith('reports-') || route.startsWith('purchases-') ||

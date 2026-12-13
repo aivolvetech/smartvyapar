@@ -48,3 +48,8 @@ assert.equal(capabilityFor(IPC_CHANNELS.STOCK_TRANSFER, {action:'dispatch'}), 's
 assert.equal(capabilityFor(IPC_CHANNELS.STOCK_TRANSFER, {action:'unknown'}), undefined);
 assert.equal(capabilityFor(IPC_CHANNELS.SALES_ORDER, {action:'advance',status:'CONFIRMED'}), 'salesOrders.confirm');
 console.log('PASS: permission-driven workspace, landing order, nested routes, action mapping and deny defaults.');
+
+assert(routes('users.manageSettings').allowed('settings-users'));
+assert(!routes('dashboard.view').allowed('settings-users'));
+assert(!routes('dashboard.view').allowed('sales-orders-all'));
+assert.equal(routes('dashboard.view','users.manageSettings').first,'dashboard');
