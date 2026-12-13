@@ -3,7 +3,7 @@ import type { SalesOrderScope } from '../../shared/models/sales-order';
 import { getDatabaseConnection } from '../database/database-connection';
 
 export function resolveSalesOrderScope(user: NonNullable<DmsSession['user']>): SalesOrderScope {
-  if (user.role === 'ADMIN') return {};
+  if (!user.standardRole && user.role === 'ADMIN') return {};
   if (user.salesOrderVisibility === undefined && user.customRoleId && user.role === 'BANKING') {
     return { ownerUserIds: [user.userId] };
   }

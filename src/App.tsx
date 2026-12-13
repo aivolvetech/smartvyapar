@@ -120,6 +120,7 @@ declare global {
         Promise<IPCResponse<import('../shared/models/accounts').AccountsResult>>;
       commercialNotes(request: import('../shared/models/commercial-note').CommercialNoteRequest):
         Promise<IPCResponse<import('../shared/models/commercial-note').CommercialNote[]>>;
+      standardAccess(request: import('../shared/models/live-access').AccessRequest): Promise<IPCResponse<import('../shared/models/live-access').AccessReview>>;
       dmsUsers(request: import('../shared/models/dms-session').DmsUserRequest):
         Promise<IPCResponse<import('../shared/models/dms-session').DmsUserSummary[]>>;
       stockTransfer(request: import('../shared/models/stock-transfer').TransferRequest): Promise<IPCResponse<import('../shared/models/stock-transfer').TransferResponse>>;

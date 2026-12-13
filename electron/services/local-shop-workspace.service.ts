@@ -108,7 +108,12 @@ export async function createLocalShop(request: LocalShopCreateInput): Promise<Lo
     try {
       await runMigrations(db);
       db.transaction(() => {
-        if (request.administrator) createLocalShopAdministrator(db, request.administrator);
+        if (request.administrator) {
+          createLocalShopAdministrator(db, request.administrator);
+          const username = request.administrator.username.trim().toLowerCase();
+          db.prepare('UPDATE DmsUser SET profile=? WHERE username=?').run(JSON.stringify({roleTemplate:'COMPANY_OWNER'}),username);
+          db.prepare("UPDATE DmsUser SET standardRoleId='COMPANY_OWNER' WHERE username=?").run(username);
+        }
         new ShopRepository(db).createShop(input);
       }).immediate();
     } finally {

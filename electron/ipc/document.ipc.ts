@@ -6,7 +6,7 @@ import { handleBusinessIpc, isTrustedSender } from './security';
 import { getDmsSession } from '../services/dms-session.service';
 import { featureAccessAllowed } from '../services/feature-control.service';
 import { branchContextService } from '../services/branch-context.service';
-import { resolveSalesOrderScope } from '../services/sales-order-scope.service';
+import { orderAccessScope } from '../services/live-access.service';
 import { SalesOrderService } from '../services/sales-order.service';
 import { ShopRepository } from '../database/repositories/shop.repository';
 import { BranchRepository } from '../database/repositories/branch.repository';
@@ -38,7 +38,7 @@ function loadOrder(event: IpcMainInvokeEvent, id: string) {
   const {user,shop} = authorize(event,'documents.print');
   if (!featureAccessAllowed(user,'salesOrders.view')) throw new Error('Sales order access denied.');
   const scope = branchContextService.requireInventoryScope(event.sender.id);
-  const order = orders.get(id,{...resolveSalesOrderScope(user),branchScope:scope});
+  const order = orders.get(id,{...orderAccessScope(user),branchScope:scope});
   if (!order.branchId || !scope.branchIds.includes(order.branchId) || !order.stockLocationId ||
       !inventoryReadLocationIds(shop.id,scope).includes(order.stockLocationId)) throw new Error('Order is outside the active stock location.');
   const branch = branches.findById(shop.id,order.branchId);

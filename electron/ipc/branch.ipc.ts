@@ -1,3 +1,5 @@
+import { liveRights } from '../services/live-access.service';
+import type { StockLocation } from '../../shared/models/branch';
 import { INDIAN_STATES } from '../../shared/models/indian-states';
 import type { BranchProfile } from '../../shared/models/branch';
 import type {
@@ -20,6 +22,32 @@ import { handleBusinessIpc } from './security';
 const branchRepo = new BranchRepository();
 const shopRepo = new ShopRepository();
 const stockLocationService = new StockLocationService();
+
+function checkLocationWrite(sender:number, target:{id:string}|{branchId:string}) {
+  const allowed = branchContextService.authorizedBranchIds(sender);
+  const branchId = 'id' in target ? stockLocationService.getDetail(
+    branchContextService.authorizedLocationIds(sender),target.id).location.branchId : target.branchId;
+  if (!branchId || (allowed && !allowed.includes(branchId))) throw new Error('Location outside assigned branches.');
+}
+
+export function locationProjection(sender:number) {
+  const user = getDmsSession(sender).user;
+  const rights = user && liveRights(user);
+  const stock = rights === undefined || (rights?.includes('stockLocations.viewStock') &&
+    rights.includes('stockLocations.viewValuation') && rights.includes('inventory.viewValuation'));
+  const staff = rights === undefined || rights?.includes('users.manageSettings');
+  const project = (location:StockLocation) => {
+    const projected = {...location};
+    if (!stock) {
+      delete projected.stockQuantity;
+      delete projected.stockValue;
+      delete projected.productCount;
+    }
+    if (!staff) delete projected.assignedUserCount;
+    return projected;
+  };
+  return {stock,staff,project};
+}
 
 function validateBranchInput(input: BranchCreateInput | BranchUpdateInput, requireAll: boolean) {
   if (!input || typeof input !== 'object') {
@@ -160,7 +188,7 @@ export function registerBranchIpc() {
       if (!shop) return { success: true, data: [] };
       branchRepo.ensureMainBranchForShop(shop.id);
       if (typeof branchIdOrFilter === 'string' || branchIdOrFilter === undefined) {
-        return { success: true, data: branchContextService.listLocations(event.sender.id, shop.id, branchIdOrFilter) };
+        return { success: true, data: branchContextService.listLocations(event.sender.id, shop.id, branchIdOrFilter).map(locationProjection(event.sender.id).project) };
       }
       const allowedLocations = branchContextService.authorizedLocationIds(event.sender.id);
       const allowedBranches = branchContextService.authorizedBranchIds(event.sender.id);
@@ -168,7 +196,7 @@ export function registerBranchIpc() {
       if (allowedBranches !== null) {
         items = items.filter((loc) => allowedBranches.includes(loc.branchId));
       }
-      return { success: true, data: items };
+      return { success: true, data: items.map(locationProjection(event.sender.id).project) };
     } catch (err) {
       logError('IPC stockLocation:list failed', err);
       return { success: false, error: err instanceof Error ? err.message : 'Could not load stock locations.' };
@@ -183,7 +211,10 @@ export function registerBranchIpc() {
       if (allowedBranches !== null && !allowedBranches.includes(detail.location.branchId)) {
         throw new Error('This stock location belongs to an unassigned branch.');
       }
-      return { success: true, data: detail };
+      const {stock,staff,project} = locationProjection(event.sender.id);
+      return { success: true, data: {...detail,location:project(detail.location),
+        inventorySummary:stock ? detail.inventorySummary : [], auditEvents:staff ? detail.auditEvents : [],
+        assignedUsers:staff ? detail.assignedUsers : []} };
     } catch (err) {
       logError('IPC stockLocation:detail failed', err);
       return { success: false, error: err instanceof Error ? err.message : 'Could not load stock location details.' };
@@ -193,8 +224,9 @@ export function registerBranchIpc() {
   handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_CREATE, (event, payload: StockLocationCreateInput) => {
     try {
       const user = getDmsSession(event.sender.id).user;
+      checkLocationWrite(event.sender.id,{branchId:payload.branchId});
       const created = stockLocationService.create(user?.userId ?? null, user?.username ?? 'System', payload);
-      return { success: true, data: created };
+      return { success: true, data: locationProjection(event.sender.id).project(created) };
     } catch (err) {
       logError('IPC stockLocation:create failed', err);
       return { success: false, error: err instanceof Error ? err.message : 'Could not create stock location.' };
@@ -205,8 +237,9 @@ export function registerBranchIpc() {
     try {
       const user = getDmsSession(event.sender.id).user;
       if (!payload?.id || !payload?.input) throw new Error('Stock location ID and update fields are required.');
+      checkLocationWrite(event.sender.id,{id:payload.id});
       const updated = stockLocationService.update(user?.userId ?? null, user?.username ?? 'System', payload.id, payload.input);
-      return { success: true, data: updated };
+      return { success: true, data: locationProjection(event.sender.id).project(updated) };
     } catch (err) {
       logError('IPC stockLocation:update failed', err);
       return { success: false, error: err instanceof Error ? err.message : 'Could not update stock location.' };
@@ -219,8 +252,9 @@ export function registerBranchIpc() {
       if (!payload?.id || typeof payload.isActive !== 'boolean') {
         throw new Error('Stock location ID and status are required.');
       }
+      checkLocationWrite(event.sender.id,{id:payload.id});
       const updated = stockLocationService.setActiveStatus(user?.userId ?? null, user?.username ?? 'System', payload.id, payload.isActive);
-      return { success: true, data: updated };
+      return { success: true, data: locationProjection(event.sender.id).project(updated) };
     } catch (err) {
       logError('IPC stockLocation:toggleActive failed', err);
       return { success: false, error: err instanceof Error ? err.message : 'Could not update stock location status.' };
@@ -230,8 +264,9 @@ export function registerBranchIpc() {
   handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_SET_DEFAULT, (event, id: string) => {
     try {
       const user = getDmsSession(event.sender.id).user;
+      checkLocationWrite(event.sender.id,{id});
       const updated = stockLocationService.setDefault(user?.userId ?? null, user?.username ?? 'System', String(id || ''));
-      return { success: true, data: updated };
+      return { success: true, data: locationProjection(event.sender.id).project(updated) };
     } catch (err) {
       logError('IPC stockLocation:setDefault failed', err);
       return { success: false, error: err instanceof Error ? err.message : 'Could not set default stock location.' };

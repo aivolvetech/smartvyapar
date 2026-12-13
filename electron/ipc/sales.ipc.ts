@@ -1,5 +1,5 @@
 import { branchContextService } from '../services/branch-context.service';
-import { resolveSalesOrderScope } from '../services/sales-order-scope.service';
+import { orderAccessScope } from '../services/live-access.service';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import { IPC_CHANNELS, IPCResponse } from '../../shared/types/ipc';
 import { logError, logInfo } from '../utils/logger';
@@ -21,7 +21,7 @@ export function registerSalesIpc() {
     try {
       const user = getDmsSession(event.sender.id).user;
       if (!user) throw new Error('Sign in to continue.');
-      const scope = { ...resolveSalesOrderScope(user), branchScope: branchContextService.requireInventoryScope(event.sender.id, !['list', 'get','monthly'].includes(request.action)) };
+      const scope = { ...orderAccessScope(user, !['list','get','monthly'].includes(request.action)), branchScope: branchContextService.requireInventoryScope(event.sender.id, !['list', 'get','monthly'].includes(request.action)) };
       switch (request.action) {
         case 'list': {
           if (!Number.isSafeInteger(request.page) || request.page < 1 || request.page > 100000) throw new Error('Invalid page.');
@@ -52,7 +52,7 @@ export function registerSalesIpc() {
     try {
       const user = getDmsSession(event.sender.id).user;
       if (!user) throw new Error('Sign in to continue.');
-      return { success: true, data: ordersCsv.run(request, user.userId, user.username, { ...resolveSalesOrderScope(user), branchScope: branchContextService.requireInventoryScope(event.sender.id, true) }) };
+      return { success: true, data: ordersCsv.run(request, user.userId, user.username, { ...orderAccessScope(user,true), branchScope: branchContextService.requireInventoryScope(event.sender.id, true) }) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Sales order CSV processing failed.' };
     }

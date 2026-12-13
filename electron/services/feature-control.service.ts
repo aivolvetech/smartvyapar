@@ -1,4 +1,5 @@
 import { upsertLegacyFeaturePolicy } from '../database/repositories/standard-role-policy.repository';
+import { liveRights } from './live-access.service';
 import type { BankingScope } from './dms-banking.service';
 import { resolveCustomerFinanceScope } from './sales-order-scope.service';
 import { randomUUID } from 'node:crypto';
@@ -28,6 +29,8 @@ export function readFeaturePolicy(): Policy {
 }
 
 export function featureAccessAllowed(user: NonNullable<DmsSession['user']>, capability: Capability): boolean {
+  const standard = liveRights(user);
+  if (standard) return standard.includes(capability);
   const policy = readFeaturePolicy();
   const feature = capability.split('.')[0] as FeatureId;
   if (policy.disabled.includes(feature)) {
@@ -67,7 +70,7 @@ export function featureAccessAllowed(user: NonNullable<DmsSession['user']>, capa
 }
 
 export function resolveBankingScope(user: NonNullable<DmsSession['user']>): BankingScope {
-  if (user.role === 'ADMIN') return {};
+  if (!user.standardRole && user.role === 'ADMIN') return {};
   if (!featureAccessAllowed(user, 'banking.view')) throw new Error('Banking access is unavailable for this role.');
   const accountKinds: NonNullable<BankingScope['accountKinds']> = [];
   if (featureAccessAllowed(user, 'banking.viewCashBalance')) accountKinds.push('CASH');
@@ -87,7 +90,7 @@ export function resolveBankingScope(user: NonNullable<DmsSession['user']>): Bank
 }
 
 export function manageFeaturePolicy(user: NonNullable<DmsSession['user']>, request: FeatureControlRequest, implemented: FeatureId[]): FeatureControlState {
-  if (user.role !== 'ADMIN' || user.mustChangePassword) throw new Error('Administrator access required.');
+  if (user.standardRole || user.role !== 'ADMIN' || user.mustChangePassword) throw new Error('Administrator access required.');
   if (request?.action === 'get') return { ...readFeaturePolicy(), implemented, roleDefaults: ROLE_DEFAULTS };
   if (request?.action !== 'save' || !Array.isArray(request.disabled) ||
       request.disabled.some(feature => !implemented.includes(feature) || mandatory.has(feature))) {
@@ -133,7 +136,7 @@ export function manageFeaturePolicy(user: NonNullable<DmsSession['user']>, reque
 }
 
 export function manageCustomRoles(user: NonNullable<DmsSession['user']>, request: CustomRoleRequest): CustomDmsRole[] {
-  if (user.role !== 'ADMIN' || user.mustChangePassword) throw new Error('Administrator access required.');
+  if (user.standardRole || user.role !== 'ADMIN' || user.mustChangePassword) throw new Error('Administrator access required.');
   const db = getDatabaseConnection();
   const shop = db.prepare('SELECT id FROM Shop LIMIT 1').get() as { id: string } | undefined;
   if (!shop) throw new Error('Save the company profile before managing roles.');

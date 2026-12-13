@@ -16,12 +16,14 @@ const tests = [
   ['test-company-policy-session-invalidation', false],
   ['test-standard-role-assignment-lifecycle', true],
   ['test-standard-operational-authorization', false],
+  ['test-live-access', true],
 ];
 let passed = 0;
 for (const [name, native] of tests) {
   console.log('\nRunning ' + name + ' (' + (native ? 'Electron Node runtime' : 'Node') + ')');
   const env = { ...process.env, TS_NODE_COMPILER_OPTIONS: options, SMART_VYAPAR_TEST: 'true' };
   delete env.ELECTRON_RUN_AS_NODE;
+  if (name === 'test-live-access') env.TS_NODE_PROJECT = path.join(root, 'tsconfig.electron.json');
   if (native) env.ELECTRON_RUN_AS_NODE = '1';
   const result = spawnSync(native ? electron : process.execPath,
     ['-r', register, path.join(__dirname, name + '.ts')], { cwd: root, env, stdio: 'inherit' });

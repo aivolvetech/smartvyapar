@@ -2,7 +2,7 @@ import type { Capability } from '../../shared/models/feature-control';
 import { branchContextService } from './branch-context.service';
 import { getDmsSession } from './dms-session.service';
 import { featureAccessAllowed } from './feature-control.service';
-import { resolveSalesOrderScope } from './sales-order-scope.service';
+import { orderAccessScope } from './live-access.service';
 
 const permissions = {
   PRODUCTS: ['products.view', 'products.viewPurchasePrice', 'priceBooks.view', 'inventory.view', 'inventory.viewValuation'],
@@ -22,7 +22,7 @@ export function authorizeWorkbookExport(senderId: number, requestedScope: unknow
   const full = ['FULL', 'ALL', 'COMPLETE'].includes(scope);
   if (!full && !Object.hasOwn(permissions, scope)) throw new Error('Choose a supported workbook export scope.');
   if (full && user.role !== 'ADMIN') throw new Error('Full workbook export requires administrator access.');
-  const visibility = resolveSalesOrderScope(user);
+  const visibility = orderAccessScope(user);
   const required = full ? Object.values(permissions).flat() : permissions[scope as keyof typeof permissions];
   if (visibility.customerIds !== undefined || visibility.ownerUserIds !== undefined ||
       !required.every(right => featureAccessAllowed(user, right))) {

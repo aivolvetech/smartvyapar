@@ -1,3 +1,4 @@
+import { liveRights, manageAccess } from '../services/live-access.service';
 import { branchContextService } from '../services/branch-context.service';
 import { implementedFeatures } from './business-capabilities';
 import { manageFeaturePolicy, manageCustomRoles, featureAccessAllowed, resolveBankingScope } from '../services/feature-control.service';
@@ -21,6 +22,7 @@ import { resolveCustomerFinanceScope } from '../services/sales-order-scope.servi
 
 function sessionResponse(session: DmsSession): DmsSession {
   const user = session.user;
+  if (user?.standardRole) return {...session,effectiveCapabilities:liveRights(user) ?? []};
   if (!user || user.role === 'ADMIN' || user.mustChangePassword) return session;
   const candidateCapabilities = user.customRoleId
     ? DELEGATABLE_CAPABILITIES
@@ -30,6 +32,10 @@ function sessionResponse(session: DmsSession): DmsSession {
 }
 
 export function registerDmsSessionIpc() {
+  handleBusinessIpc(IPC_CHANNELS.DMS_ACCESS, (event, request: import('../../shared/models/live-access').AccessRequest) => {
+    try { return {success:true, data:manageAccess(event.sender.id,request)}; }
+    catch (error) { return {success:false,error:error instanceof Error ? error.message : 'Access policy unavailable.'}; }
+  });
   handleBusinessIpc(IPC_CHANNELS.DMS_CUSTOM_ROLES, (event, request: CustomRoleRequest) => {
     try {
       const user = getDmsSession(event.sender.id).user;

@@ -82,7 +82,7 @@ export function registerCustomerIpc() {
       const user = getDmsSession(event.sender.id).user;
       if (!user) throw new Error('Sign in to continue.');
       const filter = customerFilter(payload);
-      if (user.role !== 'ADMIN') {
+      if (user.standardRole || user.role !== 'ADMIN') {
         filter.outstandingState = 'ALL';
         if (filter.sortBy === 'outstanding') filter.sortBy = 'name';
       }

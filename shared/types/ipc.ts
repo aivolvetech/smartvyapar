@@ -464,6 +464,7 @@ export interface IPCResponse<T> {
 // --------------------------------------------------------------------------
 export const IPC_CHANNELS = {
   DMS_SESSION: 'dms:session',
+  DMS_ACCESS: 'dms:standardAccess',
   DMS_USERS: 'dms:users',
   DMS_FEATURE_CONTROL: 'dms:featureControl',
   DMS_CUSTOM_ROLES: 'dms:customRoles',

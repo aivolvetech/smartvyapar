@@ -19,7 +19,7 @@ export function registerImportIpc(): void {
     const user = getDmsSession(event.sender.id).user;
     if (!user || user.mustChangePassword) return false;
     const has = (right: Capability) => featureAccessAllowed(user, right);
-    if (user.role !== 'ADMIN') return allowedMasterImport(type, has);
+    if (user.standardRole || user.role !== 'ADMIN') return allowedMasterImport(type, has);
     return type !== 'CUSTOMER' || (['customers.create','customers.editDraft','customers.activate'] as const).every(has);
   }
 

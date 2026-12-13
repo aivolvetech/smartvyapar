@@ -155,6 +155,7 @@ contextBridge.exposeInMainWorld('smartVyapar', {
     ipcRenderer.invoke(IPC_CHANNELS.SALES_RETURN_CANCEL, id, reason, version),
   commercialNotes: (request: import('../../shared/models/commercial-note').CommercialNoteRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.DMS_COMMERCIAL_NOTES, request),
+  standardAccess: (request: import('../../shared/models/live-access').AccessRequest) => ipcRenderer.invoke(IPC_CHANNELS.DMS_ACCESS, request),
   dmsUsers: (request: import('../../shared/models/dms-session').DmsUserRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.DMS_USERS, request),
   dmsChangePassword: (password: string, newPassword: string) => ipcRenderer.invoke(IPC_CHANNELS.DMS_CHANGE_PASSWORD, { password, newPassword }),

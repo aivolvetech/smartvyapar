@@ -51,6 +51,7 @@ const orderBranchChannels = new Set<string>([
 ]);
 
 const companyContextChannels = new Set<string>([
+  IPC_CHANNELS.DMS_ACCESS,
   ...orderBranchChannels,
   IPC_CHANNELS.BRANCH_CREATE, IPC_CHANNELS.BRANCH_UPDATE, IPC_CHANNELS.BRANCH_TOGGLE_ACTIVE,
   IPC_CHANNELS.STOCK_LOCATION_DETAIL, IPC_CHANNELS.STOCK_LOCATION_CREATE, IPC_CHANNELS.STOCK_LOCATION_UPDATE,
@@ -114,18 +115,18 @@ export function authorizeFinancialReport(senderId: number, capability: Capabilit
   const user = getDmsSession(senderId).user;
   if (!user || user.mustChangePassword || !featureAccessAllowed(user, capability) ||
       (capability.startsWith('reports.') && !featureAccessAllowed(user, 'reports.view')) ||
-      (user.role !== 'ADMIN' && !(['reports.viewFinancialReports', 'reports.viewProfitMargin',
+      ((user.standardRole || user.role !== 'ADMIN') && !(['reports.viewFinancialReports', 'reports.viewProfitMargin',
         'reports.viewStockValuation'] as const).every(right => featureAccessAllowed(user, right)))) {
     throw new Error('Financial report access is required.');
   }
-  if (capability === 'dashboard.view' && user.role !== 'ADMIN' &&
+  if (capability === 'dashboard.view' && (user.standardRole || user.role !== 'ADMIN') &&
       !overviewPermissions.every(right => featureAccessAllowed(user, right))) {
     throw new Error('Dashboard financial data is restricted.');
   }
   if (resolveCustomerFinanceScope(user) !== undefined) throw new Error('These reports require branch-wide sales visibility.');
   const scope=branchContextService.requireInventoryScope(senderId);
   // Unallocated account balances cannot be narrowed to individual warehouses.
-  if(user.role!=='ADMIN') {
+  if(user.standardRole || user.role!=='ADMIN') {
     const allowed=scope.locationIds??[];
     const all=getDatabaseConnection().prepare('SELECT id FROM StockLocation WHERE branchId IN (SELECT value FROM json_each(?))').all(JSON.stringify(scope.branchIds)) as {id:string}[];
     if(all.some(l=>!allowed.includes(l.id)))throw new Error('Financial reports require all-location visibility within the selected branch.');
@@ -141,6 +142,7 @@ export function handleBusinessIpc(
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     const session = getDmsSession(event.sender.id);
     const role = session.user?.role;
+    const restricted = !!session.user?.standardRole || role !== 'ADMIN';
     if (session.user?.mustChangePassword) return { success: false, error: 'Change your temporary password to continue.' };
     if (session.enabled && !role) return { success: false, error: 'Sign in to this company to continue.' };
     const capability = capabilityFor(channel, args[0]);
@@ -148,10 +150,13 @@ export function handleBusinessIpc(
       if (!capability || !session.user || !featureAccessAllowed(session.user, capability)) {
         return { success: false, error: 'Your role does not have access to this action.' };
       }
-      if (role !== 'ADMIN' && channel === IPC_CHANNELS.SALES_DASHBOARD) {
+      if (restricted && channel === IPC_CHANNELS.SALES_DASHBOARD) {
         authorizeFinancialReport(event.sender.id, 'dashboard.view');
       }
-      if (session.user.customRoleId) {
+      if (session.user.standardRole && (channel === IPC_CHANNELS.DMS_CUSTOM_ROLES || channel === IPC_CHANNELS.DMS_FEATURE_CONTROL)) {
+        return {success:false,error:'Legacy access configuration is closed.'};
+      }
+      if (session.user.customRoleId || session.user.standardRole) {
         const user = session.user;
         if (channel === IPC_CHANNELS.SALES_ORDER && args[0]?.action === 'quickCsv' && !featureAccessAllowed(user, 'salesOrders.import')) {
           return { success: false, error: 'Order import access is required.' };
@@ -166,7 +171,7 @@ export function handleBusinessIpc(
           !orderBranchChannels.has(channel) && channel !== IPC_CHANNELS.BANKING_WORKSPACE && channel !== IPC_CHANNELS.SHOP_GET) {
         return { success: false, error: 'This operation requires company-wide banking access.' };
       }
-      if (role !== 'ADMIN' && !bankingSensitiveAccess(channel, args[0]).every(right => featureAccessAllowed(session.user!, right))) {
+      if (restricted && !bankingSensitiveAccess(channel, args[0]).every(right => featureAccessAllowed(session.user!, right))) {
         return { success: false, error: 'Your role does not have access to the financial information required for this action.' };
       }
     } catch {
@@ -178,7 +183,7 @@ export function handleBusinessIpc(
     } else if (branchInventoryReads.has(channel) || branchInventoryWrites.has(channel)) {
       try {
         if (!session.user || !featureAccessAllowed(session.user, 'inventory.view') ||
-            (role !== 'ADMIN' && !featureAccessAllowed(session.user, 'inventory.viewValuation'))) {
+            (restricted && !featureAccessAllowed(session.user, 'inventory.viewValuation'))) {
           return { success: false, error: 'Inventory and stock valuation access are required.' };
         }
         branchContextService.requireInventoryScope(event.sender.id, branchInventoryWrites.has(channel));
@@ -189,12 +194,12 @@ export function handleBusinessIpc(
       try {
         if (!session.user || !featureAccessAllowed(session.user, 'stockTransfers.view') ||
             !featureAccessAllowed(session.user, 'inventory.view') ||
-            (role !== 'ADMIN' && (!session.user.customRoleId || session.user.assignedStockLocationsOnly ||
+            (restricted && ((!session.user.standardRole && !session.user.customRoleId) || session.user.assignedStockLocationsOnly ||
               !featureAccessAllowed(session.user, 'inventory.viewValuation')))) {
           throw new Error('Stock transfer and inventory access required.');
         }
         const transferWrite = capability !== 'stockTransfers.view' && capability !== 'stockTransfers.import';
-        branchContextService.requireInventoryScope(event.sender.id, role !== 'ADMIN' && transferWrite);
+        branchContextService.requireInventoryScope(event.sender.id, restricted && transferWrite);
       } catch(error){return {success:false,error:error instanceof Error?error.message:'Transfer authorization unavailable.'};}
     } else if (branchSalesReads.has(channel) || branchSalesWrites.has(channel) || salesMasterReads.has(channel) ||
         channel === IPC_CHANNELS.SALES_ORDER || channel === IPC_CHANNELS.SALES_ORDER_CSV ||
@@ -235,7 +240,7 @@ export function handleBusinessIpc(
         const scope = branchContextService.requireInventoryScope(event.sender.id, branchPurchaseWrites.has(channel));
         if (branchPurchaseWrites.has(channel) && args[0]?.branchId !== undefined && args[0].branchId !== scope.writeBranchId)
           throw new Error('Requested branch does not match the active branch.');
-        if (capability?.startsWith('purchase.') && role !== 'ADMIN' &&
+        if (capability?.startsWith('purchase.') && restricted &&
           (!featureAccessAllowed(session.user!, 'products.viewPurchasePrice') || !featureAccessAllowed(session.user!, 'outstanding.supplierBalance')))
           throw new Error('Purchase price and supplier balance access are required.');
       } catch (error) { return { success:false,error:error instanceof Error ? error.message : 'Purchase branch authorization is unavailable.' }; }
@@ -250,7 +255,7 @@ export function handleBusinessIpc(
         return { success: false, error: 'This operation is only available in the Main Branch context.' };
       }
     }
-    if (session.user && (Boolean(session.user.customRoleId) || ROLE_TEMPLATES[session.user.roleTemplate].surface === 'WORKSPACE')) {
+    if (session.user && (session.user.standardRole || Boolean(session.user.customRoleId) || ROLE_TEMPLATES[session.user.roleTemplate].surface === 'WORKSPACE')) {
       const user = session.user;
       if ((channel === IPC_CHANNELS.CUSTOMER_GET_BY_ID && user.roleTemplate === 'POS_CASHIER') ||
           (user.roleTemplate === 'POS_CASHIER' && !posCashierChannelAllowed(channel, args[0], user.userId))) {

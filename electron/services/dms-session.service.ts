@@ -1,3 +1,5 @@
+import { activePolicy, liveRights } from './live-access.service';
+import { accessRights, storageTemplate } from '../../shared/models/live-access';
 import { stageUserStandardRole } from '../database/repositories/standard-role-assignment.repository';
 import { invalidateMatchingSessions } from '../../shared/models/session-invalidation';
 import { proposedStandardRole, STANDARD_ROLES, type StandardRoleId } from '../../shared/models/standard-role-migration';
@@ -120,12 +122,16 @@ export function loginCompany(senderId: number, username: unknown, password: unkn
   if (!Object.hasOwn(ROLE_TEMPLATES, roleTemplate) || ROLE_TEMPLATES[roleTemplate].baseRole !== row.role) {
     throw new Error('The account role is unavailable. Contact your company administrator.');
   }
+  const live = activePolicy();
+  const standardRole = live ? row.standardRoleId ?? undefined : undefined;
+  if (live && (!standardRole || !Object.hasOwn(storageTemplate,standardRole) ||
+      storageTemplate[standardRole] !== roleTemplate || row.customRoleId)) throw new Error('Account assignment requires owner review.');
   const defaultVisibility = roleTemplate === 'SALESPERSON' ? 'OWN' : roleTemplate === 'SALES_MANAGER' ? 'TEAM' : 'COMPANY';
   sessions.set(senderId, { database: getDatabaseConnection(), user: {
-    username: row.username, userId: row.userId, roleTemplate, proposedStandardRole: proposedStandardRole(roleTemplate, row.customRoleId), stagedStandardRole: row.standardRoleId && Object.hasOwn(STANDARD_ROLES, row.standardRoleId) ? row.standardRoleId : null, customRoleId: row.customRoleId, customRoleName: row.customRoleName ?? undefined, role: row.role,
+    standardRole, policyRevision: live?.revision, username: row.username, userId: row.userId, roleTemplate, proposedStandardRole: proposedStandardRole(roleTemplate, row.customRoleId), stagedStandardRole: row.standardRoleId && Object.hasOwn(STANDARD_ROLES, row.standardRoleId) ? row.standardRoleId : null, customRoleId: row.customRoleId, customRoleName: row.customRoleName ?? undefined, role: row.role,
     assignedBankAccountsOnly: row.role !== 'ADMIN' && profile.assignedBankAccountsOnly === true,
     assignedStockLocationsOnly: row.role !== 'ADMIN' && profile.assignedStockLocationsOnly === true,
-    salesOrderVisibility: row.role === 'ORDER_CREATION' || (row.role === 'BANKING' && row.customRoleId)
+    salesOrderVisibility: live ? (profile.salesOrderVisibility ?? (row.role === 'ADMIN' ? 'COMPANY' : 'OWN')) : row.role === 'ORDER_CREATION' || (row.role === 'BANKING' && row.customRoleId)
       ? profile.salesOrderVisibility ?? (profile.ownSalesOrdersOnly || row.role === 'BANKING' ? 'OWN' : defaultVisibility) : undefined, mustChangePassword: Boolean(row.mustChangePassword),
   } });
   attempts.delete(senderId);
@@ -135,6 +141,8 @@ export function loginCompany(senderId: number, username: unknown, password: unkn
 export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUserSummary[] {
   const session = getDmsSession(senderId);
   if (!session.enabled || session.user?.role !== 'ADMIN' || session.user.mustChangePassword) throw new Error('Administrator access required.');
+  const live = activePolicy();
+  if (live && !liveRights(session.user)?.includes('users.manageSettings')) throw new Error('Access denied.');
   const actor = session.user.username;
   const db = getDatabaseConnection();
   if (request.action !== 'list') {
@@ -164,6 +172,18 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
         ? (JSON.parse(existingRole.profile) as DmsUserProfile).roleTemplate
         : undefined;
       assertOwnerAccountAdministration(session.user!.roleTemplate, existingTemplate, template);
+      if (live) {
+        if (session.user!.standardRole !== 'COMPANY_OWNER' && (existingRole?.role === 'ADMIN' || (template && ROLE_TEMPLATES[template].baseRole === 'ADMIN'))) {
+          throw new Error('Only the owner may administer administrative accounts.');
+        }
+        if (action === 'create' || action === 'update') {
+          if (!template || !Object.values(storageTemplate).includes(template) || request.customRoleId ||
+              !request.profile?.roleTemplate || !request.profile.salesOrderVisibility) throw new Error('Choose a standard role and visibility.');
+          if (request.role !== 'ADMIN' && !request.branchIds?.length) throw new Error('Assign an authorized branch.');
+          if (request.profile.assignedStockLocationsOnly && !request.stockLocationIds?.length) throw new Error('Assign an authorized location.');
+          if (request.profile.assignedBankAccountsOnly && !request.bankAccountIds?.length) throw new Error('Assign a bank account.');
+        }
+      }
       const audit = db.prepare('INSERT INTO DmsUserEvent (username, actor, action) VALUES (?, ?, ?)');
       if (action === 'create') {
         if (exists) throw new Error('This username already exists.');
@@ -185,7 +205,7 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
           db.prepare('UPDATE DmsUser SET managerId = ? WHERE userId = ?').run(request.managerId, created.userId);
         }
         if (request.deniedPermissions?.length) {
-          const domain = request.customRoleId ? DELEGATABLE_CAPABILITIES : (template ? templateCapabilities(template) : []);
+          const domain = live ? accessRights : request.customRoleId ? DELEGATABLE_CAPABILITIES : (template ? templateCapabilities(template) : []);
           if (request.deniedPermissions.some(act => !domain.includes(act) || act === 'branches.view')) {
             throw new Error('Choose restrictable actions in the user’s role.');
           }
@@ -233,7 +253,7 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
             const hasCustomRole = request.customRoleId !== undefined
               ? Boolean(request.customRoleId)
               : Boolean((db.prepare('SELECT customRoleId FROM DmsUser WHERE userId = ?').get(exists.userId) as { customRoleId: string | null } | undefined)?.customRoleId);
-            const domain = hasCustomRole ? DELEGATABLE_CAPABILITIES : (template ? templateCapabilities(template) : []);
+            const domain = live ? accessRights : hasCustomRole ? DELEGATABLE_CAPABILITIES : (template ? templateCapabilities(template) : []);
             if (!Array.isArray(request.deniedPermissions) ||
                 request.deniedPermissions.some(action => !domain.includes(action) || action === 'branches.view')) {
               throw new Error('Choose restrictable actions in the user?s base role.');

@@ -62,6 +62,7 @@ import {
   formatDateTimeDisplay,
 } from '../ui';
 import { useEscapeLayer } from '../../utils/escapeNavigation';
+import StandardAccessPanel from './StandardAccessPanel';
 import FeatureControlPanel from './FeatureControlPanel';
 
 interface CustomerOption {
@@ -1237,6 +1238,7 @@ export default function DmsUsersModule({
         </div>
       </PageSection>
 
+      <StandardAccessPanel logout={onSessionInvalidated}/>
       <FeatureControlPanel
         onSaved={onFeaturesSaved}
         customRoles={customRoles}
