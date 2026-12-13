@@ -2,7 +2,7 @@ import { getDatabaseConnection } from '../database/database-connection';
 import { StandardRolePolicyRepository } from '../database/repositories/standard-role-policy.repository';
 import { DELEGATABLE_CAPABILITIES, type Capability } from '../../shared/models/feature-control';
 import type { StandardRoleId } from '../../shared/models/standard-role-migration';
-import { getDmsSession } from './dms-session.service';
+import { getDmsSession, invalidateCompanyPolicySessions } from './dms-session.service';
 
 export type StandardRoleDraftRequest = { action: 'get' } | {
   action: 'save'; target: StandardRoleId; permissions: Capability[]; expectedRevision: number;
@@ -27,6 +27,8 @@ export function manageStandardRoleDraft(senderId: number, request: StandardRoleD
   const repository = new StandardRolePolicyRepository(db, DELEGATABLE_CAPABILITIES);
   if (request?.action === 'get') return repository.readDraft(shop.id);
   if (request?.action !== 'save') throw new Error('Unknown role policy action.');
-  return repository.saveDraft(shop.id, { userId: user.userId, role: user.roleTemplate },
+  const result = repository.saveDraft(shop.id, { userId: user.userId, role: user.roleTemplate },
     request.target, request.permissions, request.expectedRevision);
+  invalidateCompanyPolicySessions();
+  return result;
 }
