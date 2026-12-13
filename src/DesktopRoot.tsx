@@ -64,18 +64,24 @@ export default function DesktopRoot() {
     }
   }
 
-  const restrictedUsername = session?.user?.role !== 'ADMIN' ? session?.user?.username : undefined;
+  const [branchError, setBranchError] = useState('');
+  const [branchRetry, setBranchRetry] = useState(0);
+  const restrictedUsername = session?.user && session.user.role !== 'ADMIN' && !session.user.mustChangePassword
+    ? session.user.username : undefined;
   useEffect(() => {
-    if (!restrictedUsername) {
-      setBranchContext(null);
-      return;
-    }
+    setBranchContext(null);
+    setBranchError('');
+    if (!restrictedUsername) return;
     let active = true;
     void api.getBranchContext().then(result => {
-      if (active && result.success) setBranchContext(result.data ?? null);
-    }).catch(() => undefined);
+      if (!active) return;
+      if (result.success && result.data) setBranchContext(result.data);
+      else setBranchError(result.error || 'Could not load branch context.');
+    }).catch(() => {
+      if (active) setBranchError('Could not load branch context.');
+    });
     return () => { active = false; };
-  }, [api, restrictedUsername]);
+  }, [api, restrictedUsername, branchRetry]);
 
   async function selectBranch(id: string) {
     if (branchBusy || id === branchContext?.activeBranchId ||
@@ -284,7 +290,9 @@ export default function DesktopRoot() {
       }
     >
       {error && <p role="alert">{error}</p>}
-      {!activeTab || !branchContext
+      {branchError ? <div role="alert">{branchError} <button type="button" onClick={() => setBranchRetry(value => value + 1)}>Retry</button></div>
+        : !branchContext ? <p>Loading branch…</p>
+        : !activeTab
         ? <PageHeader title="Workspace view unavailable" description="No transaction workspace is available for this account or branch." />
         : <div key={branchContext.activeBranchId}>
           {activeTab.id === 'banking' && <BankingModule capabilities={effective} assignedAccountsOnly={user.assignedBankAccountsOnly} />}

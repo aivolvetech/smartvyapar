@@ -102,7 +102,7 @@ export function loginCompany(senderId: number, username: unknown, password: unkn
     SELECT u.username, u.role, u.salt, u.passwordHash, u.userId, u.mustChangePassword, u.customRoleId, u.profile,
            CASE WHEN u.isActive = 1 AND (u.customRoleId IS NULL OR r.isActive = 1) THEN 1 ELSE 0 END AS isActive
     FROM DmsUser u LEFT JOIN DmsCustomRole r ON r.id = u.customRoleId WHERE u.username = ?
-  `).get(username.trim().toLowerCase()) as UserRow | undefined;
+  `).get(username.trim().replace(/^@/, '').toLowerCase()) as UserRow | undefined;
   const hash = scryptSync(password, row ? Buffer.from(row.salt, 'hex') : Buffer.alloc(16), 64);
   if (!row || !timingSafeEqual(hash, Buffer.from(row.passwordHash, 'hex')) || !row.isActive || (!isDmsDemo && demoPasswords.has(password))) {
     const count = previous && previous.unlockAt > now ? previous.count + 1 : 1;

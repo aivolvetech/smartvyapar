@@ -91,7 +91,9 @@ async function main() {
     assert.equal(branchContextService.selectBranch(1, mainBranch.id).supportsLegacyOperations, true);
     assert.throws(() => repository.setActiveStatus(shop.id, mainBranch.id, false), /existing transactions/);
     manageDmsUsers(1, { action: 'create', username: 'entry', role: 'ORDER_CREATION', password: 'Temporary-Password!' });
-    const entry = loginCompany(3, 'entry', 'Temporary-Password!').user!;
+    assert.throws(() => loginCompany(3, '@entry', 'Wrong-Password!'), /Invalid login/);
+    const entry = loginCompany(3, ' @Entry ', 'Temporary-Password!').user!;
+    assert.equal(entry.username, 'entry');
     assert.equal(entry.mustChangePassword, true);
     const changed = changeCompanyPassword(3, 'Temporary-Password!', 'Permanent-Password!').user!;
     assert.equal(changed.mustChangePassword, false);
