@@ -13,6 +13,7 @@ const tests = [
   ['test-owner-account-authorization', false],
   ['test-standard-role-session-identity', false],
   ['test-standard-role-assignment-migration', true],
+  ['test-company-policy-session-invalidation', false],
 ];
 let passed = 0;
 for (const [name, native] of tests) {
