@@ -1,4 +1,7 @@
-import { liveRights, manageAccess } from '../services/live-access.service';
+import { SalesOrderService } from '../services/sales-order.service';
+import { InventoryService } from '../services/inventory.service';
+import { getDatabaseConnection } from '../database/database-connection';
+import { liveRights, orderAccessScope, manageAccess } from '../services/live-access.service';
 import { branchContextService } from '../services/branch-context.service';
 import { implementedFeatures } from './business-capabilities';
 import { manageFeaturePolicy, manageCustomRoles, featureAccessAllowed, resolveBankingScope } from '../services/feature-control.service';
@@ -32,6 +35,44 @@ function sessionResponse(session: DmsSession): DmsSession {
 }
 
 export function registerDmsSessionIpc() {
+  handleBusinessIpc(IPC_CHANNELS.STANDARD_DASHBOARD, event => {
+    try {
+      const user = getDmsSession(event.sender.id).user;
+      const shop = new ShopRepository().getShop();
+      if (!user?.standardRole || !shop) throw Error('Dashboard unavailable.');
+      const rights = liveRights(user) ?? [];
+      if (!rights.includes('dashboard.view')) throw Error('Dashboard access required.');
+      const scope = branchContextService.requireInventoryScope(event.sender.id);
+      const data:import('../../shared/models/live-access').DashboardFacts = {year:new Date().getFullYear()};
+      if (rights.includes('users.manageSettings')) {
+        data.activeUsers=(getDatabaseConnection().prepare('SELECT count(*) AS total FROM DmsUser WHERE isActive=1').get() as {total:number}).total;
+      }
+      if (rights.includes('salesOrders.view')) {
+        const months = new SalesOrderService().monthly(data.year,{...orderAccessScope(user),branchScope:scope});
+        data.orders=months.reduce((sum,m)=>sum+m.total,0);
+        data.confirmed=months.reduce((sum,m)=>sum+m.confirmed,0);
+        data.invoiced=months.reduce((sum,m)=>sum+m.invoiced,0);
+      }
+      if (rights.includes('inventory.view') && rights.includes('inventory.viewValuation')) {
+        const stock=new InventoryService(scope).getInventoryDashboardSummary();
+        data.lowStock=stock.lowStockProducts;
+        data.outOfStock=stock.outOfStockProducts;
+      }
+      if (rights.includes('accounts.view')) {
+        const accounts=new AccountsRepository(scope);
+        if (rights.includes('outstanding.customerBalance')) data.receivable=accounts.read(shop.id,{party:'customer'},resolveCustomerFinanceScope(user)).balances.reduce((sum,row)=>sum+Math.max(0,row.balance),0);
+        if (rights.includes('outstanding.supplierBalance')) data.payable=accounts.read(shop.id,{party:'supplier'}).balances.reduce((sum,row)=>sum+Math.max(0,row.balance),0);
+      }
+      if (rights.includes('banking.view') && (rights.includes('banking.viewCashBalance') || rights.includes('banking.viewBankBalance'))) {
+        const {accounts}=new DmsBankingService(scope).run({action:'list'},user.username,resolveBankingScope(user));
+        if (rights.includes('banking.viewCashBalance')) data.cash=accounts.reduce((s,a)=>s+(a.kind==='CASH'?a.balancePaise:0),0)/100;
+        if (rights.includes('banking.viewBankBalance')) data.bank=accounts.reduce((s,a)=>s+(a.kind==='BANK'?a.balancePaise:0),0)/100;
+      }
+      return {success:true,data};
+    } catch(error) {
+      return {success:false,error:error instanceof Error ? error.message : 'Dashboard unavailable.'};
+    }
+  });
   handleBusinessIpc(IPC_CHANNELS.DMS_ACCESS, (event, request: import('../../shared/models/live-access').AccessRequest) => {
     try { return {success:true, data:manageAccess(event.sender.id,request)}; }
     catch (error) { return {success:false,error:error instanceof Error ? error.message : 'Access policy unavailable.'}; }

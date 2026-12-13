@@ -120,6 +120,7 @@ declare global {
         Promise<IPCResponse<import('../shared/models/accounts').AccountsResult>>;
       commercialNotes(request: import('../shared/models/commercial-note').CommercialNoteRequest):
         Promise<IPCResponse<import('../shared/models/commercial-note').CommercialNote[]>>;
+      standardDashboard(): Promise<IPCResponse<import('../shared/models/live-access').DashboardFacts>>;
       standardAccess(request: import('../shared/models/live-access').AccessRequest): Promise<IPCResponse<import('../shared/models/live-access').AccessReview>>;
       dmsUsers(request: import('../shared/models/dms-session').DmsUserRequest):
         Promise<IPCResponse<import('../shared/models/dms-session').DmsUserSummary[]>>;
@@ -1720,7 +1721,8 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
             />
           )}
 
-          {dmsRoute === 'dashboard' && !fullOverview && <section className="sv-card">
+          {dmsRoute === 'dashboard' && standardRole && <StandardDashboard key={JSON.stringify([branchContext?.activeBranchId,branchContext?.activeLocationId,standardRole])} role={standardRole} canOpen={canOpenRoute} open={navigateDms} />}
+          {dmsRoute === 'dashboard' && !standardRole && !fullOverview && <section className="sv-card">
             <PageHeader title="Dashboard" description={branchContext?.activeBranch?.name ?? branchContext?.companyName ?? ''} />
             <div className="sv-master-list-actions">
               {canOpenRoute('sales-orders-all') && has('salesOrders.create') && <button className="sv-btn" onClick={() => navigateDms('sales-orders-all')}>Sales Orders</button>}
@@ -1729,7 +1731,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
               {canOpenRoute('inventory-adjustment') && <button className="sv-btn" onClick={() => navigateDms('inventory-adjustment')}>Stock Adjustment</button>}
             </div>
           </section>}
-          {dmsRoute === 'dashboard' && fullOverview && <DmsDashboard canOpen={canOpenRoute} key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} onNavigate={navigateDms} />}
+          {dmsRoute === 'dashboard' && !standardRole && fullOverview && <DmsDashboard canOpen={canOpenRoute} key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} onNavigate={navigateDms} />}
 
           {/* Purchase Routes */}
           {(dmsRoute === 'purchases-all' || dmsRoute === 'purchases-draft' || dmsRoute === 'purchases-posted' || dmsRoute === 'purchases-cancelled') && (
@@ -2498,3 +2500,5 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
     </>
   );
 }
+
+import StandardDashboard from './components/StandardDashboard';

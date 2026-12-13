@@ -90,6 +90,16 @@ async function verify() {
         assert.throws(()=>manageAccess(sender,{action:'review'}));
       }
     }
+    for(const id of [1,10,11,12,13]){
+      const dashboard=await invoke(id,channels.STANDARD_DASHBOARD);
+      assert(dashboard.success, dashboard.error);
+      assert(dashboard.data && typeof dashboard.data==='object');
+      assert.equal('activeUsers' in dashboard.data,id===1 || id===10);
+      assert.equal('orders' in dashboard.data,id===12);
+      assert.equal('lowStock' in dashboard.data,id===11);
+      assert.equal('receivable' in dashboard.data,id===13);
+      assert(!('payable' in dashboard.data || 'bank' in dashboard.data));
+    }
     assert((await invoke(1,channels.DMS_ACCESS,{action:'review'})).success);
     assert(!(await invoke(12,channels.DMS_ACCESS,{action:'review'})).success);
     assert(!(await invoke(12,channels.DMS_USERS,{action:'list'})).success);

@@ -31,3 +31,17 @@ export function supportedFor(role: StandardRoleId) {
     !['branches','companyWorkspace','companyProfile','data'].includes(right.split('.')[0]) ||
     right === 'companyProfile.view' || right === 'data.export');
 }
+
+export interface DashboardFacts {
+  year:number;
+  activeUsers?:number;
+  orders?:number;
+  confirmed?:number;
+  invoiced?:number;
+  lowStock?:number;
+  outOfStock?:number;
+  receivable?:number;
+  payable?:number;
+  cash?:number;
+  bank?:number;
+}

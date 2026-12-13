@@ -51,6 +51,7 @@ const orderBranchChannels = new Set<string>([
 ]);
 
 const companyContextChannels = new Set<string>([
+  IPC_CHANNELS.STANDARD_DASHBOARD,
   IPC_CHANNELS.DMS_ACCESS,
   ...orderBranchChannels,
   IPC_CHANNELS.BRANCH_CREATE, IPC_CHANNELS.BRANCH_UPDATE, IPC_CHANNELS.BRANCH_TOGGLE_ACTIVE,
@@ -123,6 +124,7 @@ export function authorizeFinancialReport(senderId: number, capability: Capabilit
       !overviewPermissions.every(right => featureAccessAllowed(user, right))) {
     throw new Error('Dashboard financial data is restricted.');
   }
+  if (user.standardRole && !featureAccessAllowed(user,'salesOrders.viewAll')) throw new Error('Branch-wide sales order access required.');
   if (resolveCustomerFinanceScope(user) !== undefined) throw new Error('These reports require branch-wide sales visibility.');
   const scope=branchContextService.requireInventoryScope(senderId);
   // Unallocated account balances cannot be narrowed to individual warehouses.

@@ -23,7 +23,7 @@ export class BranchContextService {
 
   public authorizedBranchIds(senderId: number): string[] | null {
     const user = getDmsSession(senderId).user;
-    if (user?.role === 'ADMIN') return null;
+    if (user?.standardRole ? isManagement(user.standardRole) : user?.role === 'ADMIN') return null;
     if (!user) return [];
     const db = getDatabaseConnection();
     const ids = db.prepare('SELECT branchId FROM DmsUserBranch WHERE userId = ?').all(user.userId) as { branchId: string }[];
@@ -33,7 +33,7 @@ export class BranchContextService {
   public authorizedLocationIds(senderId: number): string[] | null {
     const user = getDmsSession(senderId).user;
     if (!user) return [];
-    if (user.role === 'ADMIN') return null;
+    if (!user.standardRole && user.role === 'ADMIN') return null;
     if (!user.assignedStockLocationsOnly) return null;
     const rows = getDatabaseConnection()
       .prepare('SELECT locationId FROM DmsUserStockLocation WHERE userId = ?')
@@ -51,7 +51,7 @@ export class BranchContextService {
       .listByShop(shop.id, { status: 'ACTIVE' })
       .filter((branch) => allowedBranches === null || allowedBranches.includes(branch.id));
     const session = getDmsSession(senderId);
-    const canSelectAllBranches = !session.enabled || session.user?.role === 'ADMIN';
+    const canSelectAllBranches = !session.enabled || (session.user?.standardRole ? isManagement(session.user.standardRole) : session.user?.role === 'ADMIN');
     const canSelectAllLocations = !session.enabled || !session.user?.assignedStockLocationsOnly;
 
     const preference =
@@ -151,7 +151,7 @@ export class BranchContextService {
     }
 
     const session = getDmsSession(senderId);
-    const canSelectAllBranches = !session.enabled || session.user?.role === 'ADMIN';
+    const canSelectAllBranches = !session.enabled || (session.user?.standardRole ? isManagement(session.user.standardRole) : session.user?.role === 'ADMIN');
 
     if (branchId === ALL_BRANCHES_ID) {
       if (!canSelectAllBranches) {
@@ -238,7 +238,7 @@ export class BranchContextService {
     const allowedLocations = this.authorizedLocationIds(senderId);
 
     if (context.isAllBranches) {
-      if (write || (user && user.role !== 'ADMIN')) throw new Error('Select an individual branch before posting stock.');
+      if (write || (user && (user.standardRole ? !isManagement(user.standardRole) : user.role !== 'ADMIN'))) throw new Error('Select an individual branch before posting stock.');
       const branchIds = this.branches.listByShop(shop.id).map((branch) => branch.id);
       if (!branchIds.length) throw new Error('No inventory branches are available.');
       const allLocs = this.branches
@@ -338,3 +338,5 @@ export class BranchContextService {
 }
 
 export const branchContextService = new BranchContextService();
+
+import { isManagement } from '../../shared/models/live-access';

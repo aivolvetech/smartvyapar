@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron';
 import type { LocalShopCreateInput } from '../../shared/models/shop-workspace';
+import { featureAccessAllowed } from '../services/feature-control.service';
 import { getDmsSession } from '../services/dms-session.service';
 import { listLocalShops, createLocalShop, switchLocalShop } from '../services/local-shop-workspace.service';
 import { ShopService, readShopProfile } from '../services/shop.service';
@@ -16,7 +17,7 @@ export function registerShopIpc() {
   const canSelectShop = (event: Parameters<typeof isTrustedSender>[0]) => {
     if (!isTrustedSender(event)) return false;
     const { user } = getDmsSession(event.sender.id);
-    return !user || user.role === 'ADMIN';
+    return !user || (!user.mustChangePassword && (user.standardRole ? featureAccessAllowed(user,'companyWorkspace.create') : user.role === 'ADMIN'));
   };
   ipcMain.handle(IPC_CHANNELS.LOCAL_SHOPS_LIST, (event) => {
     if (!canSelectShop(event)) return { success: false, error: 'Access denied.' };

@@ -38,6 +38,7 @@ const byChannel: Readonly<Record<string, Capability>> = {
   [channel.DMS_CUSTOM_ROLES]: 'users.manageSettings',
   [channel.DMS_FEATURE_CONTROL]: 'users.manageSettings',
   [channel.DMS_REPORT]: 'dashboard.view',
+  [channel.STANDARD_DASHBOARD]: 'dashboard.view',
   [channel.DMS_ACCESS]: 'users.manageSettings',
   [channel.DMS_USERS]: 'users.manageSettings',
   [channel.IMPORT_CANCEL]: 'import.cancel',

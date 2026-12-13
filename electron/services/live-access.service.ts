@@ -18,7 +18,7 @@ type Document = {reviewedRoles?:StandardRoleId[]; disabled?:FeatureId[]; liveAcc
   roleDenied?: Record<string,Capability[]>; templateDenied?: Record<string,Capability[]>};
 
 function company() {
-  const row = getDatabaseConnection().prepare('SELECT s.id, p.policy FROM Shop s LEFT JOIN DmsFeaturePolicy p ON p.shopId=s.id LIMIT 1')
+  const row = getDatabaseConnection().prepare('SELECT s.id, p.policy FROM Shop s LEFT JOIN DmsFeaturePolicy p ON p.shopId=s.id ORDER BY s.rowid LIMIT 1')
     .get() as {id:string;policy:string|null}|undefined;
   const doc: Document = JSON.parse(row?.policy ?? '{}');
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('Invalid company policy.');
