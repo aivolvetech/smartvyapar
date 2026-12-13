@@ -1,7 +1,7 @@
 import { SalesOrderService } from '../services/sales-order.service';
 import { InventoryService } from '../services/inventory.service';
 import { getDatabaseConnection } from '../database/database-connection';
-import { liveRights, orderAccessScope, manageAccess } from '../services/live-access.service';
+import { liveRights, orderAccessScope, manageAccess, enrollLegacyCompanyOwner } from '../services/live-access.service';
 import { branchContextService } from '../services/branch-context.service';
 import { implementedFeatures } from './business-capabilities';
 import { manageFeaturePolicy, manageCustomRoles, featureAccessAllowed, resolveBankingScope } from '../services/feature-control.service';
@@ -73,8 +73,22 @@ export function registerDmsSessionIpc() {
       return {success:false,error:error instanceof Error ? error.message : 'Dashboard unavailable.'};
     }
   });
-  handleBusinessIpc(IPC_CHANNELS.DMS_ACCESS, (event, request: import('../../shared/models/live-access').AccessRequest) => {
-    try { return {success:true, data:manageAccess(event.sender.id,request)}; }
+  handleBusinessIpc(IPC_CHANNELS.DMS_ACCESS, async (event, request: import('../../shared/models/live-access').AccessRequest) => {
+    try {
+      if (request?.action==='enrollOwner') {
+        const review=manageAccess(event.sender.id,{action:'review'});
+        if (!review.ownerEnrollmentAvailable) throw Error('Owner enrollment is unavailable.');
+        const user=getDmsSession(event.sender.id).user;
+        const db=getDatabaseConnection();
+        const window=BrowserWindow.fromWebContents(event.sender);
+        if (!window || !user) throw Error('Open the company settings window.');
+        const confirmation=await dialog.showMessageBox(window,{type:'warning',title:'Enroll company owner',message:'Register your existing administrator account as the first company owner?',detail:'Only confirm if you are authorized to administer this company. All users will be signed out. Existing owner accounts cannot be replaced.',buttons:['Cancel','Enroll owner'],defaultId:0,cancelId:0});
+        if (confirmation.response!==1 || event.sender.isDestroyed() || !isTrustedSender(event) || getDatabaseConnection()!==db || getDmsSession(event.sender.id).user?.userId!==user.userId) throw Error('Owner enrollment cancelled.');
+        enrollLegacyCompanyOwner(event.sender.id,request.password);
+        return {success:true,data:review};
+      }
+      return {success:true, data:manageAccess(event.sender.id,request)};
+    }
     catch (error) { return {success:false,error:error instanceof Error ? error.message : 'Access policy unavailable.'}; }
   });
   handleBusinessIpc(IPC_CHANNELS.DMS_CUSTOM_ROLES, (event, request: CustomRoleRequest) => {

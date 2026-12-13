@@ -17,6 +17,7 @@ const tests = [
   ['test-standard-role-assignment-lifecycle', true],
   ['test-standard-operational-authorization', false],
   ['test-live-access', true],
+  ['test-migration-role-options', false],
 ];
 let passed = 0;
 for (const [name, native] of tests) {

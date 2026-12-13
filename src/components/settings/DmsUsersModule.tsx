@@ -65,7 +65,7 @@ import { useEscapeLayer } from '../../utils/escapeNavigation';
 import { STANDARD_ROLES, type StandardRoleId } from '../../../shared/models/standard-role-migration';
 import { storageTemplate, supportedFor } from '../../../shared/models/live-access';
 import StandardAccessPanel from './StandardAccessPanel';
-import FeatureControlPanel from './FeatureControlPanel';
+// Legacy role settings are deliberately not offered in the five-role migration workspace.
 
 interface CustomerOption {
   id: string;
@@ -92,7 +92,6 @@ function getTemplateForUser(user: DmsUserSummary): RoleTemplateId {
 }
 
 export default function DmsUsersModule({
-  onFeaturesSaved,
   currentUsername, standardRole,
   onSessionInvalidated,
 }: {
@@ -283,6 +282,7 @@ export default function DmsUsersModule({
   }, [users, search, statusFilter, roleFilter, branchFilter]);
 
   function openCreateModal() {
+    if (!standardRole) return;
     setError('');
     setEditingUser(null);
     setFormUsername('');
@@ -309,6 +309,7 @@ export default function DmsUsersModule({
   }
 
   function openEditModal(target: DmsUserSummary) {
+    if (!standardRole) return;
     setError('');
     const template = getTemplateForUser(target);
     setEditingUser(target);
@@ -529,7 +530,7 @@ export default function DmsUsersModule({
               <Button variant="secondary" onClick={() => openReset(detailUser)}>
                 <KeyRound size={15} /> Reset Password
               </Button>
-              <Button variant="primary" onClick={() => openEditModal(detailUser)}>
+              <Button variant="primary" disabled={!standardRole} onClick={() => openEditModal(detailUser)}>
                 <Edit3 size={15} /> Edit User
               </Button>
             </>
@@ -1076,7 +1077,7 @@ export default function DmsUsersModule({
         title="Users & Permissions"
         description="Manage company users, role templates, branch/location scope, and module access controls."
         actions={
-          <Button variant="primary" onClick={openCreateModal}>
+          <Button variant="primary" disabled={!standardRole} onClick={openCreateModal}>
             <Plus size={16} /> New User
           </Button>
         }
@@ -1103,6 +1104,8 @@ export default function DmsUsersModule({
           <span>{message}</span>
         </div>
       )}
+
+      {!standardRole && <StandardAccessPanel logout={onSessionInvalidated}/>}
 
       <SummaryGrid>
         <SummaryCard label="Total Users" value={summary.total} icon={<Users size={18} />} />
@@ -1219,7 +1222,7 @@ export default function DmsUsersModule({
                       <Button size="sm" variant="secondary" onClick={() => setDetailUsername(u.username)} title="View user details">
                         <Eye size={14} /> View
                       </Button>
-                      <Button size="sm" variant="secondary" onClick={() => openEditModal(u)} title="Edit user">
+                      <Button size="sm" variant="secondary" disabled={!standardRole} onClick={() => openEditModal(u)} title="Edit user">
                         <Edit3 size={14} /> Edit
                       </Button>
                       <Button size="sm" variant="secondary" onClick={() => openReset(u)} title="Reset password">
@@ -1248,13 +1251,7 @@ export default function DmsUsersModule({
         </div>
       </PageSection>
 
-      <StandardAccessPanel logout={onSessionInvalidated}/>
-      {!standardRole && <FeatureControlPanel
-        onSaved={onFeaturesSaved}
-        customRoles={customRoles}
-        onRolesChanged={setCustomRoles}
-        users={users}
-      />}
+      {standardRole && <StandardAccessPanel logout={onSessionInvalidated}/>}
 
       {renderModals()}
     </PageLayout>

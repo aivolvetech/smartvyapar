@@ -13,12 +13,13 @@ export const accessRights: Capability[] = [
   'companyProfile.create', 'companyWorkspace.create', 'creditNotes.create', 'creditNotes.post', 'creditNotes.reverse',
   'debitNotes.create', 'debitNotes.post', 'debitNotes.reverse',
 ];
-export type AccessRequest = { action: 'review' } | {
+export type AccessRequest = { action: 'review' } | {action:'enrollOwner'; password:string} | {
   action: 'activate'; expectedRevision: number; review: string; assignments: Record<string, StandardRoleId>;
 } | {action:'save'; target:StandardRoleId; permissions:Capability[]; expectedRevision:number}
   | {action:'modules'; disabled:FeatureId[]; expectedRevision:number};
 export interface AccessReview {
   active: boolean;
+  ownerEnrollmentAvailable?: boolean;
   reviewed: StandardRoleId[];
   policy: StandardRolePolicyDraft;
   disabled: FeatureId[];
@@ -44,4 +45,10 @@ export interface DashboardFacts {
   payable?:number;
   cash?:number;
   bank?:number;
+}
+
+/** Existing administrators retain their exact administrative identity at cutover. */
+export function migrationRoleOptions(account: AccessReview['accounts'][number]): StandardRoleId[] {
+  if (account.administrative) return account.previous === 'COMPANY_OWNER' ? ['COMPANY_OWNER'] : account.previous === 'COMPANY_ADMIN' ? ['COMPANY_ADMIN'] : [];
+  return ['BRANCH_MANAGER_ADMIN','BRANCH_SALES_USER','BRANCH_ACCOUNTING_USER'];
 }

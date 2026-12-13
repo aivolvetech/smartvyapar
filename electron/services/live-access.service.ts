@@ -1,7 +1,7 @@
 ﻿import { createHash } from 'node:crypto';
 import { getDatabaseConnection } from '../database/database-connection';
 import { resolveSalesOrderScope } from './sales-order-scope.service';
-import { getDmsSession, invalidateCompanyPolicySessions } from './dms-session.service';
+import { getDmsSession, invalidateCompanyPolicySessions, loginCompany } from './dms-session.service';
 import { accessRights, supportedFor, isManagement, storageTemplate, type AccessRequest, type AccessReview } from '../../shared/models/live-access';
 import { STANDARD_ROLES, type StandardRoleId } from '../../shared/models/standard-role-migration';
 import { decodeStandardRoleDraft, emptyStandardRoleDraft, type StandardRolePolicyDraft } from '../../shared/models/standard-role-policy';
@@ -115,9 +115,10 @@ export function manageAccess(senderId:number, request:AccessRequest):AccessRevie
     if (authority !== 'COMPANY_OWNER' && authority !== 'COMPANY_ADMIN') throw new Error('Access denied.');
     const policy = live ?? decodeStandardRoleDraft(doc.reviewedAccess ?? emptyStandardRoleDraft(),accessRights);
     const review = createHash('sha256').update(JSON.stringify([id,doc,rows])).digest('hex');
-    const state:AccessReview = {reviewed:doc.reviewedRoles ?? [],active:!!live,policy,review,disabled:doc.disabled ?? [],accounts:rows.map(r=>({
+    const state:AccessReview = {ownerEnrollmentAvailable: !live && authority === 'COMPANY_ADMIN' && !rows.some(r=>previousTemplate(r)==='COMPANY_OWNER'),reviewed:doc.reviewedRoles ?? [],active:!!live,policy,review,disabled:doc.disabled ?? [],accounts:rows.map(r=>({
       userId:r.userId,username:r.username,role:r.standardRoleId,previous:r.customName ?? previousTemplate(r),administrative:r.role==='ADMIN'}))};
     if (request?.action==='review') return state;
+    if (request?.action==='enrollOwner') throw new Error('Use the locally confirmed owner enrollment flow.');
     if (!request || request.expectedRevision!==policy.revision || policy.revision>=Number.MAX_SAFE_INTEGER) throw new Error('Reload the changed policy.');
     const next = {...policy,revision:policy.revision+1};
     if (request.action==='save') {
@@ -154,4 +155,26 @@ export function orderAccessScope(user: User, write = false) {
   const existing = resolveSalesOrderScope(user);
   if (!user.standardRole || liveRights(user)?.includes(write ? 'salesOrders.modifyAll' : 'salesOrders.viewAll')) return existing;
   return {...existing, ownerUserIds:[user.userId]};
+}
+
+/** Legacy ownerless companies only. Called after a native local confirmation; re-authenticates the current administrator.
+ * Existing owner accounts (including inactive owners) prevent enrollment. No automatic promotion on login or migration.
+ */
+export function enrollLegacyCompanyOwner(senderId:number,password:unknown): void {
+  const user=getDmsSession(senderId).user;
+  if (!user || user.role!=='ADMIN' || user.roleTemplate!=='COMPANY_ADMIN' || user.mustChangePassword || user.customRoleId) throw new Error('Existing company administrator required.');
+  if (activePolicy() || accounts().some(r=>previousTemplate(r)==='COMPANY_OWNER')) throw new Error('An owner already exists or the policy is active.');
+  const verified=loginCompany(senderId,user.username,password).user;
+  if (!verified || verified.userId!==user.userId || verified.roleTemplate!=='COMPANY_ADMIN' || verified.mustChangePassword || verified.customRoleId) throw new Error('Administrator verification failed.');
+  const db=getDatabaseConnection();
+  db.transaction(()=>{
+    const {id,doc}=company();
+    const rows=accounts();
+    const row=rows.find(r=>r.userId===user.userId);
+    if (!id || activePolicy(doc) || rows.some(r=>previousTemplate(r)==='COMPANY_OWNER') || !row?.isActive || row.mustChangePassword || row.role!=='ADMIN' || row.customRoleId || previousTemplate(row)!=='COMPANY_ADMIN') throw new Error('Owner enrollment is unavailable.');
+    db.prepare('UPDATE DmsUser SET profile=? WHERE userId=?').run(JSON.stringify({...JSON.parse(row.profile??'{}'),roleTemplate:'COMPANY_OWNER'}),row.userId);
+    db.prepare("UPDATE DmsUser SET standardRoleId='COMPANY_OWNER' WHERE userId=?").run(row.userId);
+    db.prepare('INSERT INTO DmsSecurityEvent(shopId,actorUserId,action,entity,details,occurredAt) VALUES(?,?,?,?,?,?)').run(id,row.userId,'LEGACY_OWNER_ENROLLED',row.userId,JSON.stringify({previous:'COMPANY_ADMIN',current:'COMPANY_OWNER'}),new Date().toISOString());
+  }).immediate();
+  invalidateCompanyPolicySessions();
 }
