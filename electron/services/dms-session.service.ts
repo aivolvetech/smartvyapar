@@ -1,3 +1,4 @@
+import { proposedStandardRole } from '../../shared/models/standard-role-migration';
 import { assertOwnerAccountAdministration } from '../../shared/models/owner-account-authorization';
 import { DELEGATABLE_CAPABILITIES, ROLE_TEMPLATES, templateCapabilities, type Capability } from '../../shared/models/feature-control';
 import type Database from 'better-sqlite3-multiple-ciphers';
@@ -118,7 +119,7 @@ export function loginCompany(senderId: number, username: unknown, password: unkn
   }
   const defaultVisibility = roleTemplate === 'SALESPERSON' ? 'OWN' : roleTemplate === 'SALES_MANAGER' ? 'TEAM' : 'COMPANY';
   sessions.set(senderId, { database: getDatabaseConnection(), user: {
-    username: row.username, userId: row.userId, roleTemplate, customRoleId: row.customRoleId, customRoleName: row.customRoleName ?? undefined, role: row.role,
+    username: row.username, userId: row.userId, roleTemplate, proposedStandardRole: proposedStandardRole(roleTemplate, row.customRoleId), customRoleId: row.customRoleId, customRoleName: row.customRoleName ?? undefined, role: row.role,
     assignedBankAccountsOnly: row.role !== 'ADMIN' && profile.assignedBankAccountsOnly === true,
     assignedStockLocationsOnly: row.role !== 'ADMIN' && profile.assignedStockLocationsOnly === true,
     salesOrderVisibility: row.role === 'ORDER_CREATION' || (row.role === 'BANKING' && row.customRoleId)
