@@ -1,3 +1,4 @@
+import { invalidateMatchingSessions } from '../../shared/models/session-invalidation';
 import { proposedStandardRole, STANDARD_ROLES, type StandardRoleId } from '../../shared/models/standard-role-migration';
 import { assertOwnerAccountAdministration } from '../../shared/models/owner-account-authorization';
 import { DELEGATABLE_CAPABILITIES, ROLE_TEMPLATES, templateCapabilities, type Capability } from '../../shared/models/feature-control';
@@ -435,4 +436,10 @@ export function invalidateCustomRoleSessions(roleId: string): void {
   for (const [senderId, entry] of sessions) {
     if (entry.user.customRoleId === roleId) logoutCompany(senderId);
   }
+}
+
+/** Invalidate sessions only for the active company database after a committed policy change. */
+export function invalidateCompanyPolicySessions(): void {
+  const db = getDatabaseConnection();
+  invalidateMatchingSessions(sessions, entry => entry.database === db, logoutCompany);
 }
