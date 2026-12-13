@@ -343,6 +343,13 @@ export default function DmsUsersModule({
   async function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const role = formBaseRole;
+    if (formCustomRoleId) {
+      const selected = customRoleMap.get(formCustomRoleId);
+      if (!selected || !selected.isActive || selected.baseRole === 'ADMIN' || selected.baseRole !== role || (selected.templateId ?? selected.baseRole) !== formTemplate) {
+        setError('Select an active custom role with a matching base template.');
+        return;
+      }
+    }
     const profile: DmsUserProfile = {
       ...formProfile,
       roleTemplate: formTemplate,
@@ -681,36 +688,44 @@ export default function DmsUsersModule({
 
             <FormSection title="Role & Custom Role Assignment">
               <FormGrid columns={2}>
-                <FormField label="Role Template" required htmlFor="modal-user-role">
+                <FormField label="Role Template" required htmlFor="modal-user-role" hint="Select a standard template or an active custom role. Custom roles automatically use their saved base template.">
                   <Select
                     id="modal-user-role"
-                    value={formTemplate}
+                    value={formCustomRoleId ? 'custom:' + formCustomRoleId : 'standard:' + formTemplate}
                     disabled={busy || Boolean(editingUser && currentUsername && editingUser.username.toLowerCase() === currentUsername.toLowerCase())}
                     onChange={(e) => {
-                      const nextTemplate = e.target.value as RoleTemplateId;
-                      setFormTemplate(nextTemplate);
-                      setFormCustomRoleId('');
+                      const value = e.target.value;
+                      if (value.startsWith('custom:')) {
+                        const role = customRoleMap.get(value.slice(7));
+                        if (!role || !role.isActive || role.baseRole === 'ADMIN') return;
+                        const template = role.templateId ?? role.baseRole;
+                        if (ROLE_TEMPLATES[template]?.baseRole !== role.baseRole) return;
+                        setFormTemplate(template);
+                        setFormCustomRoleId(role.id);
+                      } else if (value.startsWith('standard:')) {
+                        const template = value.slice(9) as RoleTemplateId;
+                        if (!Object.hasOwn(ROLE_TEMPLATES, template)) return;
+                        setFormTemplate(template);
+                        setFormCustomRoleId('');
+                      }
                     }}
                   >
-                    {Object.entries(ROLE_TEMPLATES).map(([key, def]) => (
-                      <option key={key} value={key}>{def.label}</option>
-                    ))}
+                    <optgroup label="Standard Role Templates">
+                      {Object.entries(ROLE_TEMPLATES).map(([key, def]) => (
+                        <option key={key} value={'standard:' + key}>{def.label}</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Custom Role Templates">
+                      {customRoles.filter(r => r.isActive && r.baseRole !== 'ADMIN' && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole).map(r => (
+                        <option key={r.id} value={'custom:' + r.id}>{r.name} — {ROLE_TEMPLATES[r.templateId ?? r.baseRole].label}</option>
+                      ))}
+                      {formCustomRoleId && !customRoles.some(r => r.id === formCustomRoleId && r.isActive && r.baseRole !== 'ADMIN' && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole) &&
+                        <option value={'custom:' + formCustomRoleId} disabled>{customRoleMap.get(formCustomRoleId)?.name ?? 'Assigned custom role'} (unavailable — select an active role)</option>}
+                    </optgroup>
                   </Select>
                 </FormField>
-                <FormField label="Custom Role" htmlFor="modal-user-custom-role" hint="Optional cross-module or tailored role.">
-                  <Select
-                    id="modal-user-custom-role"
-                    value={formCustomRoleId}
-                    disabled={busy || formBaseRole === 'ADMIN'}
-                    onChange={(e) => setFormCustomRoleId(e.target.value)}
-                  >
-                    <option value="">Use standard template permissions</option>
-                    {customRoles
-                      .filter((r) => (r.templateId ?? r.baseRole) === formTemplate && (r.isActive || r.id === formCustomRoleId))
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>{r.name}</option>
-                      ))}
-                  </Select>
+                <FormField label="Base Role">
+                  <div className="sv-section-sub">{ROLE_TEMPLATES[formTemplate].label} · {ROLE_LABELS[formBaseRole]}</div>
                 </FormField>
                 <FormField label="Reporting Manager" htmlFor="modal-user-manager">
                   <Select
