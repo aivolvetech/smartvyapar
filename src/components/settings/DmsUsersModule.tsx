@@ -345,7 +345,7 @@ export default function DmsUsersModule({
     const role = formBaseRole;
     if (formCustomRoleId) {
       const selected = customRoleMap.get(formCustomRoleId);
-      if (!selected || !selected.isActive || selected.baseRole === 'ADMIN' || selected.baseRole !== role || (selected.templateId ?? selected.baseRole) !== formTemplate) {
+      if (!selected || !selected.isActive || selected.baseRole !== role || (selected.templateId ?? selected.baseRole) !== formTemplate) {
         setError('Select an active custom role with a matching base template.');
         return;
       }
@@ -697,7 +697,7 @@ export default function DmsUsersModule({
                       const value = e.target.value;
                       if (value.startsWith('custom:')) {
                         const role = customRoleMap.get(value.slice(7));
-                        if (!role || !role.isActive || role.baseRole === 'ADMIN') return;
+                        if (!role || !role.isActive) return;
                         const template = role.templateId ?? role.baseRole;
                         if (ROLE_TEMPLATES[template]?.baseRole !== role.baseRole) return;
                         setFormTemplate(template);
@@ -716,10 +716,10 @@ export default function DmsUsersModule({
                       ))}
                     </optgroup>
                     <optgroup label="Custom Role Templates">
-                      {customRoles.filter(r => r.isActive && r.baseRole !== 'ADMIN' && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole).map(r => (
+                      {customRoles.filter(r => r.isActive && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole).map(r => (
                         <option key={r.id} value={'custom:' + r.id}>{r.name} — {ROLE_TEMPLATES[r.templateId ?? r.baseRole].label}</option>
                       ))}
-                      {formCustomRoleId && !customRoles.some(r => r.id === formCustomRoleId && r.isActive && r.baseRole !== 'ADMIN' && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole) &&
+                      {formCustomRoleId && !customRoles.some(r => r.id === formCustomRoleId && r.isActive && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole) &&
                         <option value={'custom:' + formCustomRoleId} disabled>{customRoleMap.get(formCustomRoleId)?.name ?? 'Assigned custom role'} (unavailable — select an active role)</option>}
                     </optgroup>
                   </Select>
