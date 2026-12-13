@@ -1,3 +1,4 @@
+import { recoverDemoOwner } from '../services/demo-owner-recovery.service';
 import { SalesOrderService } from '../services/sales-order.service';
 import { InventoryService } from '../services/inventory.service';
 import { getDatabaseConnection } from '../database/database-connection';
@@ -75,6 +76,18 @@ export function registerDmsSessionIpc() {
   });
   handleBusinessIpc(IPC_CHANNELS.DMS_ACCESS, async (event, request: import('../../shared/models/live-access').AccessRequest) => {
     try {
+      if (request?.action==='recoverDemoOwner') {
+        const review=manageAccess(event.sender.id,{action:'review'});
+        if (!review.demoOwnerRecoveryAvailable || review.ownerUsername!==request.username) throw Error('Demo owner recovery is unavailable.');
+        const user=getDmsSession(event.sender.id).user;
+        const db=getDatabaseConnection();
+        const window=BrowserWindow.fromWebContents(event.sender);
+        if (!window || !user) throw Error('Open the demo company settings window.');
+        const confirmation=await dialog.showMessageBox(window,{type:'warning',title:'Recover demo owner',message:'Reset the existing demo owner password?',detail:'This is only for the isolated Distributor Demo. All company sessions will end. The owner must change the temporary password.',buttons:['Cancel','Recover demo owner'],defaultId:0,cancelId:0});
+        if (confirmation.response!==1 || event.sender.isDestroyed() || !isTrustedSender(event) || getDatabaseConnection()!==db || getDmsSession(event.sender.id).user!==user) throw Error('Recovery cancelled.');
+        recoverDemoOwner(event.sender.id,request.username,request.administratorPassword,request.password);
+        return {success:true,data:review};
+      }
       if (request?.action==='enrollOwner') {
         const review=manageAccess(event.sender.id,{action:'review'});
         if (!review.ownerEnrollmentAvailable) throw Error('Owner enrollment is unavailable.');

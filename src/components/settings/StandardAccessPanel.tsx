@@ -13,6 +13,10 @@ export default function StandardAccessPanel({logout,mode='roles'}:{logout?:()=>v
   const [state,setState]=useState<AccessReview>();
   const [owner,setOwner]=useState(false);
   const [password,setPassword]=useState('');
+  const [demoRecovery,setDemoRecovery]=useState(false);
+  const [adminPassword,setAdminPassword]=useState('');
+  const [newPassword,setNewPassword]=useState('');
+  const [confirmPassword,setConfirmPassword]=useState('');
   const [target,select]=useState<StandardRoleId>('BRANCH_SALES_USER');
   const [rights,setRights]=useState<readonly Capability[]>([]);
   const [disabled,setDisabled]=useState<FeatureId[]>([]);
@@ -24,7 +28,7 @@ export default function StandardAccessPanel({logout,mode='roles'}:{logout?:()=>v
     try {
       const result=await window.smartVyapar.standardAccess(request);
       if (!result.success || !result.data) throw Error(result.error || 'Access review failed');
-      if (request.action==='enrollOwner' || request.action==='activate' || (request.action!=='review' && result.data.active)) {
+      if (request.action==='recoverDemoOwner' || request.action==='enrollOwner' || request.action==='activate' || (request.action!=='review' && result.data.active)) {
         setPassword('');
         logout?.();
         return;
@@ -71,6 +75,17 @@ export default function StandardAccessPanel({logout,mode='roles'}:{logout?:()=>v
         <button className="sv-btn sv-btn-primary" disabled={!password} onClick={()=>{const current=password;setPassword('');void submit({action:'enrollOwner',password:current});}}>Enroll owner and sign out</button>
       </div>}
       {!state.active && !owner && !state.ownerEnrollmentAvailable && <p>Sign in as Company Owner {state.ownerUsername ? `(${state.ownerUsername})` : '(contact your company owner)'} to review the protected management templates and activate the policy.</p>}
+      {!state.active && !owner && state.demoOwnerRecoveryAvailable && state.ownerUsername && <div style={{margin:'12px 0'}}>
+        <Button variant="secondary" onClick={()=>setDemoRecovery(v=>!v)}>Recover demo owner password</Button>
+        {demoRecovery && <div style={{display:'grid',gap:8,maxWidth:420,marginTop:12}}>
+          <p>Distributor Demo only. Re-enter your administrator password and choose a temporary password for {state.ownerUsername}.</p>
+          <input aria-label="Administrator current password" type="password" autoComplete="current-password" value={adminPassword} onChange={e=>setAdminPassword(e.target.value)}/>
+          <input aria-label="Owner temporary password" type="password" autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)}/>
+          <input aria-label="Confirm owner temporary password" type="password" autoComplete="new-password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/>
+          <Button variant="primary" disabled={!adminPassword || newPassword.length<12 || newPassword.length>200 || newPassword!==confirmPassword}
+            onClick={()=>{const request:AccessRequest={action:'recoverDemoOwner',username:state.ownerUsername!,administratorPassword:adminPassword,password:newPassword};setAdminPassword('');setNewPassword('');setConfirmPassword('');void submit(request);}}>Recover and sign out</Button>
+        </div>}
+      </div>}
       {mode==='roles' && <><div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',margin:'12px 0'}}><Select style={{width:300,maxWidth:'100%'}} aria-label="Permission role" value={target} onChange={e=>{
         const role=e.target.value as StandardRoleId;
         select(role); setRights(state.policy.grants[role]); setMessage('');

@@ -18,6 +18,7 @@ const tests = [
   ['test-standard-operational-authorization', false],
   ['test-live-access', true],
   ['test-migration-role-options', false],
+  ['test-demo-owner-recovery', false],
 ];
 let passed = 0;
 for (const [name, native] of tests) {

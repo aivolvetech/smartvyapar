@@ -1,3 +1,4 @@
+import { demoOwnerRecoveryAvailable } from './demo-owner-recovery.service';
 ﻿import { createHash } from 'node:crypto';
 import { getDatabaseConnection } from '../database/database-connection';
 import { resolveSalesOrderScope } from './sales-order-scope.service';
@@ -115,10 +116,10 @@ export function manageAccess(senderId:number, request:AccessRequest):AccessRevie
     if (authority !== 'COMPANY_OWNER' && authority !== 'COMPANY_ADMIN') throw new Error('Access denied.');
     const policy = live ?? decodeStandardRoleDraft(doc.reviewedAccess ?? emptyStandardRoleDraft(),accessRights);
     const review = createHash('sha256').update(JSON.stringify([id,doc,rows])).digest('hex');
-    const state:AccessReview = {ownerUsername:rows.find(r=>r.isActive && previousTemplate(r)==='COMPANY_OWNER')?.username,ownerEnrollmentAvailable: !live && authority === 'COMPANY_ADMIN' && !rows.some(r=>previousTemplate(r)==='COMPANY_OWNER'),reviewed:doc.reviewedRoles ?? [],active:!!live,policy,review,disabled:doc.disabled ?? [],accounts:rows.map(r=>({
+    const state:AccessReview = {demoOwnerRecoveryAvailable:demoOwnerRecoveryAvailable(actor),ownerUsername:rows.find(r=>r.isActive && previousTemplate(r)==='COMPANY_OWNER')?.username,ownerEnrollmentAvailable: !live && authority === 'COMPANY_ADMIN' && !rows.some(r=>previousTemplate(r)==='COMPANY_OWNER'),reviewed:doc.reviewedRoles ?? [],active:!!live,policy,review,disabled:doc.disabled ?? [],accounts:rows.map(r=>({
       userId:r.userId,username:r.username,role:r.standardRoleId,previous:r.customName ?? previousTemplate(r),administrative:r.role==='ADMIN'}))};
     if (request?.action==='review') return state;
-    if (request?.action==='enrollOwner') throw new Error('Use the locally confirmed owner enrollment flow.');
+    if (request?.action==='enrollOwner' || request?.action==='recoverDemoOwner') throw new Error('Use the locally confirmed owner enrollment flow.');
     if (!request || request.expectedRevision!==policy.revision || policy.revision>=Number.MAX_SAFE_INTEGER) throw new Error('Reload the changed policy.');
     const next = {...policy,revision:policy.revision+1};
     if (request.action==='save') {

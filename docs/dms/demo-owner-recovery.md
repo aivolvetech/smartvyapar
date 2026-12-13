@@ -1,0 +1,2 @@
+# Demo owner recovery
+Explicitly limited to packaged Distributor Demo, dedicated realpath workspace, pre-activation policy and authenticated Company Admin reauthentication. Native confirmation, transactional password reset, audit, mandatory password change and session invalidation. Normal production owner reset stays protected. No independent production recovery credential has been provisioned. Windows native and packaged tests pending; unit eligibility regression added.

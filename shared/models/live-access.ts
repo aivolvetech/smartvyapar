@@ -13,7 +13,7 @@ export const accessRights: Capability[] = [
   'companyProfile.create', 'companyWorkspace.create', 'creditNotes.create', 'creditNotes.post', 'creditNotes.reverse',
   'debitNotes.create', 'debitNotes.post', 'debitNotes.reverse',
 ];
-export type AccessRequest = { action: 'review' } | {action:'enrollOwner'; password:string} | {
+export type AccessRequest = { action: 'review' } | {action:'enrollOwner'; password:string} | {action:'recoverDemoOwner'; username:string; administratorPassword:string; password:string} | {
   action: 'activate'; expectedRevision: number; review: string; assignments: Record<string, StandardRoleId>;
 } | {action:'save'; target:StandardRoleId; permissions:Capability[]; expectedRevision:number}
   | {action:'modules'; disabled:FeatureId[]; expectedRevision:number};
@@ -21,6 +21,7 @@ export interface AccessReview {
   active: boolean;
   ownerEnrollmentAvailable?: boolean;
   ownerUsername?: string;
+  demoOwnerRecoveryAvailable?: boolean;
   reviewed: StandardRoleId[];
   policy: StandardRolePolicyDraft;
   disabled: FeatureId[];
