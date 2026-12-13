@@ -1,3 +1,4 @@
+import { stageUserStandardRole } from '../database/repositories/standard-role-assignment.repository';
 import { invalidateMatchingSessions } from '../../shared/models/session-invalidation';
 import { proposedStandardRole, STANDARD_ROLES, type StandardRoleId } from '../../shared/models/standard-role-migration';
 import { assertOwnerAccountAdministration } from '../../shared/models/owner-account-authorization';
@@ -253,6 +254,10 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
           throw new Error('Unknown user action.');
         }
       }
+      if (action === 'create' || action === 'update') {
+        const staged = db.prepare('SELECT userId FROM DmsUser WHERE username = ?').get(username) as {userId:string};
+        stageUserStandardRole(db, staged.userId);
+      }
       const shop = db.prepare('SELECT id FROM Shop LIMIT 1').get() as { id: string } | undefined;
       if (shop) {
         const target = db.prepare('SELECT userId, role, customRoleId, isActive, defaultBranchId, managerId, deniedPermissions FROM DmsUser WHERE username = ?')
@@ -428,6 +433,8 @@ export function setupCompanyAdministrator(senderId: number, username: unknown, p
     createLocalShopAdministrator(db, { username, password });
     db.prepare('UPDATE DmsUser SET profile = ? WHERE username = ?')
       .run(JSON.stringify({ roleTemplate: 'COMPANY_OWNER' }), username.trim().toLowerCase());
+    const enrolled = db.prepare('SELECT userId FROM DmsUser WHERE username = ?').get(username.trim().toLowerCase()) as {userId:string};
+    stageUserStandardRole(db, enrolled.userId);
   }).immediate();
   return loginCompany(senderId, username, password);
 }

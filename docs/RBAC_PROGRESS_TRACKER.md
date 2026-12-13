@@ -39,3 +39,7 @@ Updated: 13 December 2026. Branch: feature/five-role-access-replacement. Verifie
 
 ## Update protocol
 For each batch record date, scope, files/commits, exact commands, environment, pass/fail/blocked counts, actual exit codes if captured, fixture cleanup, unresolved issues and next gate. Record failures before fixes; do not invent results. Preserve prior evidence.
+
+## Phase 4C follow-up batch
+- Implemented staged role assignment synchronization for managed user creation/update and initial owner enrollment, with native in-memory fixture regression. New test and full typecheck not executed in this environment. Last verified baseline remains 0b01be3 (8/8).
+- This is not live authorization activation. All ADMIN bypass removal, explicit reconciliation, full fresh/upgrade/E2E and scope enforcement remain pending. Release HOLD.
