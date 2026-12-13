@@ -20,6 +20,7 @@ export type AccessRequest = { action: 'review' } | {action:'enrollOwner'; passwo
 export interface AccessReview {
   active: boolean;
   ownerEnrollmentAvailable?: boolean;
+  ownerUsername?: string;
   reviewed: StandardRoleId[];
   policy: StandardRolePolicyDraft;
   disabled: FeatureId[];

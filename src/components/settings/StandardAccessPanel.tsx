@@ -1,4 +1,5 @@
 ﻿import { useEffect, useState } from 'react';
+import { Button, Select } from '../ui';
 import { STANDARD_ROLES, type StandardRoleId } from '../../../shared/models/standard-role-migration';
 import { standardPermissionRows } from '../../../shared/models/standard-role-permissions';
 import { ACTION_LABELS, FEATURE_REGISTRY, type Capability, type FeatureId } from '../../../shared/models/feature-control';
@@ -8,7 +9,7 @@ const roles = Object.keys(STANDARD_ROLES) as StandardRoleId[];
 const columns = {read:'Read',create:'Create',edit:'Edit',delete:'Delete',viewAll:'View All',modifyAll:'Modify All',additional:'Additional actions'};
 const modules = [...new Set(accessRights.map(c=>c.split('.')[0] as FeatureId))].filter(f=>!['branches','companyProfile','companyWorkspace'].includes(f));
 
-export default function StandardAccessPanel({logout}:{logout?:()=>void}) {
+export default function StandardAccessPanel({logout,mode='roles'}:{logout?:()=>void;mode?:'roles'|'modules'}) {
   const [state,setState]=useState<AccessReview>();
   const [owner,setOwner]=useState(false);
   const [password,setPassword]=useState('');
@@ -58,45 +59,46 @@ export default function StandardAccessPanel({logout}:{logout?:()=>void}) {
     setRights([...next]);
   }
   return <section className="sv-card" style={{padding:18,overflow:'auto'}}>
-    <h2>Role permissions</h2>
+    <h2>{mode==='roles'?'Role permissions':'Company module access'}</h2>
     <p role="status">{message}</p>
-    <button disabled={busy} onClick={()=>submit({action:'review'})}>Reload saved permissions</button>
+    <Button variant="secondary" size="sm" disabled={busy} onClick={()=>submit({action:'review'})}>Reload saved permissions</Button>
     {state && <fieldset disabled={busy} style={{border:0,minWidth:0}}>
-      <p>{state.active?'Live changes sign everyone out.':'Five-role setup: review and save all five templates, assign existing users, then activate. New user creation and role editing are available after activation.'} Revision {expectedRevision}</p>
+      <p>{state.active?'Live changes sign everyone out.':'Five-role setup: review and save all five templates, assign existing users, then activate. Existing users retain legacy access until activation.'} Revision {expectedRevision}</p>
       {!state.active && <p><strong>{state.reviewed.length}/5 roles reviewed.</strong> {owner?'Review the user assignments below.':'Company Owner approval is required.'}</p>}
       {!state.active && !owner && state.ownerEnrollmentAvailable && <div className="sv-card" style={{padding:12,marginBottom:12}}>
         <h3>Enroll the first Company Owner</h3><p>This legacy company has no owner account. An authorized existing administrator may enroll their own account after password verification and local confirmation. Existing users and business data are preserved.</p>
         <input aria-label="Current administrator password" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/>
         <button className="sv-btn sv-btn-primary" disabled={!password} onClick={()=>{const current=password;setPassword('');void submit({action:'enrollOwner',password:current});}}>Enroll owner and sign out</button>
       </div>}
-      {!state.active && !owner && !state.ownerEnrollmentAvailable && <p>Sign in as the existing Company Owner to activate the reviewed role policy.</p>}
-      <select aria-label="Permission role" value={target} onChange={e=>{
+      {!state.active && !owner && !state.ownerEnrollmentAvailable && <p>Sign in as Company Owner {state.ownerUsername ? `(${state.ownerUsername})` : '(contact your company owner)'} to review the protected management templates and activate the policy.</p>}
+      {mode==='roles' && <><div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',margin:'12px 0'}}><Select style={{width:300,maxWidth:'100%'}} aria-label="Permission role" value={target} onChange={e=>{
         const role=e.target.value as StandardRoleId;
         select(role); setRights(state.policy.grants[role]); setMessage('');
-      }}>{roles.map(r=><option key={r} value={r}>{STANDARD_ROLES[r]}{!state.active && state.reviewed.includes(r)?' (reviewed)':''}</option>)}</select>
-      <fieldset disabled={!owner && isManagement(target)} style={{border:0,overflowX:'auto'}}>
-        <table className="sv-table"><thead><tr><th>Module</th>{Object.values(columns).map(c=><th key={c}>{c}</th>)}</tr></thead>
+      }}>{roles.map(r=><option key={r} value={r}>{STANDARD_ROLES[r]}{!state.active && state.reviewed.includes(r)?' (reviewed)':''}</option>)}</Select>{!owner && isManagement(target) && <span className="sv-section-sub">Owner-managed template (read only). Select a branch role to edit.</span>}</div>
+      <fieldset disabled={!owner && isManagement(target)} style={{border:0,minWidth:0,padding:0}}><div style={{maxHeight:420,overflow:'auto',border:'1px solid #E2E8F0',borderRadius:8}}>
+        <table className="sv-table" style={{minWidth:850}}><thead style={{position:'sticky',top:0,zIndex:1,background:'#F8FAFC'}}><tr><th>Module</th>{Object.values(columns).map(c=><th key={c}>{c}</th>)}</tr></thead>
           <tbody>{standardPermissionRows(supported,rights).map(({feature,cells})=><tr key={feature}>
             <th>{FEATURE_REGISTRY[feature]}</th>{Object.keys(columns).map(col=><td key={col}>
               {cells.filter(c=>c.column===col).map(({capability:c,checked})=><label key={c} style={{display:'inline-block',margin:4}}>
                 <input aria-label={c} type="checkbox" checked={checked} onChange={e=>toggle(c,e.target.checked)}/>
                 {col==='additional' && (ACTION_LABELS[c.split('.')[1]] ?? c.split('.')[1])}
               </label>)}
-            </td>)}</tr>)}</tbody></table>
-        <button className="sv-btn sv-btn-primary" onClick={()=>submit({action:'save',target,permissions:[...rights],expectedRevision})}>Save role permissions</button>
-      </fieldset>
-      {state.active && <details><summary>Company modules</summary>
+            </td>)}</tr>)}</tbody></table></div>
+        <div style={{display:'flex',justifyContent:'flex-end',marginTop:12}}><Button variant="primary" disabled={!owner && isManagement(target)} onClick={()=>submit({action:'save',target,permissions:[...rights],expectedRevision})}>Save role permissions</Button></div>
+      </fieldset></>}
+      {mode==='modules' && !state.active && <p>Complete the role review and activation first. Existing company module settings are unchanged.</p>}
+      {mode==='modules' && state.active && <div><h3>Enabled modules</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:10}}>
         {modules.map(f=><label key={f} style={{display:'block'}}><input type="checkbox" checked={!disabled.includes(f)}
           onChange={e=>setDisabled(e.target.checked?disabled.filter(x=>x!==f):[...disabled,f])}/>{FEATURE_REGISTRY[f]}</label>)}
-        <button onClick={()=>submit({action:'modules',disabled,expectedRevision})}>Save modules and sign out</button>
-      </details>}
-      {!state.active && owner && <details open><summary>Review all users and activate</summary>
+        </div><Button variant="primary" onClick={()=>submit({action:'modules',disabled,expectedRevision})}>Save modules and sign out</Button>
+      </div>}
+      {mode==='roles' && !state.active && owner && <details open><summary>Review all users and activate</summary>
         <p>Activation replaces legacy roles with the saved permissions and signs everyone out. Check each assignment before continuing.</p>
         {state.accounts.map(a=><label key={a.userId} style={{display:'block'}}>{a.username} ({a.previous}){' '}
-          <select value={assignments[a.userId]??''} onChange={e=>assign({...assignments,[a.userId]:e.target.value as StandardRoleId})}>
+          <Select style={{width:260,maxWidth:'100%',margin:'4px 0'}} value={assignments[a.userId]??''} onChange={e=>assign({...assignments,[a.userId]:e.target.value as StandardRoleId})}>
             <option disabled value="">Select role</option>
             {migrationRoleOptions(a).map(r=><option key={r} value={r}>{STANDARD_ROLES[r]}</option>)}
-          </select></label>)}
+          </Select></label>)}
         <button disabled={state.reviewed.length!==5 || state.accounts.some(a=>!migrationRoleOptions(a).includes(assignments[a.userId]))}
           onClick={()=>{if(window.confirm('Activate saved roles and end all sessions?')) void submit({action:'activate',assignments,review:state.review,expectedRevision});}}>Activate five roles</button>
       </details>}

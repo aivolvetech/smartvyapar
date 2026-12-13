@@ -101,8 +101,8 @@ export default function DmsUsersModule({
   onSessionInvalidated?: () => void;
 }) {
   const roleFor = (template:RoleTemplateId) => (Object.keys(storageTemplate) as StandardRoleId[]).find(r=>storageTemplate[r]===template);
-  const labelFor = (template:RoleTemplateId) => standardRole && roleFor(template) ? STANDARD_ROLES[roleFor(template)!] : ROLE_TEMPLATES[template]?.label;
-  const templates = Object.entries(ROLE_TEMPLATES).filter(([id])=>!standardRole || roleFor(id as RoleTemplateId));
+  const labelFor = (template:RoleTemplateId) => roleFor(template) ? STANDARD_ROLES[roleFor(template)!] : ROLE_TEMPLATES[template]?.label;
+  const templates = Object.entries(ROLE_TEMPLATES).filter(([id])=>roleFor(id as RoleTemplateId));
   const [users, setUsers] = useState<DmsUserSummary[]>([]);
   const [customRoles, setCustomRoles] = useState<CustomDmsRole[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -124,6 +124,7 @@ export default function DmsUsersModule({
 
   // Create / Edit modal state
   const [formOpen, setFormOpen] = useState(false);
+  const [accessTab,setAccessTab]=useState<'users'|'roles'|'modules'>('users');
   const [editingUser, setEditingUser] = useState<DmsUserSummary | null>(null);
   const [formTemplate, setFormTemplate] = useState<RoleTemplateId>('ORDER_CREATION');
   const [formCustomRoleId, setFormCustomRoleId] = useState<string>('');
@@ -282,12 +283,11 @@ export default function DmsUsersModule({
   }, [users, search, statusFilter, roleFilter, branchFilter]);
 
   function openCreateModal() {
-    if (!standardRole) return;
     setError('');
     setEditingUser(null);
     setFormUsername('');
     setFormPassword('');
-    setFormTemplate(standardRole?'SALESPERSON':'ORDER_CREATION');
+    setFormTemplate('SALESPERSON');
     setFormCustomRoleId('');
     setFormManagerId('');
     setFormBranchIds([]);
@@ -296,7 +296,7 @@ export default function DmsUsersModule({
     setFormAssignedLocationsOnly(false);
     setFormBankAccountIds([]);
     setFormAssignedAccountsOnly(false);
-    setFormOrderVisibility(standardRole?'OWN':'COMPANY');
+    setFormOrderVisibility('OWN');
     setFormCustomerCodes([]);
     setCustomerSearch('');
     setCustomerPage(1);
@@ -309,7 +309,6 @@ export default function DmsUsersModule({
   }
 
   function openEditModal(target: DmsUserSummary) {
-    if (!standardRole) return;
     setError('');
     const template = getTemplateForUser(target);
     setEditingUser(target);
@@ -530,7 +529,7 @@ export default function DmsUsersModule({
               <Button variant="secondary" onClick={() => openReset(detailUser)}>
                 <KeyRound size={15} /> Reset Password
               </Button>
-              <Button variant="primary" disabled={!standardRole} onClick={() => openEditModal(detailUser)}>
+              <Button variant="primary" onClick={() => openEditModal(detailUser)}>
                 <Edit3 size={15} /> Edit User
               </Button>
             </>
@@ -726,9 +725,10 @@ export default function DmsUsersModule({
                       {templates.map(([key]) => (
                         <option key={key} value={'standard:' + key}>{labelFor(key as RoleTemplateId)}</option>
                       ))}
+                      {!standardRole && editingUser && !formCustomRoleId && !roleFor(formTemplate) && <option value={'standard:'+formTemplate}>{ROLE_TEMPLATES[formTemplate].label} (existing legacy assignment)</option>}
                     </optgroup>
-                    {!standardRole && <optgroup label="Custom Role Templates">
-                      {customRoles.filter(r => r.isActive && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole).map(r => (
+                    {!standardRole && editingUser && formCustomRoleId && <optgroup label="Existing legacy assignment (migration pending)">
+                      {customRoles.filter(r => r.id===formCustomRoleId && r.isActive && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole).map(r => (
                         <option key={r.id} value={'custom:' + r.id}>{r.name} — {ROLE_TEMPLATES[r.templateId ?? r.baseRole].label}</option>
                       ))}
                       {formCustomRoleId && !customRoles.some(r => r.id === formCustomRoleId && r.isActive && ROLE_TEMPLATES[r.templateId ?? r.baseRole]?.baseRole === r.baseRole) &&
@@ -1077,7 +1077,7 @@ export default function DmsUsersModule({
         title="Users & Permissions"
         description="Manage company users, role templates, branch/location scope, and module access controls."
         actions={
-          <Button variant="primary" disabled={!standardRole} onClick={openCreateModal}>
+          <Button variant="primary" onClick={openCreateModal}>
             <Plus size={16} /> New User
           </Button>
         }
@@ -1105,13 +1105,19 @@ export default function DmsUsersModule({
         </div>
       )}
 
-      {!standardRole && <StandardAccessPanel logout={onSessionInvalidated}/>}
-
+      <div role="group" aria-label="User settings sections" style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+        <Button variant={accessTab==='users'?'primary':'secondary'} onClick={()=>setAccessTab('users')}>Users</Button>
+        <Button variant={accessTab==='roles'?'primary':'secondary'} onClick={()=>setAccessTab('roles')}>Role Permissions</Button>
+        <Button variant={accessTab==='modules'?'primary':'secondary'} onClick={()=>setAccessTab('modules')}>Module Access</Button>
+      </div>
+      {!standardRole && <p className="sv-section-sub">Five-role policy is not active yet. Existing permissions remain in effect. Complete the review in Role Permissions to activate the new templates.</p>}
+      {accessTab!=='users' && <StandardAccessPanel key={accessTab} mode={accessTab} logout={onSessionInvalidated}/>}
+      {accessTab==='users' && <>
       <SummaryGrid>
         <SummaryCard label="Total Users" value={summary.total} icon={<Users size={18} />} />
         <SummaryCard label="Active Users" value={summary.active} icon={<UserCheck size={18} />} />
         <SummaryCard label="Inactive Users" value={summary.inactive} icon={<UserMinus size={18} />} />
-        <SummaryCard label={standardRole?'Standard roles':'Custom Roles'} value={standardRole?5:customRoles.length} icon={<Shield size={18} />} />
+        <SummaryCard label="Standard Roles" value={5} icon={<Shield size={18} />} />
       </SummaryGrid>
 
       <PageSection title="Company Users">
@@ -1222,7 +1228,7 @@ export default function DmsUsersModule({
                       <Button size="sm" variant="secondary" onClick={() => setDetailUsername(u.username)} title="View user details">
                         <Eye size={14} /> View
                       </Button>
-                      <Button size="sm" variant="secondary" disabled={!standardRole} onClick={() => openEditModal(u)} title="Edit user">
+                      <Button size="sm" variant="secondary" onClick={() => openEditModal(u)} title="Edit user">
                         <Edit3 size={14} /> Edit
                       </Button>
                       <Button size="sm" variant="secondary" onClick={() => openReset(u)} title="Reset password">
@@ -1251,7 +1257,7 @@ export default function DmsUsersModule({
         </div>
       </PageSection>
 
-      {standardRole && <StandardAccessPanel logout={onSessionInvalidated}/>}
+      </>}
 
       {renderModals()}
     </PageLayout>

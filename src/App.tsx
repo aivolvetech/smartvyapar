@@ -1713,7 +1713,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
               : inventoryRoute && !branchContext ? 'Select an authorized branch to view stock.'
               : inventoryRoute ? 'Inventory and valuation access are required.'
               : 'This module is still Main Branch only. Select Main Branch to operate it.'} /> : <>
-          {!hasOwnHeader && (
+          {!hasOwnHeader && dmsRoute !== 'settings-users' && (
             <PageHeader
               group={routeMeta.group === 'Overview' ? undefined : routeMeta.group}
               title={routeMeta.label}
