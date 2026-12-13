@@ -1,3 +1,4 @@
+import { assertOwnerAccountAdministration } from '../../shared/models/owner-account-authorization';
 import { DELEGATABLE_CAPABILITIES, ROLE_TEMPLATES, templateCapabilities, type Capability } from '../../shared/models/feature-control';
 import type Database from 'better-sqlite3-multiple-ciphers';
 import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
@@ -151,6 +152,14 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
           ((action === 'create' || action === 'update') && ROLE_TEMPLATES[template].baseRole !== request.role))) {
         throw new Error('The role template does not match this account.');
       }
+      // Account administration is distinct from operational permissions.
+      // A company admin cannot promote an account to owner or change an existing owner.
+      const existingRole = exists ? db.prepare('SELECT role, profile FROM DmsUser WHERE userId = ?')
+        .get(exists.userId) as { role: DmsRole; profile: string | null } | undefined : undefined;
+      const existingTemplate = existingRole?.profile
+        ? (JSON.parse(existingRole.profile) as DmsUserProfile).roleTemplate
+        : undefined;
+      assertOwnerAccountAdministration(session.user!.roleTemplate, existingTemplate, template);
       const audit = db.prepare('INSERT INTO DmsUserEvent (username, actor, action) VALUES (?, ?, ?)');
       if (action === 'create') {
         if (exists) throw new Error('This username already exists.');
