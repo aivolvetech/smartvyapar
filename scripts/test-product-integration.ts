@@ -1,4 +1,5 @@
 import './mock-electron';
+import { createLocalShopAdministrator } from '../electron/services/dms-session.service';
 import { ProductDeleteService } from '../electron/services/product-delete.service';
 import type { DmsSession } from '../shared/models/dms-session';
 import fs from 'fs';
@@ -263,19 +264,24 @@ async function runTests() {
   }
 
   // Multi-book import: same product in two books, validation and atomic rollback.
-  const bookA=priceBookRepo.create({name:'Import Retail',code:'IMPORT-RETAIL'},'test-admin');
-  const bookB=priceBookRepo.create({name:'Import Wholesale',code:'IMPORT-WHOLESALE'},'test-admin');
+  createLocalShopAdministrator(db,{username:'price-test-admin',password:'PriceTestAdmin123!'});
+  const auditActor=db.prepare('SELECT userId FROM DmsUser WHERE username=?').get('price-test-admin') as {userId:string};
+  assert(!!auditActor?.userId,'Persisted price book audit actor exists');
+  const bookA=priceBookRepo.create({name:'Import Retail',code:'IMPORT-RETAIL'},auditActor.userId);
+  const bookB=priceBookRepo.create({name:'Import Wholesale',code:'IMPORT-WHOLESALE'},auditActor.userId);
   const day=new Date().toISOString().slice(0,10);
   const head='Price Book Code,Product Code,Selling Price,MRP,Effective From\n';
   const csv=head+'IMPORT-RETAIL,GOODS-1,80,120,'+day+'\nIMPORT-WHOLESALE,GOODS-1,70,120,'+day;
-  const checked=priceBookRepo.importCsv(bookA.id,csv,false,'test-admin');
+  const checked=priceBookRepo.importCsv(bookA.id,csv,false,auditActor.userId);
   assert(checked.valid&&checked.imported===0,'Multi-book preview is read-only');
-  const invalid=priceBookRepo.importCsv(bookA.id,csv+'\nUNKNOWN,GOODS-1,60,120,'+day,true,'test-admin');
+  const invalid=priceBookRepo.importCsv(bookA.id,csv+'\nUNKNOWN,GOODS-1,60,120,'+day,true,auditActor.userId);
   assert(!invalid.valid&&invalid.imported===0&&priceBookRepo.prices(bookA.id,'',1).items.length===0,'Invalid book prevents all inserts');
-  assert(priceBookRepo.importCsv(bookA.id,csv,true,'test-admin').imported===2,'Same item imported into two different books');
+  assert(priceBookRepo.importCsv(bookA.id,csv,true,auditActor.userId).imported===2,'Same item imported into two different books');
   assert(priceBookRepo.prices(bookA.id,'',1).items[0].sellingPrice===80&&priceBookRepo.prices(bookB.id,'',1).items[0].sellingPrice===70,'Correct price book tagging');
   assert(priceBookRepo.getDefault().id!==bookA.id,'Default book preserved');
-  assert(!priceBookRepo.importCsv(bookA.id,csv,true,'test-admin').valid,'Overlapping reimport rejected');
+  assert(!priceBookRepo.importCsv(bookA.id,csv,true,auditActor.userId).valid,'Overlapping reimport rejected');
+  const auditCount=db.prepare("SELECT COUNT(*) AS n FROM DmsSecurityEvent WHERE actorUserId=? AND action='PRICE_BOOK_ITEMS_IMPORTED'").get(auditActor.userId) as {n:number};
+  assert(auditCount.n===2,'Each imported book has a persisted actor audit entry');
   // 6. Search & Filters
   console.log('\nTesting: Normalized Search & Pagination...');
   // Exact barcode lookup
