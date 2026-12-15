@@ -43,8 +43,13 @@ export function registerProductIpc() {
     try{return {success:true,data:priceBooks.create(input,priceActor(event.sender.id,'priceBooks.create'))};}
     catch(e){return {success:false,error:e instanceof Error?e.message:'Could not create price book.'};}
   });
-  handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_IMPORT,(event,input)=>{
-    try{return {success:true,data:priceBooks.importCsv(input.id,input.csv,input.commit===true,priceActor(event.sender.id,'priceBooks.import'))};}
+  handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_IMPORT,async(event,input)=>{
+    try{
+      const actor=priceActor(event.sender.id,'priceBooks.import');
+      const authorize=()=>{if(priceActor(event.sender.id,'priceBooks.import')!==actor)throw new Error('Session changed. Sign in again.');};
+      const data=input.commit===true?priceBooks.importCsv(input.id,input.csv,true,actor):await priceBooks.previewCsv(input.csv,actor,authorize);
+      return {success:true,data};
+    }
     catch(e){return {success:false,error:e instanceof Error?e.message:'Could not import prices.'};}
   });
   handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_LIST, () => {

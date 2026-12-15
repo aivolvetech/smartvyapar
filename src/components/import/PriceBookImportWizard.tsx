@@ -11,6 +11,7 @@ export default function PriceBookImportWizard({selectedBookId,onClose,onImported
   const input=useRef<HTMLInputElement>(null);
   const lock=useRef(false);
   const [step,setStep]=useState(1),[csv,setCsv]=useState(''),[name,setName]=useState(''),[size,setSize]=useState(0);
+  const [phase,setPhase]=useState('');
   const [busy,setBusy]=useState(false),[drag,setDrag]=useState(false),[error,setError]=useState('');
   const [preview,setPreview]=useState<PriceBookImportResult>(),[page,setPage]=useState(1),[filter,setFilter]=useState('ALL'),[search,setSearch]=useState('');
   const invalid=preview?.rows.filter(r=>r.error).length??0;
@@ -19,15 +20,15 @@ export default function PriceBookImportWizard({selectedBookId,onClose,onImported
   function reset(){setCsv('');setName('');setSize(0);setPreview(undefined);setError('');setStep(1);setPage(1);setFilter('ALL');setSearch('');}
   async function read(file:File){
     if(lock.current)return;
-    reset();lock.current=true;setBusy(true);
+    reset();lock.current=true;setBusy(true);setPhase('Reading CSV file…');
     try{if(!file.name.toLowerCase().endsWith('.csv'))throw new Error('Choose a CSV file.');if(file.size>5000000)throw new Error('File exceeds 5 MB.');const content=await file.text();if(!content.trim())throw new Error('File is empty.');setCsv(content);setName(file.name);setSize(file.size);}
     catch(e){setError(e instanceof Error?e.message:'Could not read file.');}
     finally{lock.current=false;setBusy(false);}
   }
   async function run(commit:boolean){
     if(lock.current||!csv||(commit&&!preview?.valid))return;
-    lock.current=true;setBusy(true);setError('');
-    try{const res=await window.smartVyapar.importPriceBook({id:selectedBookId,csv,commit});if(!res.success||!res.data)throw new Error(res.error||'Import failed.');setPreview(res.data);setPage(1);setFilter('ALL');setSearch('');
+    lock.current=true;setBusy(true);setPhase(commit?'Importing validated records…':'Validating price book rows…');setError('');
+    try{await new Promise<void>(resolve=>window.setTimeout(resolve,0));const res=await window.smartVyapar.importPriceBook({id:selectedBookId,csv,commit});if(!res.success||!res.data)throw new Error(res.error||'Import failed.');setPreview(res.data);setPage(1);setFilter('ALL');setSearch('');
       if(commit&&res.data.imported>0){setStep(3);onImported();}else{setStep(2);if(commit&&!res.data.valid)setError('Data changed since validation. Review errors before importing again.');}}
     catch(e){setError(e instanceof Error?e.message:'Import failed.');}
     finally{lock.current=false;setBusy(false);}
@@ -52,6 +53,6 @@ export default function PriceBookImportWizard({selectedBookId,onClose,onImported
       <StickyActionFooter left={<Button disabled={busy} onClick={()=>{setStep(1);setPreview(undefined);}}><ArrowLeft size={15}/> Back to Upload</Button>} right={<Button variant="primary" disabled={busy||!preview.valid} onClick={()=>void run(true)}>Import {preview.rows.length} Items</Button>}/>
     </div>}
     {step===3&&preview&&<div className="sv-card"><CheckCircle2 size={32} color="#16A34A"/><h2 className="sv-section-title">Import Completed</h2><p className="sv-section-sub">{preview.imported} price entries imported successfully across {new Set(preview.rows.map(r=>r.priceBookCode)).size} price books.</p><StickyActionFooter right={<Button variant="primary" onClick={onClose}>Done</Button>}/></div>}
-    {busy&&<LoadingState message={step===1?'Reading or validating file…':'Importing validated records… Do not close the application.'}/>}
+    {busy&&<LoadingState message={phase}/>}
   </Modal>;
 }

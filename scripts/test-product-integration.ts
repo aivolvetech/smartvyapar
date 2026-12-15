@@ -272,7 +272,7 @@ async function runTests() {
   const day=new Date().toISOString().slice(0,10);
   const head='Price Book Code,Product Code,Selling Price,MRP,Effective From\n';
   const csv=head+'IMPORT-RETAIL,GOODS-1,80,120,'+day+'\nIMPORT-WHOLESALE,GOODS-1,70,120,'+day;
-  const checked=priceBookRepo.importCsv(bookA.id,csv,false,auditActor.userId);
+  const checked=await priceBookRepo.previewCsv(csv,auditActor.userId,()=>{});
   assert(checked.valid&&checked.imported===0,'Multi-book preview is read-only');
   const invalid=priceBookRepo.importCsv(bookA.id,csv+'\nUNKNOWN,GOODS-1,60,120,'+day,true,auditActor.userId);
   assert(!invalid.valid&&invalid.imported===0&&priceBookRepo.prices(bookA.id,'',1).items.length===0,'Invalid book prevents all inserts');

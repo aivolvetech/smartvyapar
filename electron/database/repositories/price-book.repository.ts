@@ -25,7 +25,7 @@ export class PriceBookRepository {
       return this.findById(id)!;
     })();
   }
-  public importCsv(_id:string,csv:string,commit:boolean,actor:string):PriceBookImportResult {
+  private prepareCsv(csv:string,commit:boolean,actor:string) {
     if(typeof csv!=='string'||!csv.trim()||csv.length>5_000_000)throw new Error('Choose a CSV file up to 5 MB.');
     const db=getDatabaseConnection();
     const workbook=XLSX.read(csv,{type:'string',raw:true});
@@ -34,7 +34,7 @@ export class PriceBookRepository {
     if(!['pricebookcode','productcode','sellingprice','mrp','effectivefrom'].every(h=>headers.includes(h)))throw new Error('Required CSV columns: Price Book Code, Product Code, Selling Price, MRP, Effective From.');
     if(new Set(headers).size!==headers.length)throw new Error('Duplicate CSV column headers.');
     if(!rows.length||rows.length>20000)throw new Error('Import 1 to 20,000 rows.');
-    const execute=()=>{
+    const prepare=()=>{
       const books=new Map(this.list().map(b=>[b.code.trim().toUpperCase(),b]));
       const products=db.prepare('SELECT p.id,p.primaryUnitId,u.shortName FROM Product p JOIN UnitOfMeasure u ON u.id=p.primaryUnitId WHERE p.normalizedProductCode=? AND p.isActive=1');
       const overlaps=db.prepare(`SELECT 1 FROM ProductPrice WHERE productId=? AND priceBookId=? AND (uomId IS NULL OR uomId=?) AND isActive=1 AND effectiveFrom<=COALESCE(?,'9999-12-31') AND COALESCE(effectiveTo,'9999-12-31')>=? LIMIT 1`);
@@ -42,7 +42,7 @@ export class PriceBookRepository {
       const insert=db.prepare(`INSERT INTO ProductPrice(id,productId,priceBookId,uomId,purchasePrice,sellingPrice,mrp,wholesalePrice,effectiveFrom,effectiveTo,isActive,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)`);
       const parsed:{bookId:string;productId:string;uomId:string;purchasePrice:number;sellingPrice:number;mrp:number;wholesalePrice:number|null;from:string;to:string|null}[]=[];
       const seen=new Set<string>();
-      const result=rows.map((row,i)=>{
+      const validateRow=(row:string[],i:number)=>{
         const val=(key:string)=>String(row[headers.indexOf(key)]??'').trim();
         const productCode=val('productcode'),priceBookCode=val('pricebookcode').toUpperCase();let sellingPrice:number|null=null;
         try{
@@ -64,7 +64,8 @@ export class PriceBookRepository {
           parsed.push({bookId:book.id,productId:p.id,uomId:p.primaryUnitId,purchasePrice:cost.purchasePrice,sellingPrice:sellingPrice!,mrp,wholesalePrice,from,to});
           return {row:i+2,priceBookCode,productCode,sellingPrice};
         }catch(e){return {row:i+2,priceBookCode,productCode,sellingPrice,error:e instanceof Error?e.message:String(e)};}
-      });
+      };
+      return {validateRow,finish:(result:PriceBookImportResult['rows'])=>{
       const valid=result.every(r=>!('error' in r));
       if(commit&&valid){
         const now=new Date().toISOString(),counts=new Map<string,number>();
@@ -72,8 +73,31 @@ export class PriceBookRepository {
         for(const [bookId,count] of counts)auditPriceBook(actor,'PRICE_BOOK_ITEMS_IMPORTED',bookId,{count});
       }
       return {rows:result,valid,imported:commit&&valid?parsed.length:0};
+      }};
     };
+    return {db,rows,prepare};
+  }
+  public importCsv(_id:string,csv:string,commit:boolean,actor:string):PriceBookImportResult {
+    const {db,rows,prepare}=this.prepareCsv(csv,commit,actor);
+    const execute=()=>{const context=prepare();return context.finish(rows.map(context.validateRow));};
     return commit?db.transaction(execute).immediate():db.transaction(execute)();
+  }
+  /** Read-only preview yields between bounded batches; never hold a transaction across awaits.
+   * Commit independently revalidates atomically, so changes during preview cannot corrupt prices.
+   */
+  public async previewCsv(csv:string,actor:string,authorize:()=>void):Promise<PriceBookImportResult>{
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    authorize();
+    const {db,rows,prepare}=this.prepareCsv(csv,false,actor);
+    const context=prepare(),result:PriceBookImportResult['rows']=[];
+    for(let start=0;start<rows.length;start+=100){
+      authorize();
+      if(getDatabaseConnection()!==db)throw new Error('Company workspace changed. Select the file again.');
+      const end=Math.min(start+100,rows.length);
+      for(let i=start;i<end;i++)result.push(context.validateRow(rows[i],i));
+      if(end<rows.length)await new Promise<void>(resolve=>setImmediate(resolve));
+    }
+    return context.finish(result);
   }
   public saveItem(input:import('../../../shared/models/price-book').PriceBookItemInput,actor:string):void {
     const db=getDatabaseConnection();
