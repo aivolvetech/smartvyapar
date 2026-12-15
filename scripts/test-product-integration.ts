@@ -262,6 +262,20 @@ async function runTests() {
     assert(err.message.includes('Overlapping active price'), 'Overlapping active price correctly rejected');
   }
 
+  // Multi-book import: same product in two books, validation and atomic rollback.
+  const bookA=priceBookRepo.create({name:'Import Retail',code:'IMPORT-RETAIL'},'test-admin');
+  const bookB=priceBookRepo.create({name:'Import Wholesale',code:'IMPORT-WHOLESALE'},'test-admin');
+  const day=new Date().toISOString().slice(0,10);
+  const head='Price Book Code,Product Code,Selling Price,MRP,Effective From\n';
+  const csv=head+'IMPORT-RETAIL,GOODS-1,80,120,'+day+'\nIMPORT-WHOLESALE,GOODS-1,70,120,'+day;
+  const checked=priceBookRepo.importCsv(bookA.id,csv,false,'test-admin');
+  assert(checked.valid&&checked.imported===0,'Multi-book preview is read-only');
+  const invalid=priceBookRepo.importCsv(bookA.id,csv+'\nUNKNOWN,GOODS-1,60,120,'+day,true,'test-admin');
+  assert(!invalid.valid&&invalid.imported===0&&priceBookRepo.prices(bookA.id,'',1).items.length===0,'Invalid book prevents all inserts');
+  assert(priceBookRepo.importCsv(bookA.id,csv,true,'test-admin').imported===2,'Same item imported into two different books');
+  assert(priceBookRepo.prices(bookA.id,'',1).items[0].sellingPrice===80&&priceBookRepo.prices(bookB.id,'',1).items[0].sellingPrice===70,'Correct price book tagging');
+  assert(priceBookRepo.getDefault().id!==bookA.id,'Default book preserved');
+  assert(!priceBookRepo.importCsv(bookA.id,csv,true,'test-admin').valid,'Overlapping reimport rejected');
   // 6. Search & Filters
   console.log('\nTesting: Normalized Search & Pagination...');
   // Exact barcode lookup

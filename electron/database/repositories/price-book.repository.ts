@@ -25,43 +25,55 @@ export class PriceBookRepository {
       return this.findById(id)!;
     })();
   }
-  public importCsv(id:string,csv:string,commit:boolean,actor:string):PriceBookImportResult {
+  public importCsv(_id:string,csv:string,commit:boolean,actor:string):PriceBookImportResult {
     if(typeof csv!=='string'||!csv.trim()||csv.length>5_000_000)throw new Error('Choose a CSV file up to 5 MB.');
-    const db=getDatabaseConnection(),prices=new ProductPriceRepository();
-    return db.transaction(()=>{
-      const book=this.findById(id);
-      if(!book?.isActive||book.isDefault)throw new Error('Select an active non-default price book. Standard rates are protected.');
-      const workbook=XLSX.read(csv,{type:'string',raw:true});
-      const rows=XLSX.utils.sheet_to_json<string[]>(workbook.Sheets[workbook.SheetNames[0]],{header:1,raw:true,defval:'',blankrows:false});
-      const headers=rows.shift()?.map(x=>String(x).trim().toLowerCase().replace(/[^a-z]/g,''))??[];
-      if(!['productcode','sellingprice','mrp','effectivefrom'].every(h=>headers.includes(h)))throw new Error('Required CSV columns: Product Code, Selling Price, MRP, Effective From.');
-      if(!rows.length||rows.length>20000)throw new Error('Import 1 to 20,000 rows.');
-      const parsed:Parameters<ProductPriceRepository['create']>[0][]=[];
+    const db=getDatabaseConnection();
+    const workbook=XLSX.read(csv,{type:'string',raw:true});
+    const rows=XLSX.utils.sheet_to_json<string[]>(workbook.Sheets[workbook.SheetNames[0]],{header:1,raw:true,defval:'',blankrows:false});
+    const headers=rows.shift()?.map(x=>String(x).trim().toLowerCase().replace(/[^a-z]/g,''))??[];
+    if(!['pricebookcode','productcode','sellingprice','mrp','effectivefrom'].every(h=>headers.includes(h)))throw new Error('Required CSV columns: Price Book Code, Product Code, Selling Price, MRP, Effective From.');
+    if(new Set(headers).size!==headers.length)throw new Error('Duplicate CSV column headers.');
+    if(!rows.length||rows.length>20000)throw new Error('Import 1 to 20,000 rows.');
+    const execute=()=>{
+      const books=new Map(this.list().map(b=>[b.code.trim().toUpperCase(),b]));
+      const products=db.prepare('SELECT p.id,p.primaryUnitId,u.shortName FROM Product p JOIN UnitOfMeasure u ON u.id=p.primaryUnitId WHERE p.normalizedProductCode=? AND p.isActive=1');
+      const overlaps=db.prepare(`SELECT 1 FROM ProductPrice WHERE productId=? AND priceBookId=? AND (uomId IS NULL OR uomId=?) AND isActive=1 AND effectiveFrom<=COALESCE(?,'9999-12-31') AND COALESCE(effectiveTo,'9999-12-31')>=? LIMIT 1`);
+      const standard=db.prepare(`SELECT purchasePrice FROM ProductPrice WHERE productId=? AND priceBookId=? AND (uomId IS NULL OR uomId=?) AND isActive=1 AND effectiveFrom<=? AND (effectiveTo IS NULL OR effectiveTo>=?) ORDER BY effectiveFrom DESC LIMIT 1`);
+      const insert=db.prepare(`INSERT INTO ProductPrice(id,productId,priceBookId,uomId,purchasePrice,sellingPrice,mrp,wholesalePrice,effectiveFrom,effectiveTo,isActive,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)`);
+      const parsed:{bookId:string;productId:string;uomId:string;purchasePrice:number;sellingPrice:number;mrp:number;wholesalePrice:number|null;from:string;to:string|null}[]=[];
       const seen=new Set<string>();
       const result=rows.map((row,i)=>{
         const val=(key:string)=>String(row[headers.indexOf(key)]??'').trim();
-        const productCode=val('productcode');let sellingPrice:number|null=null;
+        const productCode=val('productcode'),priceBookCode=val('pricebookcode').toUpperCase();let sellingPrice:number|null=null;
         try{
-          const p=db.prepare('SELECT p.id,p.primaryUnitId,u.shortName FROM Product p JOIN UnitOfMeasure u ON u.id=p.primaryUnitId WHERE p.normalizedProductCode=? AND p.isActive=1').get(productCode.toLowerCase().replace(/\s+/g,' ')) as {id:string;primaryUnitId:string;shortName:string}|undefined;
+          const book=books.get(priceBookCode);
+          if(!book?.isActive||book.isDefault)throw new Error('Unknown, inactive or protected standard price book.');
+          const p=products.get(productCode.toLowerCase().replace(/\s+/g,' ')) as {id:string;primaryUnitId:string;shortName:string}|undefined;
           if(!p)throw new Error('Unknown or inactive product code.');
-          if(seen.has(p.id))throw new Error('Duplicate product in file.');
-          seen.add(p.id);
+          const key=book.id+':'+p.id;
+          if(seen.has(key))throw new Error('Duplicate product in this price book.');
+          seen.add(key);
           if(val('uom')&&val('uom').toLowerCase()!==p.shortName.toLowerCase())throw new Error('Use the product base UOM.');
-          const price=(key:string,optional=false)=>{const v=val(key);if(!v&&optional)return null;if(!v||!/^\d+(\.\d{1,2})?$/.test(v)||!Number.isFinite(Number(v)))throw new Error('Invalid '+key+'.');return Number(v);};
+          const price=(key:string,optional=false)=>{const v=val(key);if(!v&&optional)return null;if(!v||!/^\d+(\.\d{1,2})?$/.test(v)||!Number.isFinite(Number(v))||Number(v)>1e9)throw new Error('Invalid '+key+'.');return Number(v);};
           sellingPrice=price('sellingprice');const mrp=price('mrp')!,wholesalePrice=price('wholesaleprice',true);
-          const effectiveFrom=validDate(val('effectivefrom')),effectiveTo=validDate(val('effectiveto'));
-          if(!effectiveFrom||(effectiveTo&&effectiveTo<effectiveFrom)||(book.effectiveFrom&&effectiveFrom<book.effectiveFrom)||(book.effectiveTo&&(!effectiveTo||effectiveTo>book.effectiveTo)))throw new Error('Invalid effective period.');
-          if(prices.hasOverlap(p.id,id,effectiveFrom,effectiveTo,undefined,p.primaryUnitId))throw new Error('Overlapping active price.');
-          const standard=prices.findActivePrice(p.id,DEFAULT_PRICE_BOOK_ID,effectiveFrom);
-          if(!standard)throw new Error('No standard purchase cost at effective date.');
-          parsed.push({productId:p.id,priceBookId:id,uomId:p.primaryUnitId,purchasePrice:standard.purchasePrice,sellingPrice:sellingPrice!,mrp,wholesalePrice:wholesalePrice??undefined,effectiveFrom,effectiveTo:effectiveTo??undefined});
-          return {row:i+2,productCode,sellingPrice};
-        }catch(e){return {row:i+2,productCode,sellingPrice,error:e instanceof Error?e.message:String(e)};}
+          const from=validDate(val('effectivefrom')),to=validDate(val('effectiveto'));
+          if(!from||(to&&to<from)||(book.effectiveFrom&&from<book.effectiveFrom)||(book.effectiveTo&&(!to||to>book.effectiveTo)))throw new Error('Invalid effective period.');
+          if(overlaps.get(p.id,book.id,p.primaryUnitId,to,from))throw new Error('Overlapping active price.');
+          const cost=standard.get(p.id,DEFAULT_PRICE_BOOK_ID,p.primaryUnitId,from,from) as {purchasePrice:number}|undefined;
+          if(!cost)throw new Error('No standard purchase cost at effective date.');
+          parsed.push({bookId:book.id,productId:p.id,uomId:p.primaryUnitId,purchasePrice:cost.purchasePrice,sellingPrice:sellingPrice!,mrp,wholesalePrice,from,to});
+          return {row:i+2,priceBookCode,productCode,sellingPrice};
+        }catch(e){return {row:i+2,priceBookCode,productCode,sellingPrice,error:e instanceof Error?e.message:String(e)};}
       });
       const valid=result.every(r=>!('error' in r));
-      if(commit&&valid){for(const row of parsed)prices.create(row);auditPriceBook(actor,'PRICE_BOOK_ITEMS_IMPORTED',id,{count:parsed.length});}
+      if(commit&&valid){
+        const now=new Date().toISOString(),counts=new Map<string,number>();
+        for(const p of parsed){insert.run(crypto.randomUUID(),p.productId,p.bookId,p.uomId,p.purchasePrice,p.sellingPrice,p.mrp,p.wholesalePrice,p.from,p.to,now,now);counts.set(p.bookId,(counts.get(p.bookId)??0)+1);}
+        for(const [bookId,count] of counts)auditPriceBook(actor,'PRICE_BOOK_ITEMS_IMPORTED',bookId,{count});
+      }
       return {rows:result,valid,imported:commit&&valid?parsed.length:0};
-    }).immediate();
+    };
+    return commit?db.transaction(execute).immediate():db.transaction(execute)();
   }
   public saveItem(input:import('../../../shared/models/price-book').PriceBookItemInput,actor:string):void {
     const db=getDatabaseConnection();
@@ -93,9 +105,9 @@ export class PriceBookRepository {
   }
   public exportCsv(id:string):string {
     if(!this.findById(id))throw new Error('Unknown price book.');
-    const rows=getDatabaseConnection().prepare(`SELECT p.productCode,u.shortName unit,pp.sellingPrice,pp.wholesalePrice,pp.mrp,pp.effectiveFrom,pp.effectiveTo,pp.isActive FROM ProductPrice pp JOIN Product p ON p.id=pp.productId JOIN UnitOfMeasure u ON u.id=COALESCE(pp.uomId,p.primaryUnitId) WHERE pp.priceBookId=? ORDER BY p.productCode,pp.effectiveFrom`).all(id) as Record<string,unknown>[];
+    const rows=getDatabaseConnection().prepare(`SELECT b.code priceBookCode,p.productCode,u.shortName unit,pp.sellingPrice,pp.wholesalePrice,pp.mrp,pp.effectiveFrom,pp.effectiveTo,pp.isActive FROM ProductPrice pp JOIN PriceBook b ON b.id=pp.priceBookId JOIN Product p ON p.id=pp.productId JOIN UnitOfMeasure u ON u.id=COALESCE(pp.uomId,p.primaryUnitId) WHERE pp.priceBookId=? ORDER BY p.productCode,pp.effectiveFrom`).all(id) as Record<string,unknown>[];
     const clean=(v:unknown)=>typeof v==='string'&&/^[\s]*[=+\-@]|^[\t\r\n]/.test(v)?"'"+v:v;
-    return XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet([['Product Code','UOM','Selling Price','Wholesale Price','MRP','Effective From','Effective To','Active'],...rows.map(r=>Object.values(r).map(clean))]));
+    return XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet([['Price Book Code','Product Code','UOM','Selling Price','Wholesale Price','MRP','Effective From','Effective To','Active'],...rows.map(r=>Object.values(r).map(clean))]));
   }
   public list(): PriceBook[] {
     return getDatabaseConnection().prepare('SELECT * FROM PriceBook ORDER BY isDefault DESC, isActive DESC, name COLLATE NOCASE')
