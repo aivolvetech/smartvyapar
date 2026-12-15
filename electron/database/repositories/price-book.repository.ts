@@ -54,7 +54,7 @@ export class PriceBookRepository {
           if(prices.hasOverlap(p.id,id,effectiveFrom,effectiveTo,undefined,p.primaryUnitId))throw new Error('Overlapping active price.');
           const standard=prices.findActivePrice(p.id,DEFAULT_PRICE_BOOK_ID,effectiveFrom);
           if(!standard)throw new Error('No standard purchase cost at effective date.');
-          parsed.push({productId:p.id,priceBookId:id,uomId:p.primaryUnitId,purchasePrice:standard.purchasePrice,sellingPrice:sellingPrice!,mrp,wholesalePrice,effectiveFrom,effectiveTo});
+          parsed.push({productId:p.id,priceBookId:id,uomId:p.primaryUnitId,purchasePrice:standard.purchasePrice,sellingPrice:sellingPrice!,mrp,wholesalePrice:wholesalePrice??undefined,effectiveFrom,effectiveTo:effectiveTo??undefined});
           return {row:i+2,productCode,sellingPrice};
         }catch(e){return {row:i+2,productCode,sellingPrice,error:e instanceof Error?e.message:String(e)};}
       });

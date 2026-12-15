@@ -1,3 +1,4 @@
+import { ReportWorkspaceRepository } from '../electron/database/repositories/report-workspace.repository';
 import './mock-electron';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -372,6 +373,16 @@ async function main() {
       eq(txA.currentStock(shop.id,second.id,branchAGodown2.id),0,'Bulk '+adjustmentType+' deducts stock');
     }
 
+    const movementRepo=new ReportWorkspaceRepository({...bulkScope,writeLocationId:branchAGodown2.id,locationIds:[branchAGodown2.id]});
+    const day=base.occurredAt.slice(0,10);
+    const movement=movementRepo.read(shop.id,day,{report:'stock',view:'movement-summary',dateFrom:day,dateTo:day,productId:second.id});
+    eq(movement.totalRows,1,'One row per item');
+    const m=movement.rows[0].values;
+    eq(m.adjustIn,8,'Grouped adjustment in');eq(m.adjustOut,5,'Grouped adjustment out');
+    eq(m.damage,1,'Grouped damage');eq(m.expiry,1,'Grouped expiry');eq(m.loss,1,'Grouped loss');
+    eq(m.closing,0,'Closing balance reconciled');
+    eq(Number(m.opening)+Number(m.totalIn)-Number(m.totalOut),Number(m.closing),'Movement reconciliation');
+    eq(movementRepo.read(shop.id,day,{report:'stock',view:'movement-summary',dateFrom:day,dateTo:day,productId:second.id,movement:'WITHOUT'}).totalRows,0,'No movement filter');
     // 9. Backup, Restore & Restart Persistence
     const backupKey = await keyProvider.getKey();
     await new BackupService().createBackup(backupKey);
