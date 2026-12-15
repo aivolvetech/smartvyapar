@@ -26,11 +26,19 @@ const productService  = new ProductService();
 
 export function registerProductIpc() {
   const priceBooks = new PriceBookRepository();
-  const priceActor=(sender:number,action:'priceBooks.create'|'priceBooks.import')=>{
+  const priceActor=(sender:number,action:'priceBooks.create'|'priceBooks.import'|'priceBooks.editDraft')=>{
     const user=getDmsSession(sender).user;
     if(!user||!['COMPANY_OWNER','COMPANY_ADMIN'].includes(user.roleTemplate)||!featureAccessAllowed(user,'priceBooks.view')||!featureAccessAllowed(user,action))throw new Error('Company price book administration is required.');
     return user.userId;
   };
+  handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_ITEM_SAVE,(event,input)=>{
+    try{priceBooks.saveItem(input,priceActor(event.sender.id,'priceBooks.editDraft'));return {success:true,data:true};}
+    catch(e){return {success:false,error:e instanceof Error?e.message:'Could not save rate.'};}
+  });
+  handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_EXPORT,(event,id)=>{
+    try{const user=getDmsSession(event.sender.id).user;if(!user||!featureAccessAllowed(user,'priceBooks.view'))throw new Error('Price book access required.');return {success:true,data:priceBooks.exportCsv(id)};}
+    catch(e){return {success:false,error:e instanceof Error?e.message:'Could not export rates.'};}
+  });
   handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_CREATE,(event,input)=>{
     try{return {success:true,data:priceBooks.create(input,priceActor(event.sender.id,'priceBooks.create'))};}
     catch(e){return {success:false,error:e instanceof Error?e.message:'Could not create price book.'};}

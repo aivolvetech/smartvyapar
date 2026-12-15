@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState } from 'react';
 import { Plus, Upload, Download } from 'lucide-react';
 import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
-import type { NewPriceBookInput, PriceBookImportResult } from '../../../shared/models/price-book';
+import type { NewPriceBookInput, PriceBookImportResult, PriceBookItemInput } from '../../../shared/models/price-book';
 import type { PriceBook, PriceBookPricePage } from '../../../shared/models/price-book';
 import { Button, Modal, Textarea, Toast, EmptyState, ErrorState, FormField, Input, LoadingState, Pagination, Select, StatusBadge } from '../ui';
 
@@ -9,8 +9,9 @@ const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'IN
 
 export default function PriceBooksView() {
   const can=useWorkspaceAccess();
-  const [modal,setModal]=useState<'new'|'import'|null>(null);
+  const [modal,setModal]=useState<'new'|'import'|'item'|null>(null);
   const [draft,setDraft]=useState<NewPriceBookInput>({name:'',code:''});
+  const [item,setItem]=useState<PriceBookItemInput>({bookId:'',productCode:'',sellingPrice:0,mrp:0,effectiveFrom:''});
   const [csv,setCsv]=useState('');
   const [preview,setPreview]=useState<PriceBookImportResult>();
   const [busy,setBusy]=useState(false);
@@ -56,6 +57,9 @@ export default function PriceBooksView() {
   const open=(kind:'new'|'import')=>{setActionError('');setDraft({name:'',code:''});setCsv('');setPreview(undefined);setModal(kind);};
   const save=async()=>{setBusy(true);setActionError('');try{const r=await window.smartVyapar.createPriceBook(draft);if(!r.success||!r.data)throw new Error(r.error);setId(r.data.id);setPage(1);setRetry(n=>n+1);setModal(null);setNotice('Price book created.');}catch(e){setActionError(e instanceof Error?e.message:'Save failed.');}finally{setBusy(false);}};
   const runImport=async(commit:boolean)=>{setBusy(true);setActionError('');try{const r=await window.smartVyapar.importPriceBook({id,csv,commit});if(!r.success||!r.data)throw new Error(r.error);setPreview(r.data);if(commit&&r.data.imported){setModal(null);setRetry(n=>n+1);setNotice(r.data.imported+' items imported.');}}catch(e){setActionError(e instanceof Error?e.message:'Import failed.');}finally{setBusy(false);}};
+  const openItem=(row?:PriceBookPricePage['items'][number])=>{setActionError('');setItem({bookId:id,productCode:row?.productCode||'',sellingPrice:row?.sellingPrice??0,mrp:row?.mrp??0,wholesalePrice:row?.wholesalePrice??undefined,effectiveFrom:'',effectiveTo:row?.effectiveTo??undefined,replaceId:row?.id});setModal('item');};
+  const saveItem=async()=>{setBusy(true);setActionError('');try{const r=await window.smartVyapar.savePriceBookItem(item);if(!r.success)throw new Error(r.error);setModal(null);setRetry(n=>n+1);setNotice('Price saved.');}catch(e){setActionError(e instanceof Error?e.message:'Save failed.');}finally{setBusy(false);}};
+  const exportBook=async()=>{setBusy(true);try{const r=await window.smartVyapar.exportPriceBook(id);if(!r.success||typeof r.data!=='string')throw new Error(r.error);const a=document.createElement('a');const url=URL.createObjectURL(new Blob(['\uFEFF',r.data],{type:'text/csv'}));a.href=url;a.download='PriceBook-'+book?.code+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setNotice(e instanceof Error?e.message:'Export failed.');}finally{setBusy(false);}};
   const template=()=>{const a=document.createElement('a');const url=URL.createObjectURL(new Blob(['Product Code,UOM,Selling Price,Wholesale Price,MRP,Effective From,Effective To\r\n'],{type:'text/csv'}));a.href=url;a.download='PriceBook-Import.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   if (error) return <ErrorState message={error} onRetry={() => setRetry((value) => value + 1)} />;
   if (!books) return <LoadingState message="Loading price books…" />;
@@ -64,6 +68,8 @@ export default function PriceBooksView() {
   return <section className="sv-master-workspace">
     <div className="sv-master-toolbar-actions" style={{justifyContent:'flex-end'}}>
       {can('priceBooks.create')&&<Button variant="primary" onClick={()=>open('new')}><Plus size={16}/> New Price Book</Button>}
+      {can('priceBooks.editDraft')&&<Button disabled={!book?.isActive||book.isDefault||busy} onClick={()=>openItem()}><Plus size={16}/> Add Product</Button>}
+      {can('priceBooks.export')&&<Button disabled={!book||busy} onClick={()=>void exportBook()}><Download size={16}/> Export</Button>}
       {can('priceBooks.import')&&<Button disabled={!book?.isActive||book.isDefault} onClick={()=>open('import')}><Upload size={16}/> Import Items</Button>}
       {can('priceBooks.import')&&<Button onClick={template}><Download size={16}/> Template</Button>}
     </div>
@@ -87,20 +93,31 @@ export default function PriceBooksView() {
       : <>
         <div className="sv-table-wrap sv-master-table"><table className="sv-table">
           <thead><tr><th>Product</th><th>Unit</th><th className="sv-num">Selling Price</th>
-            <th className="sv-num">Wholesale Price</th><th className="sv-num">MRP</th><th>Effective Dates</th><th>Status</th></tr></thead>
+            <th className="sv-num">Wholesale Price</th><th className="sv-num">MRP</th><th>Effective Dates</th><th>Status</th>{can('priceBooks.editDraft')&&!book.isDefault&&<th>Action</th>}</tr></thead>
           <tbody>{prices.items.map((item) => <tr key={item.id}>
             <td><strong>{item.productName}</strong><br /><small>{item.productCode}</small></td><td>{item.unit}</td>
             <td className="sv-num">{rupees.format(item.sellingPrice)}</td>
             <td className="sv-num">{item.wholesalePrice == null ? '—' : rupees.format(item.wholesalePrice)}</td>
             <td className="sv-num">{rupees.format(item.mrp)}</td>
             <td>{item.effectiveFrom.slice(0, 10)}{item.effectiveTo && ` to ${item.effectiveTo.slice(0, 10)}`}</td>
-            <td><StatusBadge status={item.status} /></td>
+            <td><StatusBadge status={item.status} /></td>{can('priceBooks.editDraft')&&!book.isDefault&&<td><Button size="sm" disabled={!book.isActive||!['ACTIVE','SCHEDULED'].includes(item.status)} onClick={()=>openItem(item)}>New Rate</Button></td>}
           </tr>)}</tbody>
         </table></div>
         {(page > 1 || prices.hasNext) && <Pagination page={page} hasNext={prices.hasNext}
           onPageChange={(next) => { setPrices(undefined); setPage(next); }} />}
       </>}
     <Toast message={notice} onDismiss={()=>setNotice('')}/>
+    <Modal open={modal==='item'} title={item.replaceId?'Schedule New Rate':'Add Product to Price Book'} onClose={()=>setModal(null)} dismissible={!busy}>
+      {actionError&&<ErrorState message={actionError}/>}
+      <form onSubmit={e=>{e.preventDefault();void saveItem();}}><fieldset className="sv-adjust-header-grid" disabled={busy}>
+      <FormField label="Product Code" required><Input required readOnly={!!item.replaceId} value={item.productCode} onChange={e=>setItem({...item,productCode:e.target.value})}/></FormField>
+      <FormField label="Selling Price" required><Input required type="number" min="0" step=".01" value={item.sellingPrice} onChange={e=>setItem({...item,sellingPrice:Number(e.target.value)})}/></FormField>
+      <FormField label="MRP" required><Input required type="number" min="0" step=".01" value={item.mrp} onChange={e=>setItem({...item,mrp:Number(e.target.value)})}/></FormField>
+      <FormField label="Wholesale Price"><Input type="number" min="0" step=".01" value={item.wholesalePrice??''} onChange={e=>setItem({...item,wholesalePrice:e.target.value===''?undefined:Number(e.target.value)})}/></FormField>
+      <FormField label="Effective From" required><Input required type="date" value={item.effectiveFrom} onChange={e=>setItem({...item,effectiveFrom:e.target.value})}/></FormField>
+      <FormField label="Effective To"><Input type="date" readOnly={!!item.replaceId} value={item.effectiveTo||''} onChange={e=>setItem({...item,effectiveTo:e.target.value||undefined})}/></FormField>
+      </fieldset><p className="sv-section-sub">Base UOM only. A replacement preserves the previous rate through the day before the new rate starts.</p><Button type="submit" variant="primary" disabled={busy}>Save Rate</Button></form>
+    </Modal>
     <Modal open={modal==='new'} title="New Price Book" onClose={()=>setModal(null)} dismissible={!busy}>
       {actionError&&<ErrorState message={actionError}/>}
       <form onSubmit={e=>{e.preventDefault();void save();}}><fieldset disabled={busy} className="sv-adjust-header-grid">

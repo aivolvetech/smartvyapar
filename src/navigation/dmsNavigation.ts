@@ -47,6 +47,9 @@ export type DmsRouteId =
   | 'masters-tax'
   | 'masters-states'
   | 'masters-stock-locations'
+  | 'reports-item-sales'
+  | 'reports-item-purchase'
+  | 'reports-item-movement'
   | 'reports-sales'
   | 'reports-purchase'
   | 'reports-stock'
@@ -169,6 +172,9 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
       { id: 'reports-sales', label: 'Sales Report', group: 'Reports', description: 'Submitted invoices and return credits by product, customer, salesperson, mapped supplier, or brand.' },
       { id: 'reports-purchase', label: 'Purchase Report', group: 'Reports', description: 'Submitted purchases by invoice, supplier, or product.' },
       { id: 'reports-stock', label: 'Stock Report', group: 'Reports', description: 'Stock balances, movements, and recorded inventory value.' },
+      { id: 'reports-item-sales', label: 'Item-wise Sales', group: 'Reports', description: 'Product-level sales summary and transactions.' },
+      { id: 'reports-item-purchase', label: 'Item-wise Purchase', group: 'Reports', description: 'Product-level purchase summary and transactions.' },
+      { id: 'reports-item-movement', label: 'Item-wise Stock Movement', group: 'Reports', description: 'One row per item, opening, movement categories and closing balance.' },
       { id: 'reports-stock-transfer', label: 'Stock Transfer Report', group: 'Reports', description: 'Inter-location stock transfer summary.' },
       { id: 'reports-stock-adjustment', label: 'Stock Adjustment Report', group: 'Reports', description: 'Recorded increases, damage, expiry, losses, and other stock adjustments.' },
       { id: 'reports-gst', label: 'GST Report', group: 'Reports', description: 'Recorded GST by document and HSN/SAC.' },

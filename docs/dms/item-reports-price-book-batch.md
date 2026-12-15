@@ -4,3 +4,5 @@ Adds item transaction views, consolidated stock movement by product with signed 
 Added native stock movement summary regression assertions and corrected nullable price input mapping. Tests not executed here.
 
 Windows 6b97dfd: typecheck PASS; RBAC 13/13; business 23/24, stock-location-management failed during database initialization because the added report repository import preceded mock-electron (logger app undefined). Corrected fixture import order only; no production changes. Rerun required; report assertions not yet reached.
+
+Baseline e9b1772: user reported 24/24 business tests and working application; individual manual checks were not separately evidenced. Follow-up adds manual base-UOM item entry, date-preserving new rate scheduling, CSV export and dedicated item report sidebar routes. Existing customer assignment and sales-order price resolution confirmed in source. Branch assignment, purchase returns, extra report filters and end-to-end pricing verification remain pending. New permissions require explicit grants. No migration. Windows verification pending.

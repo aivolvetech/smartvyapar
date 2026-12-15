@@ -22,3 +22,5 @@ export interface PriceBookPricePage {
 
 export interface NewPriceBookInput {name:string;code:string;description?:string;effectiveFrom?:string;effectiveTo?:string}
 export interface PriceBookImportResult {rows:{row:number;productCode:string;sellingPrice:number|null;error?:string}[]; imported:number;valid:boolean}
+
+export interface PriceBookItemInput {bookId:string;productCode:string;sellingPrice:number;mrp:number;wholesalePrice?:number;effectiveFrom:string;effectiveTo?:string;replaceId?:string}

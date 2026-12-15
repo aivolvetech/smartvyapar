@@ -63,6 +63,40 @@ export class PriceBookRepository {
       return {rows:result,valid,imported:commit&&valid?parsed.length:0};
     }).immediate();
   }
+  public saveItem(input:import('../../../shared/models/price-book').PriceBookItemInput,actor:string):void {
+    const db=getDatabaseConnection();
+    db.transaction(()=>{
+      const book=this.findById(input.bookId);
+      if(!book?.isActive||book.isDefault)throw new Error('Select an active non-default book.');
+      const from=validDate(input.effectiveFrom),to=validDate(input.effectiveTo);
+      if(!from||(to&&to<from)||(book.effectiveFrom&&from<book.effectiveFrom)||(book.effectiveTo&&(!to||to>book.effectiveTo)))throw new Error('Invalid effective period.');
+      for(const value of [input.sellingPrice,input.mrp,...(input.wholesalePrice===undefined?[]:[input.wholesalePrice])]){
+        if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>1e9||Math.abs(value*100-Math.round(value*100))>1e-5)throw new Error('Enter valid non-negative prices with at most two decimals.');
+      }
+      const product=db.prepare('SELECT id,primaryUnitId FROM Product WHERE normalizedProductCode=? AND isActive=1').get(input.productCode.trim().toLowerCase().replace(/\s+/g,' ')) as {id:string;primaryUnitId:string}|undefined;
+      if(!product)throw new Error('Unknown or inactive product code.');
+      const prices=new ProductPriceRepository();
+      if(input.replaceId){
+        const old=db.prepare('SELECT * FROM ProductPrice WHERE id=? AND priceBookId=? AND productId=? AND isActive=1').get(input.replaceId,book.id,product.id) as {effectiveFrom:string;effectiveTo:string|null;uomId:string|null}|undefined;
+        if(!old||(old.uomId&&old.uomId!==product.primaryUnitId)||from<=old.effectiveFrom||(old.effectiveTo&&from>old.effectiveTo)||to!==old.effectiveTo)throw new Error('Replacement must start after the original rate, within its existing period, and retain its end date.');
+        const today=new Date();const localToday=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
+        if(from<localToday)throw new Error('Replacement cannot be backdated.');
+        const previousEnd=new Date(Date.parse(from)-86400000).toISOString().slice(0,10);
+        prices.update(input.replaceId,{effectiveTo:previousEnd});
+      }
+      if(prices.hasOverlap(product.id,book.id,from,to,undefined,product.primaryUnitId))throw new Error('Overlapping active price.');
+      const standard=prices.findActivePrice(product.id,DEFAULT_PRICE_BOOK_ID,from);
+      if(!standard)throw new Error('No standard purchase cost at effective date.');
+      const saved=prices.create({productId:product.id,priceBookId:book.id,uomId:product.primaryUnitId,purchasePrice:standard.purchasePrice,sellingPrice:input.sellingPrice,mrp:input.mrp,wholesalePrice:input.wholesalePrice,effectiveFrom:from,effectiveTo:to??undefined});
+      auditPriceBook(actor,input.replaceId?'PRICE_BOOK_RATE_REPLACED':'PRICE_BOOK_ITEM_ADDED',book.id,{priceId:saved.id,previousId:input.replaceId,productId:product.id,from});
+    }).immediate();
+  }
+  public exportCsv(id:string):string {
+    if(!this.findById(id))throw new Error('Unknown price book.');
+    const rows=getDatabaseConnection().prepare(`SELECT p.productCode,u.shortName unit,pp.sellingPrice,pp.wholesalePrice,pp.mrp,pp.effectiveFrom,pp.effectiveTo,pp.isActive FROM ProductPrice pp JOIN Product p ON p.id=pp.productId JOIN UnitOfMeasure u ON u.id=COALESCE(pp.uomId,p.primaryUnitId) WHERE pp.priceBookId=? ORDER BY p.productCode,pp.effectiveFrom`).all(id) as Record<string,unknown>[];
+    const clean=(v:unknown)=>typeof v==='string'&&/^[\s]*[=+\-@]|^[\t\r\n]/.test(v)?"'"+v:v;
+    return XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet([['Product Code','UOM','Selling Price','Wholesale Price','MRP','Effective From','Effective To','Active'],...rows.map(r=>Object.values(r).map(clean))]));
+  }
   public list(): PriceBook[] {
     return getDatabaseConnection().prepare('SELECT * FROM PriceBook ORDER BY isDefault DESC, isActive DESC, name COLLATE NOCASE')
       .all().map(mapRowToPriceBook);

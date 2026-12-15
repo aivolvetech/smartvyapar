@@ -88,6 +88,8 @@ declare global {
       receiveCustomerPayment(input: import('../shared/types/ipc').ReceiveCustomerPaymentInput): Promise<IPCResponse<import('../shared/models/sales').SalesInvoiceDetail>>;
       recordCustomerPayment(input: import('../shared/types/ipc').RecordCustomerPaymentInput): Promise<IPCResponse<import('../shared/models/customer').CustomerLedgerEntry>>;
       getCustomerPaymentOptions(id: string): Promise<IPCResponse<import('../shared/types/ipc').CustomerPaymentOptions>>;
+      savePriceBookItem(input:import('../shared/models/price-book').PriceBookItemInput):Promise<IPCResponse<boolean>>;
+      exportPriceBook(id:string):Promise<IPCResponse<string>>;
       createPriceBook(input:import('../shared/models/price-book').NewPriceBookInput):Promise<IPCResponse<import('../shared/models/price-book').PriceBook>>;
       importPriceBook(input:{id:string;csv:string;commit:boolean}):Promise<IPCResponse<import('../shared/models/price-book').PriceBookImportResult>>;
       listPriceBooks(): Promise<IPCResponse<import('../shared/models/price-book').PriceBook[]>>;
@@ -1879,6 +1881,9 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'masters-states' && <EmptyState title="States master is pending" description="State records cannot be managed from this workspace yet." />}
 
           {/* Reports Routes */}
+          {dmsRoute==='reports-item-sales'&&<ReportLayout key={'item-sales:'+branchContext?.activeBranchId+':'+branchContext?.activeLocationId} report="sales" initialView="product"/>}
+          {dmsRoute==='reports-item-purchase'&&<ReportLayout key={'item-purchase:'+branchContext?.activeBranchId+':'+branchContext?.activeLocationId} report="purchase" initialView="product"/>}
+          {dmsRoute==='reports-item-movement'&&<ReportLayout key={'item-movement:'+branchContext?.activeBranchId+':'+branchContext?.activeLocationId} report="stock" initialView="movement-summary" fixedView/>}
           {REPORT_IDS.map((report) => dmsRoute === `reports-${report}` && <ReportLayout key={report+':'+(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} report={report} />)}
 
           {/* Settings Routes */}

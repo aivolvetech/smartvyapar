@@ -30,7 +30,7 @@ export interface AccessReview {
 }
 
 export function supportedFor(role: StandardRoleId) {
-  return accessRights.filter(right => isManagement(role) || (right !== 'priceBooks.create' && right !== 'priceBooks.import' &&
+  return accessRights.filter(right => isManagement(role) || (right !== 'priceBooks.create' && right !== 'priceBooks.import' && right !== 'priceBooks.editDraft' &&
     !['branches','companyWorkspace','companyProfile','data'].includes(right.split('.')[0]) ||
     right === 'companyProfile.view' || right === 'data.export'));
 }

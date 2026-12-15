@@ -519,6 +519,8 @@ export const IPC_CHANNELS = {
   // Tax Rate
   TAX_RATE_LIST: 'taxRate:list',
   // Product
+  PRICE_BOOK_ITEM_SAVE: 'priceBook:itemSave',
+  PRICE_BOOK_EXPORT: 'priceBook:export',
   PRICE_BOOK_CREATE: 'priceBook:create',
   PRICE_BOOK_IMPORT: 'priceBook:import',
   PRICE_BOOK_LIST: 'priceBook:list',
