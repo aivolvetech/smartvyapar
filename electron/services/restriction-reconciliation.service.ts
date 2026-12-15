@@ -42,7 +42,7 @@ export function restrictionReview(db:Database.Database,shop:string,policy:Standa
     const ambiguous=denied.filter(x=>!explicit.includes(x));
     const profile:DmsUserProfile=JSON.parse(row.profile??'{}'),role=row.standardRoleId;
     const resolve=(restrictions:Capability[])=>role?standardOperationalGrants(policy,{role,active:!!row.isActive,mustChangePassword:!!row.mustChangePassword,assignedStockLocationsOnly:!!profile.assignedStockLocationsOnly,assignedBankAccountsOnly:!!profile.assignedBankAccountsOnly,visibility:profile.salesOrderVisibility},disabled,restrictions,accessRights):[];
-    return {userId:row.userId,username:row.username,role,active:!!row.isActive,visibility:profile.salesOrderVisibility,branchIds:(branches.all(row.userId) as {branchId:string}[]).map(x=>x.branchId),locationIds:(locations.all(row.userId) as {locationId:string}[]).map(x=>x.locationId),roleGrants:role?policy.grants[role]:[],denied,explicit,ambiguous,effective:resolve(denied),afterApproved:resolve(explicit)};
+    return {userId:row.userId,username:row.username,role,active:!!row.isActive,visibility:profile.salesOrderVisibility,branchIds:(branches.all(row.userId) as {branchId:string}[]).map(x=>x.branchId),locationIds:(locations.all(row.userId) as {locationId:string}[]).map(x=>x.locationId),roleGrants:role?[...policy.grants[role]]:[],denied,explicit,ambiguous,effective:resolve(denied),afterApproved:resolve(explicit)};
   }),rollbackEvents:db.prepare("SELECT id,occurredAt FROM DmsSecurityEvent WHERE shopId=? AND action='RESTRICTIONS_RECONCILED' ORDER BY id DESC LIMIT 20").all(shop) as RestrictionReview['rollbackEvents']};
 }
 function apply(db:Database.Database,shop:string,actor:string,changes:Change[],action:string,backup:VerifiedRestrictionBackup,source?:number){

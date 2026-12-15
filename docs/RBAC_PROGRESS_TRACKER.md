@@ -86,3 +86,5 @@ For each batch record date, scope, files/commits, exact commands, environment, p
 
 ## 15 Dec — inheritance repair candidate
 Confirmed reconcile previously converted absence of legacy grants and legacy role-level denies into user denies. Removed synthesis for future authorized cutover; actual user denies remain. Added active-policy dry run, conservative audit classification, owner-selected reconciliation, verified encrypted snapshot gate, transactional before/after audit and guarded rollback, session invalidation, review UI. Existing customer DB untouched. Updated live fixture expectation. Full regression, 43/34 fixture, exact route dependencies, packaged Windows E2E and installer pending; release HOLD. Branch baseline 1af4840, prior a0d4dcd user evidence typecheck and RBAC 13/13, business 23/24; later fixes unverified.
+
+- Windows ad24afb: pull succeeded; typecheck failed TS2322 (readonly roleGrants array assigned to mutable review DTO). RBAC, business and build gates not reached. Copy role grants into DTO; no authorization behavior change. Retest pending.
