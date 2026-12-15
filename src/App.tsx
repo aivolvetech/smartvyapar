@@ -1583,6 +1583,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       allowLegacyActions: branchContext?.supportsLegacyOperations === true,
       canReorder: has('inventory.editDraft'),
       scopeLabel: inventoryReadOnly ? 'All Branches' : branchContext?.activeBranch?.name,
+      onNavigateAdjustment: canOpenRoute('inventory-adjustment') ? () => navigateDms('inventory-adjustment') : undefined,
       onNavigateToImport: canOpenRoute('settings-import') ? () => navigateDms('settings-import') : undefined,
     };
     const purchaseRoute = ['purchases-all','purchases-draft','purchases-posted','purchases-cancelled'].includes(dmsRoute);
@@ -1801,16 +1802,16 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Inventory Routes */}
           {dmsRoute === 'inventory-summary' && (
-            <InventoryModule initialPage="OVERVIEW" {...inventoryModuleProps} />
+            <InventoryModule key={dmsRoute+'-'+branchContext?.activeBranchId+'-'+branchContext?.activeLocationId} initialPage="OVERVIEW" {...inventoryModuleProps} />
           )}
           {dmsRoute === 'inventory-add' && (
-            <InventoryModule initialPage="STOCK_LIST" {...inventoryModuleProps} />
+            <InventoryModule key={dmsRoute+'-'+branchContext?.activeBranchId+'-'+branchContext?.activeLocationId} initialPage="STOCK_LIST" {...inventoryModuleProps} />
           )}
           {dmsRoute === 'inventory-transactions' && (
-            <InventoryModule initialPage="MOVEMENTS" {...inventoryModuleProps} />
+            <InventoryModule key={dmsRoute+'-'+branchContext?.activeBranchId+'-'+branchContext?.activeLocationId} initialPage="MOVEMENTS" {...inventoryModuleProps} />
           )}
           {dmsRoute === 'inventory-adjustment' && (
-            <InventoryModule initialPage="ADJUSTMENT" {...inventoryModuleProps} />
+            <InventoryModule key={dmsRoute+'-'+branchContext?.activeBranchId+'-'+branchContext?.activeLocationId} initialPage="ADJUSTMENT" {...inventoryModuleProps} />
           )}
           {dmsRoute==='inventory-transfer' && <StockTransferModule capabilities={capabilities} key={branchContext?.activeBranchId??'all'}/>}
           {dmsRoute === 'inventory-locations' && (

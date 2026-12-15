@@ -24,7 +24,7 @@ type InventoryRoute =
 export default function InventoryModule({
   onNavigateToImport,
   initialPage = 'OVERVIEW',
-  readOnly = false, canAdjust = true, allowLegacyActions = true, canReorder = true, scopeLabel,
+  readOnly = false, canAdjust = true, allowLegacyActions = true, canReorder = true, scopeLabel, onNavigateAdjustment,
 }: {
   onNavigateToImport?: () => void;
   initialPage?: 'OVERVIEW' | 'STOCK_LIST' | 'MOVEMENTS' | 'ADJUSTMENT';
@@ -33,6 +33,7 @@ export default function InventoryModule({
   allowLegacyActions?: boolean;
   canReorder?: boolean;
   scopeLabel?: string;
+  onNavigateAdjustment?: () => void;
 }) {
   const allowAdjust = canAdjust && !readOnly;
   const allowReorder = allowLegacyActions && canReorder && !readOnly;
@@ -42,6 +43,10 @@ export default function InventoryModule({
     setRoute({ page: safeInitialPage });
   }, [safeInitialPage, readOnly, allowAdjust, allowReorder]);
 
+  const openAdjustment=(page: 'ADJUSTMENT'|'ADJUSTMENT_OUT'|'DAMAGE'|'EXPIRY'|'LOSS')=>{
+    if(initialPage!=='ADJUSTMENT'&&onNavigateAdjustment){onNavigateAdjustment();return;}
+    setRoute({page});
+  };
   return (
     <div className="product-module">
       {scopeLabel && <div className="sv-card" style={{ margin: '0 0 12px', padding: 12 }}>
@@ -57,16 +62,16 @@ export default function InventoryModule({
         <button className={`sub-nav-btn ${route.page === 'STOCK_LIST' || route.page === 'PRODUCT_STOCK' ? 'active' : ''}`} onClick={() => setRoute({ page: 'STOCK_LIST' })}>Stock List</button>
         <button className={`sub-nav-btn ${route.page === 'MOVEMENTS' ? 'active' : ''}`} onClick={() => setRoute({ page: 'MOVEMENTS' })}>Movements</button>
         {allowAdjust && <>
-        <button className={`sub-nav-btn ${route.page === 'ADJUSTMENT' ? 'active' : ''}`} onClick={() => setRoute({ page: 'ADJUSTMENT' })}>Adjust In</button>
-        <button className={`sub-nav-btn ${route.page === 'ADJUSTMENT_OUT' ? 'active' : ''}`} onClick={() => setRoute({ page: 'ADJUSTMENT_OUT' })}>Adjust Out</button>
-        <button className={`sub-nav-btn ${route.page === 'DAMAGE' ? 'active' : ''}`} onClick={() => setRoute({ page: 'DAMAGE' })}>Damage</button>
-        <button className={`sub-nav-btn ${route.page === 'EXPIRY' ? 'active' : ''}`} onClick={() => setRoute({ page: 'EXPIRY' })}>Expiry</button>
-        <button className={`sub-nav-btn ${route.page === 'LOSS' ? 'active' : ''}`} onClick={() => setRoute({ page: 'LOSS' })}>Loss</button>
+        <button className={`sub-nav-btn ${route.page === 'ADJUSTMENT' ? 'active' : ''}`} onClick={() => openAdjustment('ADJUSTMENT')}>Adjust In</button>
+        <button className={`sub-nav-btn ${route.page === 'ADJUSTMENT_OUT' ? 'active' : ''}`} onClick={() => openAdjustment('ADJUSTMENT_OUT')}>Adjust Out</button>
+        <button className={`sub-nav-btn ${route.page === 'DAMAGE' ? 'active' : ''}`} onClick={() => openAdjustment('DAMAGE')}>Damage</button>
+        <button className={`sub-nav-btn ${route.page === 'EXPIRY' ? 'active' : ''}`} onClick={() => openAdjustment('EXPIRY')}>Expiry</button>
+        <button className={`sub-nav-btn ${route.page === 'LOSS' ? 'active' : ''}`} onClick={() => openAdjustment('LOSS')}>Loss</button>
         </>}
       </div>
 
       <div className="module-body">
-        {route.page === 'OVERVIEW' && <InventoryOverview onAction={(page) => setRoute({ page })} canAdjust={allowAdjust} canReorder={allowReorder} />}
+        {route.page === 'OVERVIEW' && <InventoryOverview onAction={(page) => page === 'ADJUSTMENT' ? openAdjustment('ADJUSTMENT') : setRoute({ page })} canAdjust={allowAdjust} canReorder={allowReorder} />}
         {route.page === 'SMART_REORDER' && allowReorder && <SmartReorderSection />}
         {route.page === 'STOCK_LIST' && <InventoryStockList onViewProduct={(productId) => setRoute({ page: 'PRODUCT_STOCK', productId })} onImportOpening={allowLegacyActions && !readOnly ? onNavigateToImport : undefined} />}
         {route.page === 'MOVEMENTS' && <InventoryMovementHistory />}
