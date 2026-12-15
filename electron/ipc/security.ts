@@ -188,7 +188,9 @@ export function handleBusinessIpc(
             (restricted && !featureAccessAllowed(session.user, 'inventory.viewValuation'))) {
           return { success: false, error: 'Inventory and stock valuation access are required.' };
         }
-        branchContextService.requireInventoryScope(event.sender.id, branchInventoryWrites.has(channel));
+        // Explicit bulk location is validated by its inventory handler; do not require a global location selection.
+        const explicitBulk = [IPC_CHANNELS.INVENTORY_POST_ADJUSTMENT,IPC_CHANNELS.INVENTORY_POST_DAMAGE,IPC_CHANNELS.INVENTORY_POST_EXPIRY,IPC_CHANNELS.INVENTORY_POST_LOSS].some(c=>c===channel) && Array.isArray(args[0]?.lines) && typeof args[0]?.stockLocationId === 'string';
+        branchContextService.requireInventoryScope(event.sender.id, branchInventoryWrites.has(channel) && !explicitBulk);
       } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : 'Inventory branch authorization is unavailable.' };
       }

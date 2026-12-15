@@ -348,6 +348,30 @@ async function main() {
     check((report.locationStockBreakdown?.length ?? 0) >= 6, 'Dashboard includes location stock breakdown');
     check((report.sellableStockValue ?? 0) > 0 && (report.nonSellableStockValue ?? 0) > 0, 'Sellable & non-sellable stock values computed separately');
 
+    // Atomic bulk adjustments at an explicitly selected authorized location.
+    branchContextService.selectBranch(1,mainBranch.id);
+    branchContextService.selectLocation(1,branchAGodown1.id);
+    const bulkScope=branchContextService.requireInventoryScope(1);
+    const bulkService=new InventoryService(bulkScope);
+    const second=await new ProductService().createProduct({product:{productCode:'SKU-BULK-2',name:'Bulk test product',productType:'GOODS',primaryUnitId:unitId.id,taxRateId:taxId.id,trackInventory:true},barcodes:[],defaultPrice:{purchasePrice:10,sellingPrice:20,mrp:25}});
+    const base={branchId:mainBranch.id,stockLocationId:branchAGodown2.id,adjustmentType:'ADJUSTMENT_IN' as const,reason:'Bulk fixture',occurredAt:new Date().toISOString()};
+    const stockBefore=txA.currentStock(shop.id,prod.id,branchAGodown2.id);
+    const countBefore=(getDatabaseConnection().prepare('SELECT COUNT(*) AS n FROM InventoryAdjustment').get() as {n:number}).n;
+    assert.throws(()=>bulkService.postBulkAdjustment({...base,lines:[{productId:prod.id,quantity:5,unitCost:100},{productId:second.id,quantity:-1,unitCost:10}]}));
+    eq(txA.currentStock(shop.id,prod.id,branchAGodown2.id),stockBefore,'Invalid second line rolls back all stock');
+    eq((getDatabaseConnection().prepare('SELECT COUNT(*) AS n FROM InventoryAdjustment').get() as {n:number}).n,countBefore,'Invalid batch creates no header');
+    const posted=bulkService.postBulkAdjustment({...base,lines:[{productId:prod.id,quantity:5,unitCost:100},{productId:second.id,quantity:5,unitCost:10}]});
+    eq(posted[0].referenceId,posted[1].referenceId,'Shared adjustment header');
+    eq(txA.currentStock(shop.id,prod.id,branchAGodown2.id),stockBefore+5,'Explicit location received stock');
+    assert.throws(()=>bulkService.postBulkAdjustment({...base,stockLocationId:'unauthorized-location',lines:[{productId:prod.id,quantity:1,unitCost:100}]}));
+    bulkService.postBulkAdjustment({...base,adjustmentType:'ADJUSTMENT_OUT',lines:[{productId:prod.id,quantity:5},{productId:second.id,quantity:5}]});
+    eq(txA.currentStock(shop.id,prod.id,branchAGodown2.id),stockBefore,'Bulk out restores original stock');
+    for(const adjustmentType of ['DAMAGE_OUT','EXPIRY_OUT','LOSS_OUT'] as const){
+      bulkService.postBulkAdjustment({...base,lines:[{productId:second.id,quantity:1,unitCost:10}]});
+      bulkService.postBulkAdjustment({...base,adjustmentType,lines:[{productId:second.id,quantity:1,expiryDate:'2026-12-15'}]});
+      eq(txA.currentStock(shop.id,second.id,branchAGodown2.id),0,'Bulk '+adjustmentType+' deducts stock');
+    }
+
     // 9. Backup, Restore & Restart Persistence
     const backupKey = await keyProvider.getKey();
     await new BackupService().createBackup(backupKey);

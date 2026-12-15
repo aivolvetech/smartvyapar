@@ -11,6 +11,7 @@ import {
   type InventoryBranchScope,
 } from '../database/repositories/inventory-branch-scope';
 import {
+  BulkInventoryAdjustmentInput,
   CreateInventoryAdjustmentInput,
   InventoryDashboardSummary,
   InventoryMovementFilter,
@@ -62,6 +63,45 @@ export class InventoryService {
   public getInventoryDashboardSummary(): InventoryDashboardSummary {
     const shop = this.requireShop();
     return this.reportRepo.dashboardSummary(shop.id);
+  }
+
+  public postBulkAdjustment(input: BulkInventoryAdjustmentInput): InventoryTransaction[] {
+    const modes = ['ADJUSTMENT_IN','ADJUSTMENT_OUT','DAMAGE_OUT','EXPIRY_OUT','LOSS_OUT'];
+    if (!modes.includes(input.adjustmentType)) throw new Error('Invalid adjustment type.');
+    if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > 500) throw new Error('Enter 1 to 500 product lines.');
+    if (typeof input.reason !== 'string' || !input.reason.trim()) throw new Error('Reason is required.');
+    if (typeof input.stockLocationId !== 'string' || !input.stockLocationId.trim()) throw new Error('Stock location is required.');
+    if (typeof input.occurredAt !== 'string' || !Number.isFinite(Date.parse(input.occurredAt))) throw new Error('Effective date is required.');
+    const db = getDatabaseConnection();
+    return db.transaction(() => {
+      const shop = this.requireShop();
+      const branchId = inventoryWriteBranchId(shop.id, this.scope);
+      if (input.branchId !== branchId) throw new Error('Selected branch has changed.');
+      const stockLocationId = inventoryWriteLocationId(shop.id, this.scope, 'allowStockAdjustment', input.stockLocationId);
+      const scopedRepo = new InventoryTransactionRepository({branchIds:[branchId],writeBranchId:branchId,locationIds:[stockLocationId],writeLocationId:stockLocationId});
+      const seen = new Set<string>();
+      const lines = input.lines.map((line, index) => {
+        try {
+          if (!line || typeof line.productId !== 'string' || seen.has(line.productId)) throw new Error('Choose a unique product.');
+          seen.add(line.productId);
+          if (!Number.isFinite(line.quantity) || line.quantity <= 0) throw new Error('Quantity must be greater than zero.');
+          const product = this.requireInventoryProduct(line.productId);
+          const inbound = input.adjustmentType === 'ADJUSTMENT_IN';
+          const quantity = inbound ? line.quantity : -line.quantity;
+          const current = scopedRepo.currentStock(shop.id, product.id, stockLocationId);
+          if (!inbound) this.ensureNegativeStockAllowed(shop.id, product.id, line.quantity, stockLocationId);
+          if (inbound && (line.unitCost === undefined || !Number.isFinite(line.unitCost) || line.unitCost < 0)) throw new Error('Enter a valid unit cost.');
+          if (input.adjustmentType === 'EXPIRY_OUT' && (!line.expiryDate || !/^\d{4}-\d{2}-\d{2}$/.test(line.expiryDate) || !Number.isFinite(Date.parse(line.expiryDate)))) throw new Error('Expiry date is required.');
+          const notes = input.adjustmentType === 'EXPIRY_OUT' ? [input.notes, 'Expiry date: '+line.expiryDate].filter(Boolean).join(' | ') : input.notes;
+          return {productId:product.id, current, quantity, unitCost:inbound ? line.unitCost! : scopedRepo.averageCost(shop.id,product.id) ?? 0, notes};
+        } catch (e) { throw new Error('Line '+(index+1)+': '+(e instanceof Error ? e.message : String(e))); }
+      });
+      const adjustment = this.adjustmentRepo.createPosted({branchId,stockLocationId,adjustmentType:input.adjustmentType,reasonCode:input.reason.trim(),notes:input.notes,occurredAt:input.occurredAt});
+      return lines.map(line => {
+        this.adjustmentRepo.createLine({adjustmentId:adjustment.id,productId:line.productId,systemQuantity:line.current,countedQuantity:line.current+line.quantity,differenceQuantity:line.quantity,unitCost:line.unitCost,notes:line.notes});
+        return scopedRepo.create({shopId:shop.id,productId:line.productId,stockLocationId,requiredCapability:'allowStockAdjustment',transactionType:input.adjustmentType,quantity:line.quantity,unitCost:line.unitCost,referenceType:'INVENTORY_ADJUSTMENT',referenceId:adjustment.id,referenceNumber:adjustment.adjustmentNumber,reasonCode:input.reason.trim(),notes:line.notes ?? null,occurredAt:input.occurredAt});
+      });
+    }).immediate();
   }
 
   public postOpeningStock(input: PostOpeningStockInput): InventoryTransaction {

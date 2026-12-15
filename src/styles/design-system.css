@@ -2083,3 +2083,15 @@ body {
 .sv-invoice-info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;background:var(--sv-bg,#F4F6FA);border:1px solid var(--sv-border,#E2E8F0);border-radius:8px;padding:14px;margin-bottom:12px}
 .sv-invoice-info>div{min-width:0;overflow-wrap:anywhere}.sv-invoice-section{border:1px solid var(--sv-border,#E2E8F0);border-radius:8px;padding:14px}.sv-invoice-section h4{margin:0 0 12px;font-size:16px}.sv-invoice-financial{display:flex;flex-direction:column;gap:9px}.sv-invoice-products{overflow-x:auto}.sv-invoice-products td:first-child{min-width:220px;max-width:340px;white-space:normal}.sv-invoice-footer{justify-content:flex-end;border-top:1px solid var(--sv-border,#E2E8F0);padding-top:12px}.sv-invoice-360 .sv-tabs{flex-shrink:0;overflow-x:auto;flex-wrap:nowrap}
 @media(max-width:650px){.sv-invoice-info{grid-template-columns:1fr}.sv-invoice-kpis{gap:4px}.sv-invoice-kpis .sv-kpi-value{font-size:16px}.sv-invoice-footer{gap:4px}}
+
+/* Dashboard cards use balanced rows rather than a five-plus-one orphan. */
+.sv-dash { container-type: inline-size; min-width: 0; }
+.sv-dash-kpi-6 { grid-template-columns: repeat(6,minmax(0,1fr)); gap: 10px; }
+.sv-dash-kpi-6 .sv-kpi-tinted { padding: 12px; gap: 8px; }
+.sv-dash-kpi-6 .sv-kpi-icon-box { width: 32px; height: 32px; }
+.sv-dash-kpi-6 .sv-kpi-tinted-val { font-size: clamp(16px, 1.6vw, 21px); }
+@container (max-width: 1050px) { .sv-dash-kpi-6 { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@container (max-width: 560px) { .sv-dash-kpi-6 { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+.sv-bulk-adjustment .sv-table { min-width: 720px; }
+.sv-bulk-adjustment .form-input { min-width: 0; }
+.sv-bulk-adjustment .sv-table td { vertical-align: middle; }

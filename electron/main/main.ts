@@ -210,7 +210,16 @@ function createWindow() {
 
   mainWindow.webContents.once('did-finish-load', () => {
     if (mainWindow === windowRef) {
-      windowRef.webContents.setZoomFactor(1);
+      const zoomFile = path.join(app.getPath('userData'), 'ui-zoom.json');
+      let zoom = screen.getDisplayMatching(windowRef.getBounds()).workArea.width <= 1440 ? 0.85 : 1;
+      try {
+        const saved = JSON.parse(fs.readFileSync(zoomFile,'utf8')).zoom;
+        if (typeof saved === 'number' && Number.isFinite(saved) && saved >= 0.5 && saved <= 2) zoom = saved;
+      } catch { /* first launch or unavailable preference */ }
+      windowRef.webContents.setZoomFactor(zoom);
+      windowRef.on('close', () => {
+        try { fs.writeFileSync(zoomFile,JSON.stringify({zoom:windowRef.webContents.getZoomFactor()})); } catch { /* optional preference */ }
+      });
     }
   });
 

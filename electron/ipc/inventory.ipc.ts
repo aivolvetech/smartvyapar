@@ -10,6 +10,8 @@ import { StockTransferService } from '../services/stock-transfer.service';
 import { getDmsSession } from '../services/dms-session.service';
 import { ShopRepository } from '../database/repositories/shop.repository';
 import type { TransferRequest,TransferResponse } from '../../shared/models/stock-transfer';
+import { inventoryWriteLocationId } from '../database/repositories/inventory-branch-scope';
+import type { BulkInventoryAdjustmentInput } from '../../shared/models/inventory';
 import { InventoryService } from '../services/inventory.service';
 import { branchContextService } from '../services/branch-context.service';
 import { logError, logInfo } from '../utils/logger';
@@ -22,6 +24,14 @@ function scopedInventory(senderId: number, write = false, payload?: unknown): In
     throw new Error('Requested branch does not match the active branch.');
   }
   return new InventoryService(scope);
+}
+// An explicit location is still validated against the authenticated active branch and assignments.
+function adjustmentLocationInventory(senderId: number, payload: {branchId?:string;stockLocationId?:string}): InventoryService {
+  const scope = branchContextService.requireInventoryScope(senderId);
+  const shop = new ShopRepository().getShop();
+  if (!shop || !scope.writeBranchId || payload.branchId !== scope.writeBranchId || typeof payload.stockLocationId !== 'string' || !payload.stockLocationId.trim()) throw new Error('Select an authorized branch and stock location.');
+  const id = inventoryWriteLocationId(shop.id, scope, 'allowStockAdjustment', payload.stockLocationId);
+  return new InventoryService({...scope,writeLocationId:id,locationIds:[id]});
 }
 const summarySort = ['productCode', 'productName', 'quantityOnHand', 'lastMovementAt'];
 const movementSort = ['occurredAt', 'postedAt', 'productCode', 'transactionType', 'quantity'];
@@ -81,7 +91,7 @@ export function registerInventoryIpc() {
         sortBy: summarySort.includes(payload?.sortBy) ? payload.sortBy : 'productCode',
         sortDirection: payload?.sortDirection === 'DESC' ? 'DESC' : 'ASC',
       };
-      return { success: true, data: scopedInventory(event.sender.id).getInventorySummary(filter) };
+      return { success: true, data: (payload?.stockLocationId ? adjustmentLocationInventory(event.sender.id,payload) : scopedInventory(event.sender.id)).getInventorySummary(filter) };
     } catch (err: any) {
       logError('IPC inventory:summary failed', err);
       return { success: false, error: err.message || 'Failed to load inventory summary.' };
@@ -91,6 +101,9 @@ export function registerInventoryIpc() {
   handleBusinessIpc(IPC_CHANNELS.INVENTORY_PRODUCT_STOCK, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
+      if (payload && typeof payload === 'object' && typeof payload.productId === 'string') {
+        return {success:true,data:adjustmentLocationInventory(event.sender.id,payload).getProductStock(payload.productId)};
+      }
       if (typeof payload !== 'string' || !payload.trim()) return { success: false, error: 'Product ID is required.' };
       return { success: true, data: scopedInventory(event.sender.id).getProductStock(payload) };
     } catch (err: any) {
@@ -136,6 +149,10 @@ export function registerInventoryIpc() {
   handleBusinessIpc(IPC_CHANNELS.INVENTORY_POST_ADJUSTMENT, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
+      if (Array.isArray(payload?.lines)) {
+        if (!["ADJUSTMENT_IN","ADJUSTMENT_OUT"].includes(payload.adjustmentType)) throw new Error('Invalid adjustment type.');
+        return {success:true,data:adjustmentLocationInventory(event.sender.id,payload).postBulkAdjustment(payload as BulkInventoryAdjustmentInput)};
+      }
       if (!['ADJUSTMENT_IN', 'ADJUSTMENT_OUT'].includes(payload?.adjustmentType)) {
         return { success: false, error: 'Invalid adjustment type.' };
       }
@@ -151,6 +168,10 @@ export function registerInventoryIpc() {
   handleBusinessIpc(IPC_CHANNELS.INVENTORY_POST_DAMAGE, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
+      if (Array.isArray(payload?.lines)) {
+        if (!["DAMAGE_OUT"].includes(payload.adjustmentType)) throw new Error('Invalid adjustment type.');
+        return {success:true,data:adjustmentLocationInventory(event.sender.id,payload).postBulkAdjustment(payload as BulkInventoryAdjustmentInput)};
+      }
       logInfo('IPC Invoked: inventory:postDamage');
       return { success: true, data: scopedInventory(event.sender.id, true, payload).postDamage(payload) };
     } catch (err: any) {
@@ -162,6 +183,10 @@ export function registerInventoryIpc() {
   handleBusinessIpc(IPC_CHANNELS.INVENTORY_POST_EXPIRY, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
+      if (Array.isArray(payload?.lines)) {
+        if (!["EXPIRY_OUT"].includes(payload.adjustmentType)) throw new Error('Invalid adjustment type.');
+        return {success:true,data:adjustmentLocationInventory(event.sender.id,payload).postBulkAdjustment(payload as BulkInventoryAdjustmentInput)};
+      }
       logInfo('IPC Invoked: inventory:postExpiry');
       return { success: true, data: scopedInventory(event.sender.id, true, payload).postExpiry(payload) };
     } catch (err: any) {
@@ -173,6 +198,10 @@ export function registerInventoryIpc() {
   handleBusinessIpc(IPC_CHANNELS.INVENTORY_POST_LOSS, async (event, payload: any): Promise<IPCResponse<any>> => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
+      if (Array.isArray(payload?.lines)) {
+        if (!["LOSS_OUT"].includes(payload.adjustmentType)) throw new Error('Invalid adjustment type.');
+        return {success:true,data:adjustmentLocationInventory(event.sender.id,payload).postBulkAdjustment(payload as BulkInventoryAdjustmentInput)};
+      }
       logInfo('IPC Invoked: inventory:postLoss');
       return { success: true, data: scopedInventory(event.sender.id, true, payload).postLoss(payload) };
     } catch (err: any) {

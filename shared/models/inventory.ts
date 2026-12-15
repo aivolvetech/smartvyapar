@@ -231,3 +231,13 @@ export interface SuggestiveStockItem {
   urgencyStatus: 'CRITICAL' | 'REORDER_NOW' | 'ORDER_SOON' | 'HEALTHY' | 'OVER_STOCK';
 }
 
+
+export interface BulkInventoryAdjustmentInput {
+  branchId: string;
+  stockLocationId: string;
+  adjustmentType: InventoryAdjustment['adjustmentType'];
+  reason: string;
+  notes?: string;
+  occurredAt: string;
+  lines: { productId: string; quantity: number; unitCost?: number; expiryDate?: string }[];
+}

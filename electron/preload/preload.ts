@@ -100,6 +100,9 @@ contextBridge.exposeInMainWorld('smartVyapar', {
 
   stockTransfer: (request: import('../../shared/models/stock-transfer').TransferRequest) => ipcRenderer.invoke(IPC_CHANNELS.STOCK_TRANSFER,request),
   // Inventory
+  getAdjustmentProductStock: (input: {productId:string;branchId:string;stockLocationId:string}) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_PRODUCT_STOCK,input),
+  searchAdjustmentProducts: (input: InventorySummaryFilter & {branchId:string;stockLocationId:string}) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_SUMMARY,input),
+  postBulkStockAdjustment: (input: import('../../shared/models/inventory').BulkInventoryAdjustmentInput) => ipcRenderer.invoke(input.adjustmentType === 'DAMAGE_OUT' ? IPC_CHANNELS.INVENTORY_POST_DAMAGE : input.adjustmentType === 'EXPIRY_OUT' ? IPC_CHANNELS.INVENTORY_POST_EXPIRY : input.adjustmentType === 'LOSS_OUT' ? IPC_CHANNELS.INVENTORY_POST_LOSS : IPC_CHANNELS.INVENTORY_POST_ADJUSTMENT,input),
   getInventorySummary: (filter: InventorySummaryFilter) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_SUMMARY, filter),
   getProductStock: (productId: string) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_PRODUCT_STOCK, productId),
   getInventoryMovements: (filter: InventoryMovementFilter) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_MOVEMENTS, filter),
