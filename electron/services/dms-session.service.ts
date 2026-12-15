@@ -3,7 +3,7 @@ import { accessRights, storageTemplate } from '../../shared/models/live-access';
 import { stageUserStandardRole } from '../database/repositories/standard-role-assignment.repository';
 import { invalidateMatchingSessions } from '../../shared/models/session-invalidation';
 import { proposedStandardRole, STANDARD_ROLES, type StandardRoleId } from '../../shared/models/standard-role-migration';
-import { assertOwnerAccountAdministration } from '../../shared/models/owner-account-authorization';
+import { assertOwnerAccountAdministration, assertPasswordResetAuthority } from '../../shared/models/owner-account-authorization';
 import { DELEGATABLE_CAPABILITIES, ROLE_TEMPLATES, templateCapabilities, type Capability } from '../../shared/models/feature-control';
 import type Database from 'better-sqlite3-multiple-ciphers';
 import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
@@ -171,9 +171,13 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
       const existingTemplate = existingRole?.profile
         ? (JSON.parse(existingRole.profile) as DmsUserProfile).roleTemplate
         : undefined;
-      assertOwnerAccountAdministration(session.user!.roleTemplate, existingTemplate, template);
+      if (action === 'reset') {
+        assertPasswordResetAuthority(session.user!.roleTemplate);
+      } else {
+        assertOwnerAccountAdministration(session.user!.roleTemplate, existingTemplate, template);
+      }
       if (live) {
-        if (session.user!.standardRole !== 'COMPANY_OWNER' && (existingRole?.role === 'ADMIN' || (template && ROLE_TEMPLATES[template].baseRole === 'ADMIN'))) {
+        if (action !== 'reset' && session.user!.standardRole !== 'COMPANY_OWNER' && (existingRole?.role === 'ADMIN' || (template && ROLE_TEMPLATES[template].baseRole === 'ADMIN'))) {
           throw new Error('Only the owner may administer administrative accounts.');
         }
         if (action === 'create' || action === 'update') {
@@ -294,7 +298,7 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
       }
     }).immediate();
     for (const [id, entry] of sessions) {
-      if (entry.user.username.toLowerCase() === username) logoutCompany(id);
+      if (entry.database === db && entry.user.username.toLowerCase() === username) logoutCompany(id);
     }
   }
   const users = db.prepare('SELECT userId, username, role, isActive, profile, defaultBranchId, customRoleId, managerId, deniedPermissions, createdAt, updatedAt FROM DmsUser ORDER BY username').all() as

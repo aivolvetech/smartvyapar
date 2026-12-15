@@ -13,3 +13,10 @@ export function assertOwnerAccountAdministration(
     throw new Error('Only a company owner may administer owner accounts.');
   }
 }
+
+/** Password reset is an explicitly delegated administrative operation, not a role change. */
+export function assertPasswordResetAuthority(actor: RoleTemplateId): void {
+  if (actor !== 'COMPANY_OWNER' && actor !== 'COMPANY_ADMIN') {
+    throw new Error('Company administrator access required.');
+  }
+}

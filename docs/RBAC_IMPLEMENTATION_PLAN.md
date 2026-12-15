@@ -38,3 +38,6 @@ Keep existing OWN/TEAM/CUSTOMERS/COMPANY record visibility. No new Salesforce-st
 
 ## Mandatory batch workflow
 Read memory.md and progress tracker, review actual branch/source, define acceptance criteria and impact, implement coherent batch with reusable tests, execute tests and typecheck, fix failures, clean temporary data, record actual commands/results/exit codes and commits. Do not move to next batch while its required gate fails. Distinguish unit/fixture/integration/packaged tests and unexecuted tests. Never claim full replacement on foundation tests. Use npm run test:rbac and npm run typecheck; add native DB tests using Electron runtime. Run relevant existing business regression scripts and E2E too. Do not rebuild native dependencies merely to run tests.
+
+## Approved password reset policy (15 December 2026)
+Company Owner and Company Admin can reset any user password in the active company, including management accounts, before and after activation. This explicitly permits credential takeover of Owner by Admin; treat Admin as equally trusted for credential administration. Other owner account changes remain protected. Preserve mandatory password change, audit and company-scoped session invalidation.
