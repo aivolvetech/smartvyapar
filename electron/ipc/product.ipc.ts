@@ -26,6 +26,19 @@ const productService  = new ProductService();
 
 export function registerProductIpc() {
   const priceBooks = new PriceBookRepository();
+  const priceActor=(sender:number,action:'priceBooks.create'|'priceBooks.import')=>{
+    const user=getDmsSession(sender).user;
+    if(!user||!['COMPANY_OWNER','COMPANY_ADMIN'].includes(user.roleTemplate)||!featureAccessAllowed(user,'priceBooks.view')||!featureAccessAllowed(user,action))throw new Error('Company price book administration is required.');
+    return user.userId;
+  };
+  handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_CREATE,(event,input)=>{
+    try{return {success:true,data:priceBooks.create(input,priceActor(event.sender.id,'priceBooks.create'))};}
+    catch(e){return {success:false,error:e instanceof Error?e.message:'Could not create price book.'};}
+  });
+  handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_IMPORT,(event,input)=>{
+    try{return {success:true,data:priceBooks.importCsv(input.id,input.csv,input.commit===true,priceActor(event.sender.id,'priceBooks.import'))};}
+    catch(e){return {success:false,error:e instanceof Error?e.message:'Could not import prices.'};}
+  });
   handleBusinessIpc(IPC_CHANNELS.PRICE_BOOK_LIST, () => {
     try {
       return { success: true, data: priceBooks.list() };

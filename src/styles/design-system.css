@@ -2128,3 +2128,10 @@ body {
 .sv-adjust-remove { color:#B91C1C; }
 .sv-adjust-footer { border-top:1px solid var(--sv-border); padding-top:12px; }
 .sv-adjust-footer > button { width:auto; min-width:190px; }
+
+.sv-item-movement-table th,.sv-item-movement-table td{white-space:nowrap}
+.sv-item-movement-table :is(th,td):first-child{position:sticky;left:0;z-index:2;background:var(--sv-surface);min-width:130px;width:130px;box-sizing:border-box}
+.sv-item-movement-table :is(th,td):nth-child(2){position:sticky;left:130px;z-index:2;background:var(--sv-surface);min-width:220px;max-width:280px;white-space:normal}
+.sv-item-movement-table td[data-report-key="closing"]{font-weight:700;background:#EFF6FF}
+.sv-item-movement-table td:is([data-report-key="purchaseIn"],[data-report-key="salesReturn"],[data-report-key="adjustIn"],[data-report-key="transferIn"],[data-report-key="reversalIn"],[data-report-key="totalIn"]){color:#047857}
+.sv-item-movement-table td:is([data-report-key="salesOut"],[data-report-key="purchaseReturn"],[data-report-key="adjustOut"],[data-report-key="damage"],[data-report-key="expiry"],[data-report-key="loss"],[data-report-key="transferOut"],[data-report-key="reversalOut"],[data-report-key="totalOut"]){color:#B91C1C}

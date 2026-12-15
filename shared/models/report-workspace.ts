@@ -24,6 +24,9 @@ export interface ReportRequest {
   salesperson?: string;
   paymentMode?: string;
   productId?: string;
+  brand?: string;
+  category?: string;
+  movement?: 'ALL' | 'WITH' | 'WITHOUT';
   sort?: string;
   direction?: 'ASC' | 'DESC';
   page?: number;
@@ -69,14 +72,14 @@ const view = (key: string, label: string, dates = true): ReportView => ({ key, l
 const pending = (key: string, label: string, reason: string): ReportView => ({ key, label, pending: reason });
 export const REPORT_VIEWS: Record<ReportId, ReportView[]> = {
   sales: [
-    view('invoice', 'Invoice Wise'), view('product', 'Product Wise'), view('customer', 'Customer Wise'),
+    view('invoice', 'Invoice Wise'), view('product', 'Item-wise Summary'), view('item-lines', 'Item-wise Transactions'), view('customer', 'Customer Wise'),
     view('salesperson', 'Salesperson Wise'), view('supplier', 'Supplier Wise'), view('brand', 'Brand Wise'),
   ],
-  purchase: [view('invoice', 'Invoice Wise'), view('supplier', 'Supplier Wise'), view('product', 'Product Wise')],
+  purchase: [view('invoice', 'Invoice Wise'), view('supplier', 'Supplier Wise'), view('product', 'Item-wise Summary'), view('item-lines', 'Item-wise Transactions')],
   stock: [
     view('summary', 'Stock Summary'), view('product', 'Product Wise'),
     view('location', 'Location Wise'),
-    view('movement', 'Stock Movement'),
+    view('movement-summary', 'Item-wise Stock Movement'), view('movement', 'Movement Details'),
   ],
   'stock-transfer': [
     view('register', 'Transfer Register'), view('transit', 'In Transit / Pending Receipt'), view('discrepancy', 'Discrepancies'), view('reversal', 'Reversals'),

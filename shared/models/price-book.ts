@@ -19,3 +19,6 @@ export interface PriceBookPricePage {
     effectiveFrom: string; effectiveTo: string | null; status: 'ACTIVE' | 'INACTIVE' | 'SCHEDULED' | 'EXPIRED';
   }[];
 }
+
+export interface NewPriceBookInput {name:string;code:string;description?:string;effectiveFrom?:string;effectiveTo?:string}
+export interface PriceBookImportResult {rows:{row:number;productCode:string;sellingPrice:number|null;error?:string}[]; imported:number;valid:boolean}

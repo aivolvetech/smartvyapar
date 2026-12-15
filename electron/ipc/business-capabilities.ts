@@ -90,6 +90,8 @@ const byChannel: Readonly<Record<string, Capability>> = {
   [channel.POS_SAVE_DRAFT]: 'pos.editDraft',
   [channel.POS_SEARCH_PRODUCTS]: 'pos.view',
   [channel.POS_UPDATE_LINE]: 'pos.editDraft',
+  [channel.PRICE_BOOK_CREATE]: 'priceBooks.create',
+  [channel.PRICE_BOOK_IMPORT]: 'priceBooks.import',
   [channel.PRICE_BOOK_LIST]: 'priceBooks.view',
   [channel.PRICE_BOOK_PRICES]: 'priceBooks.view',
   [channel.PRINT_WINDOW]: 'documents.print',

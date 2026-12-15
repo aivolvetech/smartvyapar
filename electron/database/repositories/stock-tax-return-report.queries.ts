@@ -4,6 +4,45 @@ import type { ReportQuery } from './report-queries';
 const stockIdentity = [column('sku', 'SKU'), column('product', 'Product'), column('unit', 'Base Unit'), column('branch', 'Branch'), column('location', 'Warehouse')];
 
 export function stockReport(view: string): ReportQuery {
+  if (view === 'movement-summary') {
+    const types = [
+      ['openingEntry','Opening Entry','OPENING',1],['purchaseIn','Purchase In','PURCHASE_IN',1],
+      ['salesReturn','Sales Return In','SALE_RETURN_IN',1],['adjustIn','Adjustment In','ADJUSTMENT_IN',1],
+      ['transferIn','Transfer In','TRANSFER_IN',1],['reversalIn','Reversal In','REVERSAL',1],
+      ['salesOut','Sales Out','SALE_OUT',-1],['purchaseReturn','Purchase Return Out','PURCHASE_RETURN_OUT',-1],
+      ['adjustOut','Adjustment Out','ADJUSTMENT_OUT',-1],['damage','Damage','DAMAGE_OUT',-1],
+      ['expiry','Expiry','EXPIRY_OUT',-1],['loss','Loss','LOSS_OUT',-1],
+      ['transferOut','Transfer Out','TRANSFER_OUT',-1],['reversalOut','Reversal Out','REVERSAL',-1],
+    ] as const;
+    const period = '(@dateFrom IS NULL OR t.occurredAt >= @dateFrom)';
+    const fields = types.map(([key,,type,sign]) => `SUM(CASE WHEN ${period} AND t.transactionType='${type}' AND t.quantity*${sign}>0 THEN ABS(t.quantity) ELSE 0 END) ${key}`);
+    const sql = `WITH balances AS (
+      SELECT t.productId, SUM(CASE WHEN @dateFrom IS NOT NULL AND t.occurredAt < @dateFrom THEN t.quantity ELSE 0 END) opening,
+      ${fields.join(',')},
+      SUM(CASE WHEN ${period} AND t.quantity>0 THEN t.quantity ELSE 0 END) totalIn,
+      SUM(CASE WHEN ${period} AND t.quantity<0 THEN -t.quantity ELSE 0 END) totalOut,
+      SUM(t.quantity) closing
+      FROM InventoryTransaction t WHERE t.shopId=@shop
+      AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND t.stockLocationId IN (SELECT value FROM json_each(@locations))
+      AND (@dateTo IS NULL OR t.occurredAt < date(@dateTo,'+1 day')) GROUP BY t.productId
+    ) SELECT p.productCode sku,p.name product,u.shortName unit,b.name brand,c.name category,
+      COALESCE(m.opening,0) opening,${types.map(([key])=>`COALESCE(m.${key},0) ${key}`).join(',')},
+      COALESCE(m.totalIn,0) totalIn,COALESCE(m.totalOut,0) totalOut,COALESCE(m.closing,0) closing,
+      COALESCE(m.totalIn,0)-(${types.filter(t=>t[3]===1).map(([key])=>`COALESCE(m.${key},0)`).join('+')}) otherIn,
+      COALESCE(m.totalOut,0)-(${types.filter(t=>t[3]===-1).map(([key])=>`COALESCE(m.${key},0)`).join('+')}) otherOut
+      FROM Product p LEFT JOIN balances m ON m.productId=p.id LEFT JOIN UnitOfMeasure u ON u.id=p.primaryUnitId
+      LEFT JOIN Brand b ON b.id=p.brandId LEFT JOIN ProductCategory c ON c.id=p.categoryId
+      WHERE p.productType='GOODS' AND (p.trackInventory=1 OR m.productId IS NOT NULL)
+      AND (@productId IS NULL OR p.id=@productId) AND ${search('p.productCode','p.name')}
+      AND (@brand='' OR instr(lower(COALESCE(b.name,'')),lower(@brand))>0)
+      AND (@category='' OR instr(lower(COALESCE(c.name,'')),lower(@category))>0)
+      AND (@movement='ALL' OR (@movement='WITH' AND COALESCE(m.totalIn,0)+COALESCE(m.totalOut,0)>0)
+      OR (@movement='WITHOUT' AND COALESCE(m.totalIn,0)+COALESCE(m.totalOut,0)=0))`;
+    return {sql,defaultSort:'sku',columns:[column('sku','Item Code'),column('product','Item Name'),column('unit','UOM'),column('brand','Brand'),column('category','Category'),qty('opening','Opening Balance'),
+      ...types.filter(t=>t[3]===1).map(([key,label])=>qty(key,label)),qty('otherIn','Other In'),qty('totalIn','Total In'),
+      ...types.filter(t=>t[3]===-1).map(([key,label])=>qty(key,label)),qty('otherOut','Other Out'),qty('totalOut','Total Out'),qty('closing','Closing Balance')],
+      note:'One row per item, across the selected authorized warehouses. Quantities are base units. Opening Balance precedes From; Opening Entry is stock posted within the period. Reversals are counted on their own movement dates. Internal transfers appear on both sides if both endpoints are in scope.'};
+  }
   if (view === 'movement') return {
     sql: `WITH movement AS (
       SELECT t.*, SUM(t.quantity) OVER (PARTITION BY t.stockLocationId,t.productId ORDER BY t.occurredAt,t.rowid) closing

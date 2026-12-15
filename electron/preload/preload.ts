@@ -212,6 +212,8 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   getCustomerOutstanding: (customerId: string) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_OUTSTANDING, customerId),
   getCustomerLedger: (customerId: string, filter: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_LEDGER, { customerId, ...filter }),
   postCustomerOpeningBalance: (input: any) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_POST_OPENING, input),
+  createPriceBook: (input:import('../../shared/models/price-book').NewPriceBookInput)=>ipcRenderer.invoke(IPC_CHANNELS.PRICE_BOOK_CREATE,input),
+  importPriceBook: (input:{id:string;csv:string;commit:boolean})=>ipcRenderer.invoke(IPC_CHANNELS.PRICE_BOOK_IMPORT,input),
   listPriceBooks: () => ipcRenderer.invoke(IPC_CHANNELS.PRICE_BOOK_LIST),
   listPriceBookPrices: (id: string, search: string, page: number) => ipcRenderer.invoke(IPC_CHANNELS.PRICE_BOOK_PRICES, id, search, page),
   getCustomerPaymentOptions: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMER_PAYMENT_OPTIONS, id),

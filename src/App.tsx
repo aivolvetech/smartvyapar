@@ -88,6 +88,8 @@ declare global {
       receiveCustomerPayment(input: import('../shared/types/ipc').ReceiveCustomerPaymentInput): Promise<IPCResponse<import('../shared/models/sales').SalesInvoiceDetail>>;
       recordCustomerPayment(input: import('../shared/types/ipc').RecordCustomerPaymentInput): Promise<IPCResponse<import('../shared/models/customer').CustomerLedgerEntry>>;
       getCustomerPaymentOptions(id: string): Promise<IPCResponse<import('../shared/types/ipc').CustomerPaymentOptions>>;
+      createPriceBook(input:import('../shared/models/price-book').NewPriceBookInput):Promise<IPCResponse<import('../shared/models/price-book').PriceBook>>;
+      importPriceBook(input:{id:string;csv:string;commit:boolean}):Promise<IPCResponse<import('../shared/models/price-book').PriceBookImportResult>>;
       listPriceBooks(): Promise<IPCResponse<import('../shared/models/price-book').PriceBook[]>>;
       listPriceBookPrices(id: string, search: string, page: number): Promise<IPCResponse<import('../shared/models/price-book').PriceBookPricePage>>;
       cancelSale(input: any): Promise<IPCResponse<any>>;

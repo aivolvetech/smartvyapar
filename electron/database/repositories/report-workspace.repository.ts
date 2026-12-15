@@ -73,9 +73,10 @@ export class ReportWorkspaceRepository {
     if (input.productId != null && (typeof input.productId !== 'string' || !['sales','purchase','stock','return'].includes(input.report))) {
       throw new Error('Product filtering is unavailable for this report.');
     }
-    for (const filter of [input.search, input.party, input.salesperson, input.paymentMode]) {
+    for (const filter of [input.search, input.party, input.salesperson, input.paymentMode,input.brand,input.category]) {
       if (filter != null && (typeof filter !== 'string' || filter.length > 250)) throw new Error('Enter a shorter report filter.');
     }
+    if (input.movement != null && !['ALL','WITH','WITHOUT'].includes(input.movement)) throw new Error('Invalid movement filter.');
     const page = input.page ?? 1;
     if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) throw new Error('Invalid report page.');
 
@@ -87,6 +88,7 @@ export class ReportWorkspaceRepository {
     const params: Bindings = {
       shop: shopId, purchaseBranches: JSON.stringify(inventoryReadBranchIds(shopId, this.scope)), locations: JSON.stringify(inventoryReadLocationIds(shopId, this.scope)), today, dateFrom, dateTo, search: input.search?.trim() || '', productId: input.productId ?? null,
       party: input.party?.trim() || '', salesperson: input.salesperson?.trim() || '', paymentMode: input.paymentMode?.trim() || '',
+      brand: input.brand?.trim() || '', category: input.category?.trim() || '', movement: input.movement || 'ALL',
       documentId: null,
     };
     const aggregate = query.columns.filter((item) => item.total).map(({ key, format }) => {

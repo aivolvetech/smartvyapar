@@ -51,6 +51,7 @@ const orderBranchChannels = new Set<string>([
 ]);
 
 const companyContextChannels = new Set<string>([
+  IPC_CHANNELS.PRICE_BOOK_LIST,IPC_CHANNELS.PRICE_BOOK_PRICES,IPC_CHANNELS.PRICE_BOOK_CREATE,IPC_CHANNELS.PRICE_BOOK_IMPORT,
   IPC_CHANNELS.STANDARD_DASHBOARD,
   IPC_CHANNELS.DMS_ACCESS,
   ...orderBranchChannels,

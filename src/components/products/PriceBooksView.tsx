@@ -1,10 +1,21 @@
 ﻿import { useEffect, useState } from 'react';
+import { Plus, Upload, Download } from 'lucide-react';
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
+import type { NewPriceBookInput, PriceBookImportResult } from '../../../shared/models/price-book';
 import type { PriceBook, PriceBookPricePage } from '../../../shared/models/price-book';
-import { EmptyState, ErrorState, FormField, Input, LoadingState, Pagination, Select, StatusBadge } from '../ui';
+import { Button, Modal, Textarea, Toast, EmptyState, ErrorState, FormField, Input, LoadingState, Pagination, Select, StatusBadge } from '../ui';
 
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
 export default function PriceBooksView() {
+  const can=useWorkspaceAccess();
+  const [modal,setModal]=useState<'new'|'import'|null>(null);
+  const [draft,setDraft]=useState<NewPriceBookInput>({name:'',code:''});
+  const [csv,setCsv]=useState('');
+  const [preview,setPreview]=useState<PriceBookImportResult>();
+  const [busy,setBusy]=useState(false);
+  const [actionError,setActionError]=useState('');
+  const [notice,setNotice]=useState('');
   const [books, setBooks] = useState<PriceBook[]>();
   const [id, setId] = useState('');
   const [page, setPage] = useState(1);
@@ -42,11 +53,20 @@ export default function PriceBooksView() {
     return () => { active = false; window.clearTimeout(timer); };
   }, [id, search, page, retry]);
 
+  const open=(kind:'new'|'import')=>{setActionError('');setDraft({name:'',code:''});setCsv('');setPreview(undefined);setModal(kind);};
+  const save=async()=>{setBusy(true);setActionError('');try{const r=await window.smartVyapar.createPriceBook(draft);if(!r.success||!r.data)throw new Error(r.error);setId(r.data.id);setPage(1);setRetry(n=>n+1);setModal(null);setNotice('Price book created.');}catch(e){setActionError(e instanceof Error?e.message:'Save failed.');}finally{setBusy(false);}};
+  const runImport=async(commit:boolean)=>{setBusy(true);setActionError('');try{const r=await window.smartVyapar.importPriceBook({id,csv,commit});if(!r.success||!r.data)throw new Error(r.error);setPreview(r.data);if(commit&&r.data.imported){setModal(null);setRetry(n=>n+1);setNotice(r.data.imported+' items imported.');}}catch(e){setActionError(e instanceof Error?e.message:'Import failed.');}finally{setBusy(false);}};
+  const template=()=>{const a=document.createElement('a');const url=URL.createObjectURL(new Blob(['Product Code,UOM,Selling Price,Wholesale Price,MRP,Effective From,Effective To\r\n'],{type:'text/csv'}));a.href=url;a.download='PriceBook-Import.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   if (error) return <ErrorState message={error} onRetry={() => setRetry((value) => value + 1)} />;
   if (!books) return <LoadingState message="Loading price books…" />;
-  if (!book) return <EmptyState title="No price books found" />;
+
 
   return <section className="sv-master-workspace">
+    <div className="sv-master-toolbar-actions" style={{justifyContent:'flex-end'}}>
+      {can('priceBooks.create')&&<Button variant="primary" onClick={()=>open('new')}><Plus size={16}/> New Price Book</Button>}
+      {can('priceBooks.import')&&<Button disabled={!book?.isActive||book.isDefault} onClick={()=>open('import')}><Upload size={16}/> Import Items</Button>}
+      {can('priceBooks.import')&&<Button onClick={template}><Download size={16}/> Template</Button>}
+    </div>
     <div className="sv-master-toolbar">
       <FormField label="Price book" htmlFor="active-price-book">
         <Select id="active-price-book" value={id} onChange={(event) => {
@@ -60,9 +80,9 @@ export default function PriceBooksView() {
           setPrices(undefined); setSearch(event.target.value); setPage(1);
         }} />
       </FormField>
-      <StatusBadge status={book.isActive ? 'ACTIVE' : 'INACTIVE'} />
+      {book&&<StatusBadge status={book.isActive ? 'ACTIVE' : 'INACTIVE'} />}
     </div>
-    {!prices ? <LoadingState message="Loading prices…" /> : !prices.items.length
+    {!book ? <EmptyState title="No price books found"/> : !prices ? <LoadingState message="Loading prices…" /> : !prices.items.length
       ? <EmptyState title={search.trim() ? 'No matching prices' : 'This price book has no prices'} />
       : <>
         <div className="sv-table-wrap sv-master-table"><table className="sv-table">
@@ -80,5 +100,23 @@ export default function PriceBooksView() {
         {(page > 1 || prices.hasNext) && <Pagination page={page} hasNext={prices.hasNext}
           onPageChange={(next) => { setPrices(undefined); setPage(next); }} />}
       </>}
+    <Toast message={notice} onDismiss={()=>setNotice('')}/>
+    <Modal open={modal==='new'} title="New Price Book" onClose={()=>setModal(null)} dismissible={!busy}>
+      {actionError&&<ErrorState message={actionError}/>}
+      <form onSubmit={e=>{e.preventDefault();void save();}}><fieldset disabled={busy} className="sv-adjust-header-grid">
+        <FormField label="Name" required><Input required value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></FormField>
+        <FormField label="Code" required><Input required value={draft.code} onChange={e=>setDraft({...draft,code:e.target.value})}/></FormField>
+        <FormField label="Effective From"><Input type="date" value={draft.effectiveFrom||''} onChange={e=>setDraft({...draft,effectiveFrom:e.target.value})}/></FormField>
+        <FormField label="Effective To"><Input type="date" value={draft.effectiveTo||''} onChange={e=>setDraft({...draft,effectiveTo:e.target.value})}/></FormField>
+        <FormField label="Description"><Textarea value={draft.description||''} onChange={e=>setDraft({...draft,description:e.target.value})}/></FormField>
+      </fieldset><p className="sv-section-sub">New books are active, non-default and do not change current billing rates.</p><Button variant="primary" type="submit" disabled={busy}>Save Price Book</Button></form>
+    </Modal>
+    <Modal open={modal==='import'} title={'Import Items — '+(book?.name||'')} onClose={()=>setModal(null)} dismissible={!busy} maxWidth={850}>
+      {actionError&&<ErrorState message={actionError}/>}
+      <FormField label="CSV file"><Input type="file" accept=".csv" disabled={busy} onChange={async e=>{const f=e.target.files?.[0];setPreview(undefined);setCsv('');if(f){if(f.size>5000000){setActionError('File exceeds 5 MB.');return;}try{setCsv(await f.text());}catch{setActionError('Could not read CSV.');}}}}/></FormField>
+      <p className="sv-section-sub">Existing active products, base UOM, non-overlapping effective dates. All valid rows import together; no standard rates are changed.</p>
+      <Button onClick={()=>void runImport(false)} disabled={!csv||busy}>Validate & Preview</Button>
+      {preview&&<><p>{preview.rows.length} rows · {preview.rows.filter(r=>r.error).length} invalid</p><div className="sv-table-wrap" style={{maxHeight:300,overflow:'auto'}}><table className="sv-table"><thead><tr><th>Row</th><th>Product Code</th><th>Selling Price</th><th>Validation</th></tr></thead><tbody>{preview.rows.slice(0,200).map(r=><tr key={r.row}><td>{r.row}</td><td>{r.productCode}</td><td>{r.sellingPrice??'—'}</td><td>{r.error||'Valid'}</td></tr>)}</tbody></table></div>{preview.rows.length>200&&<p>Showing first 200 rows; all rows were validated.</p>}<Button variant="primary" disabled={!preview.valid||busy} onClick={()=>void runImport(true)}>Import {preview.rows.length} Items</Button></>}
+    </Modal>
   </section>;
 }

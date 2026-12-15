@@ -34,7 +34,7 @@ interface TableProps {
 export function ReportTable({ columns, rows, totals, sort, direction, onSort, onDocument }: TableProps) {
   const hasTotals = totals && Object.values(totals).some((value) => value != null);
   return <div className="sv-table-wrap sv-report-table" tabIndex={0} aria-label="Report results">
-    <table className="sv-table">
+    <table className={columns.some(c=>c.key==='otherIn') ? 'sv-table sv-item-movement-table' : 'sv-table'}>
       <thead><tr>{columns.map((column) => {
         const active = column.key === sort;
         const Icon = active ? direction === 'ASC' ? ArrowUp : ArrowDown : ArrowUpDown;
@@ -49,7 +49,7 @@ export function ReportTable({ columns, rows, totals, sort, direction, onSort, on
       <tbody>{rows.map((row, index) => {
         const reference = row.reference;
         return <tr key={(reference?.id ?? 'group') + ':' + index}>{columns.map((column) =>
-          <td key={column.key} className={column.format === 'money' || column.format === 'quantity' ? 'sv-num' : undefined}>
+          <td key={column.key} data-report-key={column.key} className={column.format === 'money' || column.format === 'quantity' ? 'sv-num' : undefined}>
             {column.document && reference && onDocument
               ? <button type="button" className="sv-doc-link" onClick={() => onDocument(reference)}>
                 {reportValue(row.values[column.key], column.format)}
@@ -137,9 +137,10 @@ export default function ReportLayout({ report, initialView, productId, fixedView
   const [notice, setNotice] = useState('');
   const [openDocument, setOpenDocument] = useState<ReportReference>();
   const view = views.find((item) => item.key === draft.view)!;
+  const movementSummary = report === 'stock' && draft.view === 'movement-summary';
   const partyFilter = !['stock','stock-transfer','stock-adjustment'].includes(report);
   const salespersonFilter = report === 'sales' || report === 'collection';
-  const filtersChanged = (['dateFrom','dateTo','search','party','salesperson','paymentMode'] as const)
+  const filtersChanged = (['dateFrom','dateTo','search','party','salesperson','paymentMode','brand','category','movement'] as const)
     .some((key) => (draft[key] ?? '') !== (applied[key] ?? ''));
   const page = Math.min(applied.page ?? 1, Math.max(1, Math.ceil((result?.totalRows ?? 0) / (result?.pageSize ?? 25))));
 
@@ -199,6 +200,11 @@ export default function ReportLayout({ report, initialView, productId, fixedView
         <FormField label="Search" htmlFor="report-search"><Input id="report-search" type="search" maxLength={250}
           placeholder="Search within this report" value={draft.search || ''}
           onChange={(event) => setDraft({ ...draft, search: event.target.value })} /></FormField>
+        {movementSummary && <>
+          <FormField label="Brand"><Input value={draft.brand||''} onChange={e=>setDraft({...draft,brand:e.target.value})} placeholder="All brands"/></FormField>
+          <FormField label="Category"><Input value={draft.category||''} onChange={e=>setDraft({...draft,category:e.target.value})} placeholder="All categories"/></FormField>
+          <FormField label="Movement"><Select value={draft.movement||'ALL'} onChange={e=>setDraft({...draft,movement:e.target.value as ReportRequest['movement']})}><option value="ALL">All items</option><option value="WITH">With movement</option><option value="WITHOUT">Without movement</option></Select></FormField>
+        </>}
         {partyFilter && <FormField label={report === 'purchase' ? 'Supplier' : report === 'sales' || report === 'collection' ? 'Customer' : 'Party'} htmlFor="report-party">
           <Input id="report-party" maxLength={250} value={draft.party || ''} placeholder="Name"
             onChange={(event) => setDraft({ ...draft, party: event.target.value })} />

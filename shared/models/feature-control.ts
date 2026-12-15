@@ -155,7 +155,7 @@ export const FEATURE_CAPABILITIES: Partial<Record<FeatureId, Capability[]>> = {
   products: ['products.view', 'products.create', 'products.editDraft', 'products.activate', 'products.viewPurchasePrice'],
   customers: ['customers.view', 'customers.create', 'customers.editDraft', 'customers.post', 'customers.activate'],
   suppliers: ['suppliers.view', 'suppliers.create', 'suppliers.editDraft', 'suppliers.activate'],
-  priceBooks: ['priceBooks.view'],
+  priceBooks: ['priceBooks.view','priceBooks.create','priceBooks.import'],
   stockLocations: [
     'stockLocations.view',
     'stockLocations.create',

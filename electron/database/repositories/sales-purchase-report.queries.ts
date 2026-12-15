@@ -61,7 +61,7 @@ export function salesSource(lines: boolean): string {
 }
 
 export function salesReport(view: string, product: boolean): ReportQuery {
-  const lines = product || ['product', 'supplier', 'brand'].includes(view);
+  const lines = product || ['product', 'supplier', 'brand', 'item-lines'].includes(view);
   const source = salesSource(lines);
   const metrics = {
     sql: `SELECT COALESCE(${sum('gross')}, 0) gross, COALESCE(${sum('returned')}, 0) returned,
@@ -73,10 +73,10 @@ export function salesReport(view: string, product: boolean): ReportQuery {
   const moneyColumns = [money('discount', 'Discount'), money('taxable', 'Taxable Amount'), money('gst', 'GST'),
     money('gross', 'Gross'), money('returned', 'Returns'), money('net', 'Net Total')];
 
-  if (view === 'invoice') return {
+  if (view === 'invoice' || view === 'item-lines') return {
     sql: `SELECT *, ROUND(gross - returned, 2) AS net FROM (${source})`,
     columns: [document('Invoice / Credit Note'), column('date', 'Date'), column('party', 'Customer'),
-      column('salesperson', 'Salesperson'), ...(lines ? [column('product', 'Product'), qty('quantity', 'Qty'), column('unit', 'Unit')] : []),
+      column('salesperson', 'Salesperson'), ...(lines ? [column('sku','Item Code'), column('product', 'Product'), qty('quantity', 'Qty'), column('unit', 'Unit')] : []),
       ...moneyColumns],
     defaultSort: 'date', metrics,
     note: 'Invoices are dated by invoice date and credits by return date. Posted returns reduce net sales. Standalone commercial notes appear in the Credit and Debit Note Report.',
@@ -91,10 +91,10 @@ export function salesReport(view: string, product: boolean): ReportQuery {
   const [key, label, heading] = group;
   return {
     sql: `SELECT MAX(${label}) AS label, MAX(sku) AS sku, COUNT(DISTINCT CASE WHEN docKind = 'sale' THEN docId END) invoices,
-      SUM(baseQty) AS quantity, ${sum('discount')} AS discount, ${sum('taxable')} AS taxable, ${sum('gst')} AS gst,
+      SUM(baseQty) AS quantity, SUM(CASE WHEN docKind='sale' THEN baseQty ELSE 0 END) soldQty, SUM(CASE WHEN docKind='return' THEN -baseQty ELSE 0 END) returnQty, ${sum('discount')} AS discount, ${sum('taxable')} AS taxable, ${sum('gst')} AS gst,
       ${sum('gross')} AS gross, ${sum('returned')} AS returned, ${sum('gross - returned')} AS net
       FROM (${source}) GROUP BY ${key}`,
-    columns: [column('label', heading), ...(view === 'product' ? [column('sku', 'SKU'), qty('quantity', 'Net Qty (Base Unit)')] : []),
+    columns: [column('label', heading), ...(view === 'product' ? [column('sku', 'SKU'), qty('soldQty','Sold Qty (Base)'), qty('returnQty','Returned Qty (Base)'), qty('quantity', 'Net Qty (Base Unit)')] : []),
       qty('invoices', 'Invoices'), ...moneyColumns],
     defaultSort: 'net', metrics,
     note: view === 'supplier' ? 'Grouping uses the current supplier tagged on each product master. Supplier-origin stock tracing is pending.'
@@ -122,7 +122,7 @@ export function purchaseSource(lines: boolean): string {
 }
 
 export function purchaseReport(view: string, product: boolean): ReportQuery {
-  const lines = product || view === 'product';
+  const lines = product || view === 'product' || view === 'item-lines';
   const source = purchaseSource(lines);
   const metrics = {
     sql: `WITH matched AS (${source}), balances AS (
@@ -136,10 +136,10 @@ export function purchaseReport(view: string, product: boolean): ReportQuery {
   };
   const amounts = [money('taxable', 'Taxable Amount'), money('gst', 'GST'), money('total', 'Total')];
   const note = 'Supplier payable is the current branch-level ledger balance (not warehouse allocated) for suppliers in this report. Purchase-return posting is pending.';
-  if (view === 'invoice') return {
+  if (view === 'invoice' || view === 'item-lines') return {
     sql: source, defaultSort: 'date', note, metrics,
     columns: [document('Purchase No.'), column('original', 'Supplier Invoice'), column('date', 'Date'), column('party', 'Supplier'),
-      ...(lines ? [column('product', 'Product'), qty('quantity', 'Qty'), column('unit', 'Unit')] : []), ...amounts],
+      ...(lines ? [column('sku','Item Code'), column('product', 'Product'), qty('quantity', 'Qty'), column('unit', 'Unit')] : []), ...amounts],
   };
   const productView = view === 'product';
   return {
