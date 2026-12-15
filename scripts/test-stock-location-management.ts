@@ -1,5 +1,6 @@
-import { ReportWorkspaceRepository } from '../electron/database/repositories/report-workspace.repository';
+// Install Electron mock before loading any database or logger dependency.
 import './mock-electron';
+import { ReportWorkspaceRepository } from '../electron/database/repositories/report-workspace.repository';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
