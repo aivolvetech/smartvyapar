@@ -1,3 +1,4 @@
+import { verifiedRestrictionBackup } from '../services/restriction-backup.service';
 import { recoverDemoOwner } from '../services/demo-owner-recovery.service';
 import { SalesOrderService } from '../services/sales-order.service';
 import { InventoryService } from '../services/inventory.service';
@@ -99,6 +100,18 @@ export function registerDmsSessionIpc() {
         if (confirmation.response!==1 || event.sender.isDestroyed() || !isTrustedSender(event) || getDatabaseConnection()!==db || getDmsSession(event.sender.id).user?.userId!==user.userId) throw Error('Owner enrollment cancelled.');
         enrollLegacyCompanyOwner(event.sender.id,request.password);
         return {success:true,data:review};
+      }
+      if(request?.action==='repairRestrictions'||request?.action==='rollbackRestrictions'){
+        const actor=getDmsSession(event.sender.id).user,db=getDatabaseConnection();
+        const review=manageAccess(event.sender.id,{action:'review'});
+        if(actor?.roleTemplate!=='COMPANY_OWNER'||!review.active||review.review!==request.review||review.policy.revision!==request.expectedRevision)throw Error('Owner approval and current review required.');
+        const window=BrowserWindow.fromWebContents(event.sender);
+        if(!window)throw Error('Open company settings.');
+        const answer=await dialog.showMessageBox(window,{type:'warning',title:'Confirm restriction reconciliation',message:'Apply the reviewed authorization changes?',detail:'An encrypted backup will be created and verified first. All sessions will end. Existing transactions and credentials are not changed.',buttons:['Cancel','Approve'],defaultId:0,cancelId:0});
+        if(answer.response!==1||event.sender.isDestroyed()||!isTrustedSender(event)||getDatabaseConnection()!==db||getDmsSession(event.sender.id).user!==actor)throw Error('Cancelled or session changed.');
+        const backup=await verifiedRestrictionBackup();
+        if(getDatabaseConnection()!==db||getDmsSession(event.sender.id).user!==actor)throw Error('Company or session changed.');
+        return {success:true,data:manageAccess(event.sender.id,request,backup)};
       }
       return {success:true, data:manageAccess(event.sender.id,request)};
     }

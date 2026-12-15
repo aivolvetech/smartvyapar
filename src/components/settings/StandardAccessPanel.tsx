@@ -21,6 +21,7 @@ export default function StandardAccessPanel({logout,mode='roles'}:{logout?:()=>v
   const [rights,setRights]=useState<readonly Capability[]>([]);
   const [disabled,setDisabled]=useState<FeatureId[]>([]);
   const [assignments,assign]=useState<Record<string,StandardRoleId>>({});
+  const [repairSelections,setRepairSelections]=useState<Record<string,Capability[]>>({});
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   async function submit(request:AccessRequest) {
@@ -35,6 +36,7 @@ export default function StandardAccessPanel({logout,mode='roles'}:{logout?:()=>v
       }
       const next=result.data;
       setState(next);
+      setRepairSelections({});
       setRights(next.policy.grants[target]);
       setDisabled(next.disabled);
       if (request.action==='review') assign(Object.fromEntries(next.accounts.flatMap(a=>{const options=migrationRoleOptions(a);const role=options.length===1?options[0]:a.role;return role && options.includes(role)?[[a.userId,role]]:[];})));
@@ -107,6 +109,18 @@ export default function StandardAccessPanel({logout,mode='roles'}:{logout?:()=>v
           onChange={e=>setDisabled(e.target.checked?disabled.filter(x=>x!==f):[...disabled,f])}/>{FEATURE_REGISTRY[f]}</label>)}
         </div><Button variant="primary" onClick={()=>submit({action:'modules',disabled,expectedRevision})}>Save modules and sign out</Button>
       </div>}
+      {mode==='roles'&&state.active&&state.restrictions&&<details style={{marginTop:20}}><summary>Effective Access & Restriction Reconciliation</summary>
+      <p className="sv-section-sub">Read-only dry run. Ambiguous legacy restrictions remain enforced until individually approved by the Company Owner. Proven explicit restrictions cannot be removed here. Counts below describe operational role grants, not transaction-level authorization.</p>
+      {state.restrictions.users.map(u=><details key={u.userId} className="sv-card"><summary>{u.username} — {u.role||'Unassigned'} — {u.roleGrants.length} grants / {u.denied.length} denies / {u.effective.length} effective</summary>
+      <p>Branches: {u.branchIds.join(', ')||'None assigned'} · Locations: {u.locationIds.join(', ')||'None assigned'} · Visibility: {u.visibility||'Unspecified'}</p>
+      <p>Disabled company modules: {state.disabled.join(', ')||'None'}</p>
+      <p>Inherited role grants: {u.roleGrants.join(', ')||'None'}</p><p>Effective grants: {u.effective.join(', ')||'None'}</p><p>Explicit / protected restrictions: {u.explicit.join(', ')||'None proven'}</p>
+      <p>Potential effective grants if all ambiguous restrictions are approved: {u.afterApproved.length}</p>
+      {u.ambiguous.map(c=><label key={c} style={{display:'block'}}><input type="checkbox" disabled={!owner} checked={(repairSelections[u.userId]??[]).includes(c)} onChange={e=>setRepairSelections(old=>({...old,[u.userId]:e.target.checked?[...(old[u.userId]??[]),c]:(old[u.userId]??[]).filter(x=>x!==c)}))}/> Approve removal: {c}</label>)}
+      </details>)}
+      {owner&&<><Button variant="primary" disabled={!Object.values(repairSelections).some(x=>x.length)} onClick={()=>void submit({action:'repairRestrictions',expectedRevision,review:state.review,selections:repairSelections})}>Approve selected restrictions & back up</Button>
+      {state.restrictions.rollbackEvents.map(e=><div key={e.id}><Button onClick={()=>void submit({action:'rollbackRestrictions',expectedRevision,review:state.review,eventId:e.id})}>Rollback reconciliation #{e.id} ({e.occurredAt})</Button></div>)}</>}
+      </details>}
       {mode==='roles' && !state.active && owner && <details open><summary>Review all users and activate</summary>
         <p>Activation replaces legacy roles with the saved permissions and signs everyone out. Check each assignment before continuing.</p>
         {state.accounts.map(a=><label key={a.userId} style={{display:'block'}}>{a.username} ({a.previous}){' '}

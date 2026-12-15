@@ -71,7 +71,7 @@ async function verify() {
     const legacy=changeCompanyPassword(2,'Legacy-Fixture-Initial!','Legacy-Fixture-Permanent!').user!;
     assert.equal(legacy.customRoleId,null);
     assert(featureAccessAllowed(legacy,'salesOrders.view'));
-    assert(!featureAccessAllowed(legacy,'salesOrders.create'));
+    assert(featureAccessAllowed(legacy,'salesOrders.create'));
     assert.deepEqual(orderAccessScope(legacy).ownerUserIds,[legacy.userId]);
     const users=[current];
     for (const [i,target] of roles.slice(1).entries()) {

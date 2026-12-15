@@ -16,6 +16,8 @@ export const accessRights: Capability[] = [
 export type AccessRequest = { action: 'review' } | {action:'enrollOwner'; password:string} | {action:'recoverDemoOwner'; username:string; administratorPassword:string; password:string} | {
   action: 'activate'; expectedRevision: number; review: string; assignments: Record<string, StandardRoleId>;
 } | {action:'save'; target:StandardRoleId; permissions:Capability[]; expectedRevision:number}
+  | {action:'repairRestrictions';expectedRevision:number;review:string;selections:Record<string,Capability[]>}
+  | {action:'rollbackRestrictions';expectedRevision:number;review:string;eventId:number}
   | {action:'modules'; disabled:FeatureId[]; expectedRevision:number};
 export interface AccessReview {
   active: boolean;
@@ -26,6 +28,7 @@ export interface AccessReview {
   policy: StandardRolePolicyDraft;
   disabled: FeatureId[];
   review: string;
+  restrictions?: RestrictionReview;
   accounts: {userId:string; username:string; role:StandardRoleId|null; previous:string; administrative:boolean}[];
 }
 
@@ -53,4 +56,9 @@ export interface DashboardFacts {
 export function migrationRoleOptions(account: AccessReview['accounts'][number]): StandardRoleId[] {
   if (account.administrative) return account.previous === 'COMPANY_OWNER' ? ['COMPANY_OWNER'] : account.previous === 'COMPANY_ADMIN' ? ['COMPANY_ADMIN'] : [];
   return ['BRANCH_MANAGER_ADMIN','BRANCH_SALES_USER','BRANCH_ACCOUNTING_USER'];
+}
+
+export interface RestrictionReview {
+  users:{userId:string;username:string;role:StandardRoleId|null;active:boolean;branchIds:string[];locationIds:string[];visibility?:string;roleGrants:Capability[];denied:Capability[];explicit:Capability[];ambiguous:Capability[];effective:Capability[];afterApproved:Capability[]}[];
+  rollbackEvents:{id:number;occurredAt:string}[];
 }

@@ -1,5 +1,6 @@
 import { demoOwnerRecoveryAvailable } from './demo-owner-recovery.service';
 ﻿import { createHash } from 'node:crypto';
+import { restrictionReview, reconcileRestrictions, rollbackRestrictions, type VerifiedRestrictionBackup } from './restriction-reconciliation.service';
 import { getDatabaseConnection } from '../database/database-connection';
 import { resolveSalesOrderScope } from './sales-order-scope.service';
 import { getDmsSession, invalidateCompanyPolicySessions, loginCompany } from './dms-session.service';
@@ -8,7 +9,7 @@ import { STANDARD_ROLES, type StandardRoleId } from '../../shared/models/standar
 import { decodeStandardRoleDraft, emptyStandardRoleDraft, type StandardRolePolicyDraft } from '../../shared/models/standard-role-policy';
 import { standardOperationalGrants } from '../../shared/models/standard-operational-authorization';
 import { validateStandardRoleUpdate } from '../../shared/models/standard-role-permissions';
-import { ROLE_TEMPLATES, templateCapabilities, type Capability, type FeatureId, type RoleTemplateId } from '../../shared/models/feature-control';
+import { ROLE_TEMPLATES, type Capability, type FeatureId, type RoleTemplateId } from '../../shared/models/feature-control';
 import type { DmsSession, DmsUserProfile } from '../../shared/models/dms-session';
 
 type User = NonNullable<DmsSession['user']>;
@@ -73,7 +74,7 @@ export function liveRights(user:User): Capability[] | undefined {
   return rights;
 }
 
-function reconcile(row:Account, role:StandardRoleId, policy:StandardRolePolicyDraft, doc:Document) {
+function reconcile(row:Account, role:StandardRoleId, _policy:StandardRolePolicyDraft, _doc:Document) {
   const old = previousTemplate(row);
   if (!Object.hasOwn(STANDARD_ROLES,role) || !Object.hasOwn(ROLE_TEMPLATES,old) ||
       ROLE_TEMPLATES[old].baseRole !== row.role || (row.role === 'ADMIN') !== isManagement(role) ||
@@ -83,17 +84,11 @@ function reconcile(row:Account, role:StandardRoleId, policy:StandardRolePolicyDr
   const visibility = row.role === 'ADMIN' ? 'COMPANY' : profile.salesOrderVisibility ??
     (profile.ownSalesOrdersOnly || old === 'SALESPERSON' || (row.role === 'BANKING' && row.customRoleId) ? 'OWN' :
       old === 'SALES_MANAGER' ? 'TEAM' : 'COMPANY');
-  const denied = new Set<Capability>([...JSON.parse(row.deniedPermissions ?? '[]'),
-    ...doc.roleDenied?.[row.role] ?? [], ...doc.templateDenied?.[old] ?? []]);
-  if (row.role !== 'ADMIN') {
-    if (row.customRoleId && !row.permissions) throw new Error('Resolve the missing role before migration.');
-    const previous:Capability[] = row.customRoleId ? JSON.parse(row.permissions!) : templateCapabilities(old);
-    if (!Array.isArray(previous)) throw new Error('Invalid legacy permissions.');
-    for (const grant of policy.grants[role]) {
-      if (!previous.includes(grant) && !(grant === 'salesOrders.viewAll' && previous.includes('salesOrders.view')) &&
-          !(grant === 'salesOrders.modifyAll' && previous.includes('salesOrders.editDraft'))) denied.add(grant);
-    }
-  }
+  // A missing legacy grant is not a user restriction. Reviewed role grants are authoritative.
+  // Preserve actual per-user denies; legacy role/template rules belong to the retired role configuration.
+  const denied = new Set<Capability>(JSON.parse(row.deniedPermissions ?? '[]'));
+  if (row.customRoleId && !row.permissions) throw new Error('Resolve the missing role before migration.');
+  if (row.customRoleId && !Array.isArray(JSON.parse(row.permissions!))) throw new Error('Invalid legacy permissions.');
   getDatabaseConnection().prepare(`UPDATE DmsUser SET role=?,profile=?,customRoleId=NULL,deniedPermissions=?,isActive=? WHERE userId=?`)
     .run(ROLE_TEMPLATES[roleTemplate].baseRole,JSON.stringify({...profile,roleTemplate,salesOrderVisibility:visibility}),
       JSON.stringify([...denied]),row.customRoleId && !row.customActive ? 0 : row.isActive,row.userId);
@@ -101,7 +96,7 @@ function reconcile(row:Account, role:StandardRoleId, policy:StandardRolePolicyDr
   getDatabaseConnection().prepare('UPDATE DmsUser SET standardRoleId=? WHERE userId=?').run(role,row.userId);
 }
 
-export function manageAccess(senderId:number, request:AccessRequest):AccessReview {
+export function manageAccess(senderId:number, request:AccessRequest, backup?:VerifiedRestrictionBackup):AccessReview {
   const db = getDatabaseConnection();
   const result = db.transaction(() => {
     const actor = getDmsSession(senderId).user;
@@ -118,11 +113,16 @@ export function manageAccess(senderId:number, request:AccessRequest):AccessRevie
     const review = createHash('sha256').update(JSON.stringify([id,doc,rows])).digest('hex');
     const state:AccessReview = {demoOwnerRecoveryAvailable:demoOwnerRecoveryAvailable(actor),ownerUsername:rows.find(r=>r.isActive && previousTemplate(r)==='COMPANY_OWNER')?.username,ownerEnrollmentAvailable: !live && authority === 'COMPANY_ADMIN' && !rows.some(r=>previousTemplate(r)==='COMPANY_OWNER'),reviewed:doc.reviewedRoles ?? [],active:!!live,policy,review,disabled:doc.disabled ?? [],accounts:rows.map(r=>({
       userId:r.userId,username:r.username,role:r.standardRoleId,previous:r.customName ?? previousTemplate(r),administrative:r.role==='ADMIN'}))};
+    if (live) state.restrictions=restrictionReview(db,id,policy,doc.disabled??[],rows);
     if (request?.action==='review') return state;
     if (request?.action==='enrollOwner' || request?.action==='recoverDemoOwner') throw new Error('Use the locally confirmed owner enrollment flow.');
     if (!request || request.expectedRevision!==policy.revision || policy.revision>=Number.MAX_SAFE_INTEGER) throw new Error('Reload the changed policy.');
     const next = {...policy,revision:policy.revision+1};
-    if (request.action==='save') {
+    if (request.action==='repairRestrictions' || request.action==='rollbackRestrictions') {
+      if (!live || authority!=='COMPANY_OWNER' || request.review!==review || !backup) throw new Error('Owner review and verified backup required.');
+      if(request.action==='repairRestrictions') reconcileRestrictions(db,id,actor.userId,state.restrictions!,request.selections,backup);
+      else rollbackRestrictions(db,id,actor.userId,request.eventId,backup);
+    } else if (request.action==='save') {
       const grants = validateStandardRoleUpdate(authority,request.target,request.permissions,supportedFor(request.target));
       if (!live) doc.reviewedRoles = [...new Set([...state.reviewed,request.target])];
       next.grants = {...policy.grants,[request.target]:grants};
