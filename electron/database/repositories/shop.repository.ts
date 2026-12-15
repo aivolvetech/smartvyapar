@@ -13,7 +13,7 @@ export class ShopRepository {
   public getShop(): Shop | null {
     try {
       const db = this.db;
-      const row = db.prepare('SELECT * FROM Shop LIMIT 1').get();
+      const row = db.prepare('SELECT * FROM Shop ORDER BY rowid LIMIT 1').get();
       if (!row) return null;
       return mapRowToShop(row);
     } catch (err: any) {

@@ -1,4 +1,5 @@
 import './mock-electron';
+import { BranchRepository } from '../electron/database/repositories/branch.repository';
 import fs from 'fs';
 import path from 'path';
 import { initializeDatabase } from '../electron/database/database-initializer';
@@ -86,6 +87,7 @@ async function runTests() {
     address: '123 Main St',
     gstNumber: '07AAAAA1111A1Z1',
   });
+  new BranchRepository().ensureMainBranchForShop(shop.id);
   assert(!!shop, 'Shop profile created');
   pricingService.ensureShopDefaultPriceBook(shop.id);
 

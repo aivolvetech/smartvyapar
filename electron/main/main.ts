@@ -152,8 +152,9 @@ if (!gotSingleInstanceLock) {
         if (!shop) throw new Error('The selected shop profile is missing.');
         new CustomerService().ensureWalkInCustomer(shop.id);
       } else if (isDmsDemo) {
-        seedDemoUsers();
+        // Create the demo shop and its main branch before assigning new accounts.
         await seedDmsDemo();
+        seedDemoUsers();
       }
       registerDmsSessionIpc();
       registerAppIpc();

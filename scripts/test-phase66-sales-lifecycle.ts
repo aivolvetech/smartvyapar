@@ -201,8 +201,8 @@ async function run() {
   // Assert CustomerLedger RECEIPT created
   const ledgerReceipt = db.prepare(`
     SELECT * FROM CustomerLedgerEntry 
-    WHERE customerId = ? AND entryType = 'RECEIPT' AND referenceId = ? AND creditAmount = ?
-  `).get(registeredCustomer.id, posted.invoice.id, recoveryAmt1);
+    WHERE customerId = ? AND entryType = 'RECEIPT' AND referenceType = 'SALES_PAYMENT' AND referenceId = ? AND creditAmount = ?
+  `).get(registeredCustomer.id, recoveryPay.id, recoveryAmt1);
   assert(Boolean(ledgerReceipt), 'Customer ledger RECEIPT created for recovery payment');
 
   // Record final outstanding settlement (recoveryAmt2)

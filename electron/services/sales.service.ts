@@ -2083,8 +2083,9 @@ export class SalesService {
         customerId: invoice.customerId,
         shopId: invoice.shopId,
         entryType: 'RECEIPT',
-        referenceType: manual ? 'SALES_PAYMENT' : 'SALES_INVOICE',
-        referenceId: manual ? paymentId : invoice.id,
+        // Reversals verify the exact captured payment, including POS recoveries.
+        referenceType: 'SALES_PAYMENT',
+        referenceId: paymentId,
         referenceNumber: invoice.invoiceNumber,
         debitAmount: 0,
         creditAmount: inputPaise / 100,

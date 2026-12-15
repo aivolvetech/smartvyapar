@@ -15,7 +15,7 @@ import { SupplierRepository } from '../electron/database/repositories/supplier.r
 import { WindowsDpapiKeyProvider } from '../electron/security/windows-dpapi-key-provider';
 import { ALL_BRANCHES_ID, ALL_LOCATIONS_ID, branchContextService } from '../electron/services/branch-context.service';
 import { CustomerService } from '../electron/services/customer.service';
-import { loginCompany, manageDmsUsers, setupCompanyAdministrator } from '../electron/services/dms-session.service';
+import { loginCompany, manageDmsUsers, createLocalShopAdministrator } from '../electron/services/dms-session.service';
 import { InventoryService } from '../electron/services/inventory.service';
 import { ProductService } from '../electron/services/product.service';
 import { PurchaseService } from '../electron/services/purchase.service';
@@ -66,7 +66,8 @@ async function main() {
     db.prepare(`INSERT INTO StockLocation (id, shopId, branchId, code, name, locationType, isActive, isDefault, createdAt, updatedAt)
       VALUES (?, ?, ?, 'MAIN-LOC', 'Main Godown', 'GODOWN', 1, 1, ?, ?)`).run(legacyLocId, shopId, legacyBranchId, now, now);
 
-    const admin = setupCompanyAdministrator(1, 'owner', 'OwnerPassword123!').user!;
+    createLocalShopAdministrator(db,{username:'owner',password:'OwnerPassword123!'});
+    db.prepare('UPDATE DmsUser SET profile=? WHERE username=?').run(JSON.stringify({roleTemplate:'COMPANY_OWNER'}),'owner');
 
     // Seed unit, tax, product, customer, supplier before SL migration
     const unitId = db.prepare("SELECT id FROM UnitOfMeasure WHERE shortName = 'PCS' LIMIT 1").get() as { id: string };
@@ -106,6 +107,7 @@ async function main() {
     closeDatabaseConnection();
     fs.cpSync(source, migrations, { recursive: true });
     assert.equal(await initializeDatabase(), true);
+    const admin = loginCompany(1,'owner','OwnerPassword123!').user!;
     loginCompany(1, 'owner', 'OwnerPassword123!');
 
     const upgradedDb = getDatabaseConnection();

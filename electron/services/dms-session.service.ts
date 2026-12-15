@@ -65,6 +65,7 @@ export function createLocalShopAdministrator(db: Database.Database, input: { use
 export function seedDemoUsers(): void {
   if (!isDmsDemo) throw new Error('Demo accounts require the dedicated DMS profile.');
   const db = getDatabaseConnection();
+  if (activePolicy()) return;
   const exists = db.prepare('SELECT 1 FROM DmsUser WHERE username = ?');
   const insert = db.prepare('INSERT INTO DmsUser (username, role, salt, passwordHash) VALUES (?, ?, ?, ?)');
   const users: [string, DmsRole, string][] = [
@@ -81,6 +82,11 @@ export function seedDemoUsers(): void {
     for (const [name, role, password] of users) {
       if (exists.get(name)) continue;
       insert.run(name, role, ...credentials(password));
+      if (name === 'admin1') {
+        db.prepare('UPDATE DmsUser SET profile=? WHERE username=?').run(JSON.stringify({roleTemplate:'COMPANY_OWNER'}),name);
+        const owner=db.prepare('SELECT userId FROM DmsUser WHERE username=?').get(name) as {userId:string};
+        stageUserStandardRole(db,owner.userId);
+      }
       if (role !== 'ADMIN' && assignBranch && shop?.legacyBranchId) {
         const created = db.prepare('SELECT userId FROM DmsUser WHERE username = ?').get(name) as { userId: string } | undefined;
         if (created) assignBranch.run(created.userId, shop.legacyBranchId);

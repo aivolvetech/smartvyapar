@@ -1,4 +1,5 @@
 import './mock-electron';
+import { BranchRepository } from '../electron/database/repositories/branch.repository';
 import fs from 'fs';
 import path from 'path';
 import { initializeDatabase } from '../electron/database/database-initializer';
@@ -59,6 +60,7 @@ async function runTests() {
     address: 'Viman Nagar, Pune',
     gstNumber: '27AAAAA1111A1Z1',
   });
+  new BranchRepository().ensureMainBranchForShop(shop.id);
   assert(!!shop, 'Shop profile created');
 
   // Trigger Walk-In seeding via shop hook
@@ -339,7 +341,7 @@ async function runTests() {
   try {
     db.prepare(`
       INSERT INTO CustomerLedgerEntry (id, customerId, shopId, entryType, referenceType, referenceId, debitAmount, creditAmount, occurredAt, createdAt)
-      VALUES ('ledger-err-1', ?, ?, 'SALE', 'SALES_INVOICE', 'inv-1', -100, 0, '2026-08-04', '2026-08-04')
+      VALUES ('ledger-err-1', ?, ?, 'ADJUSTMENT', 'ADJUSTMENT', 'inv-1', -100, 0, '2026-08-04', '2026-08-04')
     `).run(cust1.id, shop.id);
     assert(false, 'Negative debit should have failed in DB');
   } catch (err: any) {
@@ -350,7 +352,7 @@ async function runTests() {
   try {
     db.prepare(`
       INSERT INTO CustomerLedgerEntry (id, customerId, shopId, entryType, referenceType, referenceId, debitAmount, creditAmount, occurredAt, createdAt)
-      VALUES ('ledger-err-2', ?, ?, 'RECEIPT', 'SALES_PAYMENT', 'pay-1', 0, -50, '2026-08-04', '2026-08-04')
+      VALUES ('ledger-err-2', ?, ?, 'ADJUSTMENT', 'ADJUSTMENT', 'pay-1', 0, -50, '2026-08-04', '2026-08-04')
     `).run(cust1.id, shop.id);
     assert(false, 'Negative credit should have failed in DB');
   } catch (err: any) {
@@ -361,7 +363,7 @@ async function runTests() {
   try {
     db.prepare(`
       INSERT INTO CustomerLedgerEntry (id, customerId, shopId, entryType, referenceType, referenceId, debitAmount, creditAmount, occurredAt, createdAt)
-      VALUES ('ledger-err-3', ?, ?, 'SALE', 'SALES_INVOICE', 'inv-2', 100, 50, '2026-08-04', '2026-08-04')
+      VALUES ('ledger-err-3', ?, ?, 'ADJUSTMENT', 'ADJUSTMENT', 'inv-2', 100, 50, '2026-08-04', '2026-08-04')
     `).run(cust1.id, shop.id);
     assert(false, 'Dual positive amounts should have failed in DB');
   } catch (err: any) {
@@ -372,7 +374,7 @@ async function runTests() {
   try {
     db.prepare(`
       INSERT INTO CustomerLedgerEntry (id, customerId, shopId, entryType, referenceType, referenceId, debitAmount, creditAmount, occurredAt, createdAt)
-      VALUES ('ledger-err-4', ?, ?, 'SALE', 'SALES_INVOICE', 'inv-3', 0, 0, '2026-08-04', '2026-08-04')
+      VALUES ('ledger-err-4', ?, ?, 'ADJUSTMENT', 'ADJUSTMENT', 'inv-3', 0, 0, '2026-08-04', '2026-08-04')
     `).run(cust1.id, shop.id);
     assert(false, 'Dual zero amounts should have failed in DB');
   } catch (err: any) {
@@ -386,12 +388,12 @@ async function runTests() {
       // Create a valid entry
       db.prepare(`
         INSERT INTO CustomerLedgerEntry (id, customerId, shopId, entryType, referenceType, referenceId, debitAmount, creditAmount, occurredAt, createdAt)
-        VALUES ('ledger-tx-ok', ?, ?, 'SALE', 'SALES_INVOICE', 'inv-ok', 100, 0, '2026-08-04', '2026-08-04')
+        VALUES ('ledger-tx-ok', ?, ?, 'ADJUSTMENT', 'ADJUSTMENT', 'inv-ok', 100, 0, '2026-08-04', '2026-08-04')
       `).run(cust1.id, shop.id);
       // Trigger a failure
       db.prepare(`
         INSERT INTO CustomerLedgerEntry (id, customerId, shopId, entryType, referenceType, referenceId, debitAmount, creditAmount, occurredAt, createdAt)
-        VALUES ('ledger-tx-fail', ?, ?, 'SALE', 'SALES_INVOICE', 'inv-fail', -100, 0, '2026-08-04', '2026-08-04')
+        VALUES ('ledger-tx-fail', ?, ?, 'ADJUSTMENT', 'ADJUSTMENT', 'inv-fail', -100, 0, '2026-08-04', '2026-08-04')
       `).run(cust1.id, shop.id);
     })();
   } catch (e) {

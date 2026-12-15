@@ -1,4 +1,5 @@
 import './mock-electron';
+import { BranchRepository } from '../electron/database/repositories/branch.repository';
 import fs from 'fs';
 import path from 'path';
 import { initializeDatabase } from '../electron/database/database-initializer';
@@ -67,6 +68,7 @@ async function runTests() {
     address: 'Viman Nagar, Pune',
     gstNumber: '27AAAAA1111A1Z1',
   });
+  new BranchRepository().ensureMainBranchForShop(shop.id);
   assert(!!shop, 'Shop profile created');
 
   // Seed Walk-In customer
@@ -492,6 +494,7 @@ async function runTests() {
     address: 'Baner, Pune',
     gstNumber: '27BBBBB2222B2Z2'
   });
+  new BranchRepository().ensureMainBranchForShop(shop2.id);
   // Create customer in shop 2
   const customerShop2Id = 'cust-shop-2';
   db.prepare(`

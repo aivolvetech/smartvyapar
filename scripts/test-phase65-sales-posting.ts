@@ -1,4 +1,5 @@
 import './mock-electron';
+import { BranchRepository } from '../electron/database/repositories/branch.repository';
 import { computeIndianFyCode, NumberSeriesRepository } from '../electron/database/repositories/number-series.repository';
 import { throws } from 'node:assert/strict';
 import fs from 'fs';
@@ -68,6 +69,7 @@ async function runTests() {
     gstNumber: '27AAAAA1111A1Z1',
     merchantUpiId: 'shop@ybl'
   });
+  new BranchRepository().ensureMainBranchForShop(shop.id);
   assert(!!shop && shop.merchantUpiId === 'shop@ybl', 'Shop profile created with UPI merchant ID');
 
   const series = new NumberSeriesRepository();

@@ -12,7 +12,8 @@ const evidence = path.join(run, 'evidence');
 fs.mkdirSync(evidence);
 const executable = process.argv.slice(2).find(arg => !arg.startsWith('--'))
   || path.join(root, 'dist-package', 'distributor-demo', 'win-unpacked', 'Smart Vyapar Distributor Demo.exe');
-const workspaceSmoke = process.argv.includes('--custom-workspace');
+const fiveRoles = process.argv.includes('--five-roles');
+const workspaceSmoke = fiveRoles || process.argv.includes('--custom-workspace');
 const seedOnly = process.argv.includes('--seed-only');
 const upgradeFixture = process.argv.find(arg => arg.startsWith('--upgrade-fixture='))?.slice('--upgrade-fixture='.length);
 if (upgradeFixture) {
@@ -27,7 +28,7 @@ delete env.ELECTRON_RUN_AS_NODE;
 delete env.SMART_VYAPAR_TEST;
 function launch() {
   const log = fs.openSync(path.join(run, 'electron.txt'), 'a');
-  const child = spawn(executable, ['--remote-debugging-port=0', '--disable-gpu', ...(workspaceSmoke ? ['--dms-demo'] : [])], {
+  const child = spawn(executable, ['--remote-debugging-port=0', '--disable-gpu', ...(workspaceSmoke || seedOnly || process.argv.includes('--demo') ? ['--dms-demo'] : [])], {
     cwd: root,
     env,
     stdio: ['ignore', log, log],
@@ -47,7 +48,8 @@ async function poll(work, message) {
     try { if (await work()) return; } catch {}
     await sleep(200);
   }
-  throw new Error(message);
+  const screen=await evaluate('document.body.innerText.slice(0,650)').catch(()=>'');
+  throw new Error(message+' '+screen);
 }
 
 let socket;
@@ -149,9 +151,14 @@ async function connectRenderer() {
   });
   socket.addEventListener('message', event => {
     const response = JSON.parse(event.data);
+    if(response.method==='Page.javascriptDialogOpening' && response.params.type==='confirm' &&
+        response.params.message.startsWith('Discard unsaved sales order changes')) {
+      void send('Page.handleJavaScriptDialog',{accept:true});
+    }
     const complete = pending.get(response.id);
     if (complete) { pending.delete(response.id); complete(response); }
   });
+  await send('Page.enable');
   await waitText('Sign in');
 }
 
@@ -167,6 +174,192 @@ async function runSmoke() {
   assert.equal(report.data.activeRetailers, 50);
   assert.ok(report.data.purchases > 0 && report.data.sales > 0 && report.data.collection > 0);
   await screenshot('01-admin-dashboard');
+  if (fiveRoles) {
+    await navigate('Settings','Users & Permissions');
+    await waitText('Save role permissions');
+    const setup=await evaluate(`(async()=>{
+      const api=window.smartVyapar;
+      const check=r=>{if(!r.success) throw Error(r.error); return r.data};
+      const branch=check(await api.getBranchContext()).branches[0].id;
+      const original=check(await api.dmsUsers({action:'list'})).find(u=>u.username==='order02');
+      if (!original.branchIds.includes(branch)) {
+        if (!${Boolean(upgradeFixture)}) throw Error('Fresh order02 lacks branch');
+        check(await api.dmsUsers({action:'update',username:'order02',role:original.role,isActive:true,
+          profile:original.profile,branchIds:[branch],defaultBranchId:branch}));
+      }
+      let state=check(await api.standardAccess({action:'review'}));
+      const grants={
+        COMPANY_OWNER:['dashboard.view','inventory.view','inventory.viewValuation','salesOrders.view','salesOrders.viewAll','salesOrders.modifyAll','salesOrders.confirm','salesOrders.post'],
+        COMPANY_ADMIN:['dashboard.view'],
+        BRANCH_MANAGER_ADMIN:['dashboard.view','inventory.view','inventory.viewValuation','purchase.view','purchase.create','purchase.import','purchase.post','products.view','products.viewPurchasePrice','outstanding.supplierBalance'],
+        BRANCH_SALES_USER:['dashboard.view','salesOrders.view','salesOrders.viewAll','salesOrders.confirm','salesOrders.editDraft'],
+        BRANCH_ACCOUNTING_USER:['dashboard.view','accounts.view','outstanding.customerBalance','outstanding.supplierBalance','banking.view','banking.viewCashBalance','banking.post','banking.reverse']
+      };
+      for(const [target,permissions] of Object.entries(grants)) state=check(await api.standardAccess({action:'save',target,permissions,expectedRevision:state.policy.revision}));
+      const assignments=Object.fromEntries(state.accounts.map(a=>[a.userId,a.username==='admin1'?'COMPANY_OWNER':a.administrative?'COMPANY_ADMIN':a.username==='banking'?'BRANCH_ACCOUNTING_USER':'BRANCH_SALES_USER']));
+      check(await api.standardAccess({action:'activate',expectedRevision:state.policy.revision,review:state.review,assignments}));
+      return branch;
+    })()`);
+    await signIn('admin1','VyaparDemoAdmin!','Company overview');
+    await waitText('Active company users');
+    await screenshot('owner');
+    const changed=await evaluate(`(async()=>{
+      const api=window.smartVyapar;
+      const get=async request=>{
+        const r=await api.salesOrders(request);
+        if(!r.success)throw Error(r.error);
+        return r.data;
+      };
+      const drafts=await get({action:'list',status:'DRAFT',search:'SEED-',page:1});
+      const id=drafts[0].id;
+      await get({action:'advance',id,status:'CONFIRMED'});
+      const invoice=await get({action:'advance',id,status:'INVOICED'});
+      const forbidden=await api.salesOrders({action:'advance',id,status:'CONFIRMED'});
+      return [invoice.status,forbidden.success];
+    })()`);
+    assert.deepEqual(changed,['INVOICED',false]);
+    results.push('Owner Modify All confirmed and invoiced a seeded draft, invalid transition denied');
+    await navigate('Settings','Users & Permissions');
+    await waitText('Company modules');
+    assert.equal(await evaluate("document.querySelector('[aria-label=\"Permission role\"]').options.length"),5);
+    const created=await evaluate(`(async()=>{
+      const api=window.smartVyapar;
+      for(const [i,roleTemplate] of ['COMPANY_OWNER','COMPANY_ADMIN','BRANCH_ADMIN','SALESPERSON','ACCOUNTANT'].entries()){
+        const username='cycle'+i, role=i<2?'ADMIN':i===4?'BANKING':'ORDER_CREATION';
+        const request={username,role,branchIds:[${JSON.stringify(setup)}],profile:{roleTemplate,salesOrderVisibility:'COMPANY'}};
+        const added=await api.dmsUsers({...request,action:'create',password:'Temporary-Fixture-712!'});
+        if(!added.success) return added.error;
+        for(const isActive of [true,false]){
+          const updated=await api.dmsUsers({...request,action:'update',isActive,profile:{...request.profile,fullName:'Changed '+i}});
+          if(!updated.success)return updated.error;
+          const user=updated.data.find(u=>u.username===username);
+          if(user.isActive!==isActive || user.profile.fullName!=='Changed '+i)return 'Edit failed '+i;
+        }
+      }
+      for(const [i,roleTemplate] of ['BRANCH_ADMIN','SALESPERSON','ACCOUNTANT'].entries()){
+        const r=await api.dmsUsers({action:'create',username:'verified'+i,password:'Temporary-Fixture-712!',role:i===2?'BANKING':'ORDER_CREATION',
+          branchIds:[${JSON.stringify(setup)}],profile:{roleTemplate,salesOrderVisibility:'COMPANY'}});
+        if(!r.success) return r.error;
+      }
+      return true;
+    })()`);
+    assert.equal(created,true);
+    for(const enable of [true,false]){
+      const selector='input[aria-label="salesOrders.create"]';
+      const input='document.querySelector('+JSON.stringify(selector)+')';
+      await poll(()=>evaluate(input+' && !'+input+'.matches(":disabled")'),'Matrix unavailable');
+      assert.equal(await evaluate(input+'.checked'),!enable);
+      await evaluate(input+'.click()');
+      await button('Save role permissions');
+      await signIn('order02','VyaparDemoOrder!','New Order');
+      const session=await evaluate('(async()=> (await window.smartVyapar.dmsSession()).data)()');
+      assert.equal(session.user.standardRole,'BRANCH_SALES_USER');
+      assert.equal(session.effectiveCapabilities.includes('salesOrders.create'),enable);
+      assert.equal(await evaluate("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='New Order' && !b.disabled)"),enable);
+      assert.equal(await evaluate("(async()=> (await window.smartVyapar.dmsUsers({action:'list'})).success)()"),false);
+      const order=await evaluate(`(async()=>{
+        const api=window.smartVyapar;
+        const input={retailerCode:'RTL-1',reference:'ORDER02-'+${enable},orderDate:new Date().toISOString().slice(0,10),
+          lines:[{productCode:'SKU-1',quantity:1,uom:'PCS'}]};
+        const draft=await api.salesOrders({action:'save',input});
+        if(!draft.success)return draft;
+        return api.salesOrders({action:'advance',id:draft.data.id,status:'CONFIRMED'});
+      })()`);
+      assert.equal(order.success,enable,order.error);
+      if(enable)assert.equal(order.data.status,'CONFIRMED');
+      else assert.match(order.error,/access|permission/i);
+      await button('Sign out');
+      await signIn('admin1','VyaparDemoAdmin!','Company overview');
+      await navigate('Settings','Users & Permissions');
+      await waitText('Company modules');
+      await button('Reload saved permissions');
+      await poll(()=>evaluate(input+' && !'+input+'.matches(":disabled") && '+input+'.checked==='+enable),'Matrix did not persist');
+    }
+    results.push('order02 migrated, matrix saved and reloaded, New Order enabled then revoked');
+    await button('Sign out');
+    await signIn('admin2','VyaparDemoAdmin!','Administration overview');
+    await waitText('Active company users');
+    assert.equal(await evaluate('(async()=> (await window.smartVyapar.distributorReport()).success)()'),false);
+    await screenshot('admin');
+    for(const [i,heading] of ['Branch operations','Sales overview','Accounts overview'].entries()){
+      await button('Sign out');
+      await signIn('verified'+i,'Temporary-Fixture-712!','Change your temporary password');
+      await evaluate(`(() => {
+        document.getElementById('current-password').value='Temporary-Fixture-712!';
+        document.getElementById('new-password').value='Permanent-Fixture-845!';
+        document.getElementById('confirm-password').value='Permanent-Fixture-845!';
+      })()`);
+      await button('Change password');
+      await waitText(heading);
+      await waitText(['Low stock items','Sales orders','Receivables'][i]);
+      const facts=await evaluate('(async()=> (await window.smartVyapar.standardDashboard()).data)()');
+      assert.equal('receivable' in facts,i===2);
+      assert.equal('lowStock' in facts,i===0);
+      assert.equal('orders' in facts,i===1);
+      assert.equal(await evaluate('(async()=> (await window.smartVyapar.dmsUsers({action:"list"})).success)()'),false);
+      if(i===0){
+        const purchase=await evaluate(`(async()=>{
+          const api=window.smartVyapar;
+          const csv='SupplierCode,SupplierInvoiceNumber,InvoiceDate,ProductCode,UOM,Quantity,PurchaseRate,GSTPercent\\nSUP-1,RBAC-MGR-1,2026-12-07,SKU-1,PCS,2,41,5';
+          const file=await api.purchaseCsv({csv});
+          if(!file.success) throw Error(file.error);
+          const mapping=Object.fromEntries(file.data.headers.map(h=>[h,h]));
+          const request={csv,mapping,importDrafts:true,postPurchases:true};
+          const post=await api.purchaseCsv(request);
+          const replay=await api.purchaseCsv(request);
+          return [!!post.data.groups[0].postedId,replay.data.groups[0].duplicate];
+        })()`);
+        assert.deepEqual(purchase,[true,true]);
+        results.push('Manager imported and submitted purchase, duplicate rejected');
+      }
+      if(i===1){
+        const denied=await evaluate(`(async()=>{
+          const api=window.smartVyapar;
+          const drafts=await api.salesOrders({action:'list',status:'DRAFT',search:'SEED-',page:1});
+          const id=drafts.data[0].id;
+          const attempt=await api.salesOrders({action:'advance',id,status:'CONFIRMED'});
+          return [attempt.success,(await api.salesOrders({action:'get',id})).data.status];
+        })()`);
+        assert.deepEqual(denied,[false,'DRAFT']);
+        results.push('Sales View All read another draft, missing Modify All blocked confirmation');
+      }
+      if(i===2){
+        const reversal=await evaluate(`(async()=>{
+          const bank=async request=>{
+            const result=await window.smartVyapar.banking(request);
+            if(!result.success)throw Error(result.error);
+            return result.data;
+          };
+          const before=await bank({action:'list'});
+          const invoice=before.invoices.find(item=>item.outstandingAmount>1);
+          const account=before.accounts.find(a=>a.kind==='CASH');
+          const paid=await bank({action:'payment',invoiceId:invoice.id,accountId:account.id,mode:'CASH',
+            amount:1,date:new Date().toISOString().slice(0,10),reference:'ROLE-REVERSAL-1'});
+          const receipt=paid.movements.find(m=>m.reference==='ROLE-REVERSAL-1');
+          const reversed=await bank({action:'reverse',id:receipt.id,reason:'Isolated regression'});
+          const outstanding=data=>data.invoices.find(item=>item.id===invoice.id).outstandingAmount;
+          return [outstanding(before),outstanding(paid),outstanding(reversed)];
+        })()`);
+        assert.equal(Math.round((reversal[0]-reversal[1])*100),100);
+        assert.equal(reversal[0],reversal[2]);
+        results.push('Branch Accounting receipt and reversal restored outstanding');
+      }
+      await screenshot('branch-'+i);
+    }
+    const closed = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Packaged app did not exit')), 30000);
+      app.once('exit', () => { clearTimeout(timeout); resolve(); });
+    });
+    await send('Browser.close').catch(() => undefined);
+    await closed;
+    socket.close();
+    app=launch();
+    await connectRenderer();
+    await signIn('verified1','Permanent-Fixture-845!','Sales overview');
+    await waitText('Sales orders');
+    results.push('Five dashboards, matrix, password changes, IPC denials, four viewport sizes and restart');
+    return;
+  }
   if (workspaceSmoke) {
     const roles = [
       ['Billing','SALESPERSON',['salesOrders.view','customers.view','products.view'],'Sales Orders'],
@@ -317,26 +510,30 @@ async function runSmoke() {
   await screenshot('14-add-stock-adjustment');
   await button('Adjust Out');
   await screenshot('15-stock-adjustment-out');
-  await navigate('Sales', 'POS Billing');
-  await screenshot('16-pos-billing');
+  // The distributor navigation deliberately excludes the POS route.
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('.sv-nav-child')).some(b=>b.textContent.trim()==='POS Billing')"),false);
+  results.push('Distributor sidebar excludes POS Billing');
   await navigate('Settings', 'Users & Permissions');
-  await waitText('Create User');
+  await waitText('New User');
   await screenshot('17-users-permissions');
   await navigate('Purchase', 'All Purchases');
-  await waitText('SEED-1');
+  await waitText('Monthly Purchase Summary');
+  const month = new Date().toLocaleString('en-IN',{month:'long'});
+  await poll(()=>evaluate(`(()=>{const b=document.querySelector('[aria-label="Open ${month}"]'); if(!b)return false; b.click(); return true;})()`),'Purchase month unavailable');
+  await waitText('SEED-');
   await screenshot('18-purchase-list');
   await button('New Purchase');
   await screenshot('19-new-purchase');
   await button('Back to Purchases');
   await button('Import CSV');
   await upload('purchase.csv', 'SupplierCode,SupplierInvoiceNumber,InvoiceDate,ProductCode,UOM,Quantity,PurchaseRate\nSUP-1,SMOKE-P-1,2026-12-07,SKU-1,PCS,2,41');
-  await waitText('Import and Post');
+  await waitText('Import and Submit');
   await screenshot('02-purchase-import-preview');
   await button('Import Valid Invoices as Drafts');
   await waitText('1 drafts created');
   await button('Open Draft');
   await waitText('SMOKE-P-1');
-  await button('Post Purchase');
+  await button('Submit Purchase');
   await waitText('Cancel Purchase');
   await screenshot('05-posted-purchase');
   results.push('Packaged purchase screen maps, previews, imports and posts a draft');
@@ -406,13 +603,15 @@ async function runSmoke() {
   results.push('Banking user accesses seeded manual bank ledger and cannot access sales orders');
   results.push('Banking user records and allocates a partial receipt through authenticated IPC');
   await button('Accounts');
-  await waitText('Export Outstanding');
+  await poll(()=>evaluate("!!document.querySelector('table tbody td button')"),'Account balances unavailable');
+  assert.equal(await evaluate("document.body.innerText.includes('Export Outstanding')"),false);
   await screenshot('09-customer-outstanding');
   await evaluate("document.querySelector('table tbody td button').click()");
   await waitText('Debits increase customer outstanding.');
   await screenshot('22-customer-ledger');
   await button('Supplier Accounts');
-  await waitText('Export Outstanding');
+  await poll(()=>evaluate("!!document.querySelector('table tbody td button')"),'Account balances unavailable');
+  assert.equal(await evaluate("document.body.innerText.includes('Export Outstanding')"),false);
   await screenshot('10-supplier-outstanding');
   await evaluate("document.querySelector('table tbody td button').click()");
   await waitText('Credits increase supplier outstanding.');

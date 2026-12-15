@@ -8,7 +8,7 @@ export class SalesInvoiceRepository {
   constructor(private readonly scope?: InventoryBranchScope) {}
 
   private activeShopId(): string {
-    const shop = getDatabaseConnection().prepare('SELECT id FROM Shop LIMIT 1').get() as { id: string } | undefined;
+    const shop = getDatabaseConnection().prepare('SELECT id FROM Shop ORDER BY rowid LIMIT 1').get() as { id: string } | undefined;
     if (!shop) throw new Error('Company profile is required.');
     return shop.id;
   }
