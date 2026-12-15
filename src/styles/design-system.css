@@ -2135,3 +2135,15 @@ body {
 .sv-item-movement-table td[data-report-key="closing"]{font-weight:700;background:#EFF6FF}
 .sv-item-movement-table td:is([data-report-key="purchaseIn"],[data-report-key="salesReturn"],[data-report-key="adjustIn"],[data-report-key="transferIn"],[data-report-key="reversalIn"],[data-report-key="totalIn"]){color:#047857}
 .sv-item-movement-table td:is([data-report-key="salesOut"],[data-report-key="purchaseReturn"],[data-report-key="adjustOut"],[data-report-key="damage"],[data-report-key="expiry"],[data-report-key="loss"],[data-report-key="transferOut"],[data-report-key="reversalOut"],[data-report-key="totalOut"]){color:#B91C1C}
+
+/* Shared premium dashboard cards for restricted standard roles. */
+.sv-standard-dashboard .sv-dash-panel { gap:12px; }
+.sv-standard-kpi { text-align:left; font:inherit; cursor:pointer; min-height:108px; width:100%; }
+.sv-standard-kpi:disabled { opacity:1; cursor:default; }
+.sv-standard-kpi:not(:disabled):hover { border-color:#93C5FD; }
+.sv-standard-kpi .sv-kpi-icon-box { background:#EFF6FF;color:#2563EB; }
+.sv-standard-kpi-body { min-width:0; display:flex; flex-direction:column; }
+.sv-standard-kpi .sv-kpi-tinted-sub { display:flex;align-items:center;gap:4px; }
+.sv-standard-dashboard .sv-dash-kpi-6 { --dash-card-min:190px; }
+.sv-standard-dashboard .sv-attention-item { justify-content:flex-start; }
+.sv-standard-dashboard .sv-attention-item strong { margin-left:auto; }

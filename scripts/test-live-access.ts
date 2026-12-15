@@ -99,6 +99,9 @@ async function verify() {
       assert.equal('lowStock' in dashboard.data,id===11);
       assert.equal('receivable' in dashboard.data,id===13);
       assert(!('payable' in dashboard.data || 'bank' in dashboard.data));
+      assert.equal((dashboard.data as {fullOverview?:boolean}).fullOverview,false);
+      assert.equal('orderMonths' in dashboard.data,id===12);
+      assert.equal('recentOrders' in dashboard.data,id===12);
     }
     assert((await invoke(1,channels.DMS_ACCESS,{action:'review'})).success);
     assert(!(await invoke(12,channels.DMS_ACCESS,{action:'review'})).success);

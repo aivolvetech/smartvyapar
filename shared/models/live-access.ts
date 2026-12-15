@@ -40,6 +40,12 @@ export function supportedFor(role: StandardRoleId) {
 
 export interface DashboardFacts {
   year:number;
+  fullOverview?:boolean;
+  draft?:number;
+  cancelled?:number;
+  orderMonths?:{month:number;total:number;draft:number;confirmed:number;invoiced:number;cancelled:number}[];
+  recentOrders?:{id:string;reference:string;retailerName:string;orderDate:string;status:string;totalPaise:number}[];
+
   activeUsers?:number;
   orders?:number;
   confirmed?:number;

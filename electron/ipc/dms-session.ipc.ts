@@ -1,3 +1,4 @@
+import { SalesOrderRepository } from '../database/repositories/sales-order.repository';
 import { verifiedRestrictionBackup } from '../services/restriction-backup.service';
 import { recoverDemoOwner } from '../services/demo-owner-recovery.service';
 import { SalesOrderService } from '../services/sales-order.service';
@@ -12,7 +13,7 @@ import { BrowserWindow, dialog, ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
 import { getDmsSession, loginCompany, logoutCompany, manageDmsUsers, needsCompanyAdministrator, setupCompanyAdministrator, changeCompanyPassword } from '../services/dms-session.service';
 import { DmsSession, DmsUserRequest } from '../../shared/models/dms-session';
-import { handleBusinessIpc, isTrustedSender } from './security';
+import { authorizeFinancialReport, handleBusinessIpc, isTrustedSender } from './security';
 import { BankingRequest } from '../../shared/models/dms-banking';
 import { DmsBankingService } from '../services/dms-banking.service';
 import { DmsReportRepository } from '../database/repositories/dms-report.repository';
@@ -46,11 +47,16 @@ export function registerDmsSessionIpc() {
       if (!rights.includes('dashboard.view')) throw Error('Dashboard access required.');
       const scope = branchContextService.requireInventoryScope(event.sender.id);
       const data:import('../../shared/models/live-access').DashboardFacts = {year:new Date().getFullYear()};
+      try { authorizeFinancialReport(event.sender.id,'dashboard.view'); data.fullOverview=true; } catch { data.fullOverview=false; }
       if (rights.includes('users.manageSettings')) {
         data.activeUsers=(getDatabaseConnection().prepare('SELECT count(*) AS total FROM DmsUser WHERE isActive=1').get() as {total:number}).total;
       }
       if (rights.includes('salesOrders.view')) {
         const months = new SalesOrderService().monthly(data.year,{...orderAccessScope(user),branchScope:scope});
+        data.orderMonths=months.map(m=>({month:m.month,total:m.total,draft:m.draft,confirmed:m.confirmed,invoiced:m.invoiced,cancelled:m.cancelled}));
+        data.draft=months.reduce((sum,m)=>sum+m.draft,0);
+        data.cancelled=months.reduce((sum,m)=>sum+m.cancelled,0);
+        data.recentOrders=new SalesOrderRepository().list(shop.id,'',1,'',{...orderAccessScope(user),branchScope:scope}).slice(0,8).map(o=>({id:o.id,reference:o.reference,retailerName:o.retailerName,orderDate:o.orderDate,status:o.status,totalPaise:o.totalPaise}));
         data.orders=months.reduce((sum,m)=>sum+m.total,0);
         data.confirmed=months.reduce((sum,m)=>sum+m.confirmed,0);
         data.invoiced=months.reduce((sum,m)=>sum+m.invoiced,0);
