@@ -1973,8 +1973,8 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'settings-import' && (
             <BulkImportModule preselectedType={preselectedImportType} onClearPreselect={() => setPreselectedImportType(null)} />
           )}
-          {dmsRoute === 'settings-export-center' && <ExportCenterModule key="business" />}
-          {dmsRoute === 'settings-gst-preparation' && <ExportCenterModule key="gst" gst />}
+          {dmsRoute === 'settings-export-center' && <ExportCenterModule key="business" capabilities={capabilities} branchContext={branchContext} />}
+          {dmsRoute === 'settings-gst-preparation' && <ExportCenterModule key="gst" gst capabilities={capabilities} branchContext={branchContext} />}
           {dmsRoute === 'settings-backup' && <DataManagementModule purchaseOnly={branchContext?.supportsLegacyOperations === false} />}
           </>}</div>
         </AppShell>

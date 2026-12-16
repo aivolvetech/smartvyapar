@@ -420,3 +420,19 @@
 .dms-login-system .is-ready{color:#166534}.dms-login-system .is-neutral{color:#92400e}
 @media(max-width:720px){.dms-login-premium{padding:18px;gap:18px}.dms-login-center{max-width:440px}.dms-login-premium .dms-login-card{grid-template-columns:1fr}.dms-login-premium .dms-login-brand{padding:24px;gap:16px}.dms-login-premium .dms-brand-badge{flex-direction:row;align-items:center}.dms-login-premium .dms-brand-badge svg{width:48px;height:48px}.dms-login-premium .dms-brand-name{font-size:20px}.dms-login-premium .dms-brand-highlights,.dms-login-premium .dms-brand-trust{display:none}.dms-login-premium .dms-brand-copy h2{font-size:20px}.dms-login-premium .dms-login-panel{padding:26px 24px}.dms-login-topline,.dms-login-bottomline{font-size:10px}}
 @media(max-height:650px) and (min-width:721px){.dms-login-premium{padding:14px 24px;gap:12px}.dms-login-premium .dms-login-brand,.dms-login-premium .dms-login-panel{padding:24px;gap:16px}.dms-login-premium .dms-brand-badge svg{width:52px;height:52px}.dms-login-center{gap:14px}}
+
+/* Export and GST workspaces: existing workspace typography, tokens and controls. */
+.sv-export-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin:12px 0}
+.sv-export-tile{display:flex;align-items:flex-start;gap:12px;padding:16px;border:1px solid var(--border-color,#dbe3ec);border-radius:10px;cursor:pointer;min-width:0}
+.sv-export-tile.selected{border-color:#2563eb;background:rgba(37,99,235,.045)}
+.sv-export-tile.unavailable{cursor:default;opacity:.8}
+.sv-export-tile svg,.sv-export-inline svg{flex-shrink:0;color:#2563eb}
+.sv-export-tile input{margin-top:4px;accent-color:#2563eb}
+.sv-export-tile p,.sv-export-notice p,.sv-export-inline p{margin:5px 0 0;font-size:12px;line-height:1.5;overflow-wrap:anywhere;color:var(--text-secondary,#526477)}
+.sv-export-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.sv-export-step{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--border-color,#dbe3ec);border-radius:10px}
+.sv-export-step span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#e9eef5;color:#475569;flex-shrink:0}
+.sv-export-step.active{border-color:#2563eb}.sv-export-step.active span{background:#2563eb;color:white}
+.sv-export-notice,.sv-export-inline{display:flex;align-items:flex-start;gap:12px}.sv-export-notice svg{flex-shrink:0;color:#a16207}
+.sv-export-review{display:grid;gap:10px;margin-bottom:16px}.sv-export-review>div{display:flex;align-items:center;gap:12px;padding:12px;border-bottom:1px solid var(--border-color,#dbe3ec)}.sv-export-review>div>span:nth-child(2){flex:1}
+@media(max-width:700px){.sv-export-steps{grid-template-columns:1fr}}

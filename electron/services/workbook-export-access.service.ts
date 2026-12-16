@@ -1,9 +1,10 @@
-import { parseCenterScope } from '../../shared/models/export-center';
+import { parseCenterScope, missingExportRights } from '../../shared/models/export-center';
 import { getDatabaseConnection } from '../database/database-connection';
 import type { Capability } from '../../shared/models/feature-control';
 import { branchContextService } from './branch-context.service';
 import { getDmsSession } from './dms-session.service';
 import { featureAccessAllowed } from './feature-control.service';
+import { resolveSalesOrderScope } from './sales-order-scope.service';
 import { orderAccessScope } from './live-access.service';
 
 const permissions = {
@@ -24,19 +25,17 @@ export function authorizeWorkbookExport(senderId: number, requestedScope: unknow
   const center = parseCenterScope(scope);
   if(center){
     if(user.role!=='ADMIN'||user.assignedBankAccountsOnly||user.assignedStockLocationsOnly)throw Error('Company administrator with unrestricted data scope required.');
-    const visibility=orderAccessScope(user);
+    const visibility=resolveSalesOrderScope(user);
     if(visibility.customerIds!==undefined||visibility.ownerUserIds!==undefined)throw Error('Company-wide record access required.');
-    const required:Capability[]=center.kind==='gst'
-      ? ['salesInvoices.view','salesReturns.view','purchase.view','products.viewPurchasePrice','outstanding.customerBalance','outstanding.supplierBalance','reports.view','reports.viewFinancialReports','creditNotes.view','debitNotes.view']
-      : [...Object.values(permissions).flat(),'salesOrders.view','salesReturns.view','stockTransfers.view','stockAdjustments.view','banking.view','banking.viewCashBalance','banking.viewBankBalance','accounts.view','creditNotes.view','debitNotes.view','companyProfile.view','branches.view','stockLocations.view','users.manageSettings'];
-    if(!required.every(right=>featureAccessAllowed(user,right)))throw Error('All source-module and sensitive-field permissions are required for this export.');
+    const missing=missingExportRights(center,right=>featureAccessAllowed(user,right));
+    if(missing.length)throw Error('Export permission missing: '+missing.join(', ')+'. Ask the administrator to review these grants or deselect restricted modules.');
     const branchScope=branchContextService.requireInventoryScope(senderId);
     const db=getDatabaseConnection();
     const shop=db.prepare('SELECT id FROM Shop LIMIT 1').get() as {id:string}|undefined;
     if(!shop)throw Error('Company profile is required.');
     const branches=db.prepare('SELECT id FROM Branch WHERE shopId=?').all(shop.id) as {id:string}[];
     const locations=db.prepare('SELECT id FROM StockLocation WHERE shopId=?').all(shop.id) as {id:string}[];
-    if(branchScope.writeBranchId||branchScope.writeLocationId||branches.some(b=>!branchScope.branchIds.includes(b.id))||locations.some(l=>!branchScope.locationIds?.includes(l.id)))throw Error('Select All Branches and all warehouses for a complete company export.');
+    if(branches.some(b=>!branchScope.branchIds.includes(b.id))||locations.some(l=>!branchScope.locationIds?.includes(l.id))||(branchScope.writeLocationId!==null&&branchScope.writeLocationId!==undefined&&locations.some(l=>l.id!==branchScope.writeLocationId)))throw Error('Select All Branches and all warehouses for a complete company export.');
     return {user,scope,branchScope};
   }
   const full = ['FULL', 'ALL', 'COMPLETE'].includes(scope);

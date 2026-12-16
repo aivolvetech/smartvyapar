@@ -24,3 +24,22 @@ export function parseCenterScope(value:string):CenterRequest|null {
   }
   return null;
 }
+
+import type {Capability} from './feature-control';
+/** Export is read-only: use the registered source read permissions, not posting rights. */
+export const EXPORT_GROUP_RIGHTS:Record<ExportGroup,readonly Capability[]>={
+ MASTERS:['products.view','products.viewPurchasePrice','priceBooks.view','customers.view','suppliers.view','outstanding.customerBalance','outstanding.supplierBalance'],
+ ORGANIZATION:['companyProfile.view','branches.view','stockLocations.view'],
+ PURCHASE:['purchase.view','products.viewPurchasePrice','outstanding.supplierBalance'],
+ SALES:['salesOrders.view','salesOrders.viewAll','salesInvoices.view','salesReturns.view','outstanding.customerBalance','products.viewPurchasePrice'],
+ INVENTORY:['inventory.view','inventory.viewValuation','stockTransfers.view'],
+ FINANCE:['banking.view','banking.viewCashBalance','banking.viewBankBalance','accounts.view','outstanding.customerBalance','outstanding.supplierBalance','creditNotes.view','debitNotes.view'],
+ ACCESS:['users.manageSettings'],
+};
+export const GST_EXPORT_RIGHTS:readonly Capability[]=['salesInvoices.view','salesReturns.view','purchase.view','products.viewPurchasePrice','outstanding.customerBalance','outstanding.supplierBalance','reports.view','reports.viewFinancialReports','creditNotes.view','debitNotes.view'];
+export function requiredExportRights(request:CenterRequest):Capability[]{
+ return [...new Set<Capability>(request.kind==='gst'?GST_EXPORT_RIGHTS:request.groups.flatMap(group=>EXPORT_GROUP_RIGHTS[group]))];
+}
+export function missingExportRights(request:CenterRequest,has:(right:Capability)=>boolean):Capability[]{
+ return requiredExportRights(request).filter(right=>!has(right));
+}
