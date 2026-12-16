@@ -3,12 +3,13 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {app} from 'electron';
 import * as XLSX from 'xlsx';
+import {buildExportWorkbook,type ExportSheet} from './export-workbook';
 import {getDatabaseConnection} from '../database/database-connection';
 import {authorizeWorkbookExport} from './workbook-export-access.service';
 import {parseCenterScope, type ExportGroup} from '../../shared/models/export-center';
 
 type Row=Record<string,unknown>;
-type Sheet={name:string;rows:Row[];headers:string[]};
+type Sheet=ExportSheet;
 // Fixed business-only table allowlist. Authentication and arbitrary configuration blobs
 // are never included. User and audit sheets use explicit safe projections.
 const tables:Record<ExportGroup,readonly string[]> = {
@@ -83,8 +84,7 @@ export function exportCenter(destination:string,scope:string,senderId:number):bo
  try{
    if(request.format==='JSON')fs.writeFileSync(tmp,JSON.stringify({schemaVersion:1,sheets},null,2),'utf8');
    else{
-     const wb=XLSX.utils.book_new();
-     for(const sheet of sheets)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(sheet.rows,{header:sheet.headers}),sheet.name);
+     const wb=buildExportWorkbook(sheets);
      fs.writeFileSync(tmp,XLSX.write(wb,{type:'buffer',bookType:'xlsx'}));
    }
    fs.renameSync(tmp,destination);

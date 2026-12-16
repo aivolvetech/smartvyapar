@@ -16,3 +16,20 @@ for(const rights of Object.values(EXPORT_GROUP_RIGHTS))for(const right of rights
 assert.deepEqual(missingExportRights(sales,right=>right!=='salesOrders.viewAll'),['salesOrders.viewAll']);
 assert.equal(missingExportRights(parseCenterScope('CENTER:XLSX:ORGANIZATION')!,right=>EXPORT_GROUP_RIGHTS.ORGANIZATION.includes(right)).length,0);
 console.log('PASS: selected module grants, registered rights and explicit denial reporting.');
+
+import * as XLSX from 'xlsx';
+import {buildExportWorkbook,excelSheetNames} from '../electron/services/export-workbook';
+const sources=['StockTransferDiscrepancyDecision','StockTransferDiscrepancyDecisionExtra','stocktransferdiscrepancydecision','SHEET_INDEX','bad:/?*[]name','Short','short'];
+const aliases=excelSheetNames(sources);
+assert(aliases.every(n=>n.length<=31&&n.length>0&&!/[\\/?:*\[\]]/.test(n)));
+assert.equal(new Set(aliases.map(n=>n.toLowerCase())).size,sources.length);
+assert(!aliases.some(n=>n.toLowerCase()==='sheet_index'));
+const sheets=sources.map((name,i)=>({name,headers:['id','amount'],rows:i===1?[]:[{id:'ID-'+i,amount:123}]}));
+const book=buildExportWorkbook(sheets);
+const roundtrip=XLSX.read(XLSX.write(book,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
+assert.deepEqual(roundtrip.SheetNames,['SHEET_INDEX',...aliases]);
+const index=XLSX.utils.sheet_to_json(roundtrip.Sheets.SHEET_INDEX);
+assert.deepEqual(index,sheets.map((sheet,i)=>({Source:sheet.name,Worksheet:aliases[i],Records:sheet.rows.length})));
+assert.deepEqual(XLSX.utils.sheet_to_json(roundtrip.Sheets[aliases[0]]),[{id:'ID-0',amount:123}]);
+assert.deepEqual(XLSX.utils.sheet_to_json(roundtrip.Sheets[aliases[1]],{header:1}),[['id','amount']]);
+console.log('PASS: Excel sheet-name bounds, collision handling, source mapping and actual XLSX serialization roundtrip.');
