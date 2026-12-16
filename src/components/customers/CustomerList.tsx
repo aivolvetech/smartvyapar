@@ -16,6 +16,8 @@ interface ListProps {
 
 export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,onImport,canBulkStatus=false }: ListProps) {
   const can = useWorkspaceAccess();
+  const canFinance = can('outstanding.customerBalance');
+  const canPay = canFinance && can('customers.post');
   const [selected,setSelected]=useState<string[]>([]);
   const [bulkBusy,setBulkBusy]=useState(false);
   const [items, setItems] = useState<CustomerListItem[]>([]);
@@ -56,10 +58,10 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
         search: search.trim() || undefined,
         customerType: customerType !== 'ALL' ? customerType : undefined,
         isActive: isActive !== 'ALL' ? isActive : undefined,
-        outstandingState: outstandingState,
+        outstandingState: canFinance ? outstandingState : 'ALL',
         page,
         pageSize,
-        sortBy,
+        sortBy: !canFinance && sortBy === 'outstanding' ? 'name' : sortBy,
         sortDirection,
       };
 
@@ -178,7 +180,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
             </Select>
           </div>
 
-          <div>
+          {canFinance && <div>
             <label className="form-label" htmlFor="filter-outstanding">Outstanding</label>
             <Select
               id="filter-outstanding"
@@ -194,7 +196,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
               <option value="ADVANCE">Advances (ADV)</option>
               <option value="ZERO">Zero Balances (ZERO)</option>
             </Select>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -213,19 +215,20 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
                 <th>Phone</th>
                 <th>GSTIN</th>
                 <th>City / State</th>
-                {sortHeader('Outstanding (INR)', 'outstanding')}
-                <th style={{ textAlign: 'center' }}>Payment</th>
+                {canFinance && sortHeader('Outstanding (INR)', 'outstanding')}
+                {canPay && <th style={{ textAlign: 'center' }}>Payment</th>}
                 <th>Status</th>
                 <th style={{ textAlign: 'right', paddingRight: '1rem' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {items.map(item => {
-                const isDue = item.outstanding > 0.001;
-                const isAdvance = item.outstanding < -0.001;
-                const formattedOut = isAdvance
-                  ? `Rs ${Math.abs(item.outstanding).toFixed(2)} (Adv)`
-                  : `Rs ${item.outstanding.toFixed(2)}`;
+                const balance = typeof item.outstanding === 'number' && Number.isFinite(item.outstanding) ? item.outstanding : undefined;
+                const isDue = balance !== undefined && balance > 0.001;
+                const isAdvance = balance !== undefined && balance < -0.001;
+                const formattedOut = balance === undefined ? 'Restricted' : isAdvance
+                  ? `Rs ${Math.abs(balance).toFixed(2)} (Adv)`
+                  : `Rs ${balance.toFixed(2)}`;
 
                 return (
                   <tr key={item.id}>
@@ -259,23 +262,23 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
                     <td>{item.phone || '-'}</td>
                     <td>{item.gstNumber || '-'}</td>
                     <td>{item.city ? `${item.city}, ${item.state || ''}` : '-'}</td>
-                    <td style={{
+                    {canFinance && <td style={{
                       textAlign: 'right',
                       fontWeight: 600,
                       color: isDue ? '#f87171' : isAdvance ? '#60a5fa' : 'var(--text-secondary)'
                     }}>
                       {formattedOut}
-                    </td>
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      {item.isActive && !item.isWalkIn ? (
+                    </td>}
+                    {canPay && <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      {balance !== undefined && item.isActive && !item.isWalkIn ? (
                         <div style={{ display: 'inline-flex', gap: 6 }}>
                           {isDue && <Button size="sm" onClick={() => handleOpenPayment(item, 'DUE')}>Pay Due</Button>}
                           <Button size="sm" variant="ghost" onClick={() => handleOpenPayment(item, 'ADVANCE')}>Advance</Button>
                         </div>
-                      ) : '?'}
-                    </td>
+                      ) : '—'}
+                    </td>}
                     <td>
-                      <StatusBadge status={item.isActive ? 'ACTIVE' : 'INACTIVE'} />
+                      {typeof item.isActive === 'boolean' ? <StatusBadge status={item.isActive ? 'ACTIVE' : 'INACTIVE'} /> : '—'}
                     </td>
                     <td style={{ textAlign: 'right', paddingRight: '1rem' }}>
                       <DropdownMenu label={`Actions for ${item.name}`} items={[
@@ -290,7 +293,7 @@ export default function CustomerList({ onView, onEdit, onCreate, refreshTrigger,
               })}
               {items.length === 0 && !loading && (
                 <tr>
-                  <td colSpan={canBulkStatus?11:10} style={{ textAlign: 'center', padding: '3rem var(--space-md)', color: 'var(--text-muted)' }}>
+                  <td colSpan={8+Number(canFinance)+Number(canPay)+Number(canBulkStatus)} style={{ textAlign: 'center', padding: '3rem var(--space-md)', color: 'var(--text-muted)' }}>
                     <EmptyState title="No customers found" />
                   </td>
                 </tr>

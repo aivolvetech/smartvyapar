@@ -91,3 +91,5 @@ Confirmed reconcile previously converted absence of legacy grants and legacy rol
 
 - Windows c74976d: typecheck, 13/13 RBAC, 24/24 business, npm run build passed in supplied log. NSIS/repair-specific verification not evidenced.
 - Premium dashboard restoration candidate: reuse existing rich report only after main-process authorizeFinancialReport succeeds; restricted standard roles get shared tinted cards, quick actions, scoped monthly order chart and recent orders. Existing financial and branch/record gates retained. Date range on restricted overview remains calendar year, full dashboard retains existing filters. Tests extended; Windows verification pending. Release HOLD, reconciliation acceptance still pending.
+
+- Windows 235d050: user log shows typecheck, RBAC 13/13, business 24/24 and production build passed. Customer master blank page reported subsequently. Found redacted outstanding field rendered with unguarded toFixed; guarded restricted balances, financial controls and safe status fields, added direct IPC regression. No finance authorization widened. Windows UI/test verification pending.

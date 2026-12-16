@@ -1,4 +1,6 @@
 ﻿import {mockHandlers} from './mock-electron';
+import { CustomerService } from '../electron/services/customer.service';
+import { registerCustomerIpc } from '../electron/ipc/customer.ipc';
 import { registerBranchIpc } from '../electron/ipc/branch.ipc';
 import { registerDmsSessionIpc } from '../electron/ipc/dms-session.ipc';
 import { IPC_CHANNELS as channels } from '../shared/types/ipc';
@@ -36,7 +38,7 @@ async function verify() {
     const grants:Record<StandardRoleId,Capability[]>={
       COMPANY_OWNER:['dashboard.view','products.view'],COMPANY_ADMIN:['dashboard.view'],
       BRANCH_MANAGER_ADMIN:['dashboard.view','inventory.view','inventory.viewValuation','stockTransfers.view'],
-      BRANCH_SALES_USER:['dashboard.view','salesOrders.view','salesOrders.create','salesOrders.viewAll'],
+      BRANCH_SALES_USER:['dashboard.view','salesOrders.view','salesOrders.create','salesOrders.viewAll','customers.view'],
       BRANCH_ACCOUNTING_USER:['dashboard.view','accounts.view','outstanding.customerBalance'],
     };
     for (const target of roles) {
@@ -55,6 +57,8 @@ async function verify() {
     manageAccess(1,activation);
     assert.equal(getDmsSession(1).user,null);
     registerBranchIpc();
+    registerCustomerIpc();
+    const customer=new CustomerService().createCustomer({name:'RBAC Customer Fixture',customerType:'RETAIL',customerCode:'RBAC-CUSTOMER'});
     registerDmsSessionIpc();
     async function invoke(id:number,channel:string,...args:unknown[]) {
       const frame={url:'http://localhost:5173/'};
@@ -103,6 +107,15 @@ async function verify() {
       assert.equal('orderMonths' in dashboard.data,id===12);
       assert.equal('recentOrders' in dashboard.data,id===12);
     }
+    const customerList=await invoke(12,channels.CUSTOMER_LIST,{search:'RBAC-CUSTOMER',page:1,pageSize:15});
+    assert(customerList.success,customerList.error);
+    const customerRow=(customerList.data as {items:Record<string,unknown>[]}).items.find(r=>r.id===customer.id);
+    assert(customerRow);
+    assert.equal(customerRow.customerType,'RETAIL');
+    assert.equal(customerRow.isActive,true);
+    assert.equal(customerRow.isWalkIn,false);
+    assert(!Object.hasOwn(customerRow,'outstanding'));
+    assert(!(await invoke(12,channels.CUSTOMER_GET_BY_ID,customer.id)).success);
     assert((await invoke(1,channels.DMS_ACCESS,{action:'review'})).success);
     assert(!(await invoke(12,channels.DMS_ACCESS,{action:'review'})).success);
     assert(!(await invoke(12,channels.DMS_USERS,{action:'list'})).success);

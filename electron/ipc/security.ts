@@ -329,7 +329,7 @@ function limitOrderLookup(channel: string, value: { success?: boolean; data?: Re
   const keys = channel === IPC_CHANNELS.APP_GET_INFO ? ['dbStatus']
     : channel === IPC_CHANNELS.SUPPLIER_LIST || channel === IPC_CHANNELS.SUPPLIER_GET_BY_ID ? supplierKeys
     : channel === IPC_CHANNELS.CUSTOMER_LIST
-    ? ['id', 'customerCode', 'name', 'phone', 'gstNumber', 'address', 'city', 'state', 'pincode', 'defaultDiscountPercent', 'paymentTermsDays']
+    ? ['id', 'customerCode', 'name', 'phone', 'gstNumber', 'address', 'city', 'state', 'pincode', 'defaultDiscountPercent', 'paymentTermsDays', 'customerType', 'isActive', 'isWalkIn', 'updatedAt']
     : channel === IPC_CHANNELS.SHOP_GET
       ? ['id', 'name', 'address', 'billingAddress', 'shippingAddress', 'gstNumber', 'freightEnabled', 'freightTaxTreatment',
         'freightSacCode', 'freightUom', 'freightGstRate', 'merchantUpiId', 'allowNegativeStockGlobally']
