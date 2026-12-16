@@ -192,6 +192,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     title: 'Smart Vyapar',
+    icon: path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'build-assets', 'smart-vyapar.ico'),
     show: false,
     webPreferences: {
       contextIsolation: true,

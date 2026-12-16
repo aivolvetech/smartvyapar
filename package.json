@@ -53,6 +53,10 @@
     ],
     "extraResources": [
       {
+        "from": "build-assets/smart-vyapar.ico",
+        "to": "build-assets/smart-vyapar.ico"
+      },
+      {
         "from": "prisma/migrations",
         "to": "prisma/migrations"
       }

@@ -134,7 +134,7 @@ export default function DesktopRoot() {
   if (!session.user) {
     return (
       <main className="dms-login-shell dms-login-premium">
-        <div className="dms-login-topline"><span>SMART VYAPAR BUSINESS SUITE</span><span>Desktop Edition</span></div>
+        <div className="dms-login-topline"><span>SMART VYAPAR BUSINESS SUITE</span><span>{session.demo ? "Desktop Edition · Demo environment" : "Desktop Edition"}</span></div>
         <div className="dms-login-center">
         <section className="dms-login-card" aria-label={session.needsAdministrator ? "Company administrator setup" : "Company sign in"}>
           <aside className="dms-login-brand">
@@ -149,7 +149,7 @@ export default function DesktopRoot() {
 
           <div className="dms-login-panel">
             <header className="dms-login-header">
-              <span className="dms-login-pill">{session.demo ? "Distributor Demo" : "Company Workspace"}</span>
+              <span className="dms-login-pill">Distributor Management System</span>
               <h1>{session.needsAdministrator ? "Create company administrator" : "Welcome back!"}</h1>
               <p>{session.needsAdministrator ? "Choose an administrator username and a password of at least 12 characters." : "Sign in to continue to your business workspace."}</p>
             </header>
