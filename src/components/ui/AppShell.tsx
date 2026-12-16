@@ -1,3 +1,4 @@
+import SmartVyaparLogo from './SmartVyaparLogo';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Building2, ChevronDown, ChevronRight, LogOut, MapPin, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import type { BranchContextState } from '../../../shared/models/branch';
@@ -50,7 +51,7 @@ export function Sidebar({
   return (
     <aside className="sv-sidebar" aria-label="Primary Sidebar">
       <div className="sv-sidebar-brand">
-        <div className="sv-brand-logo" aria-hidden="true">SV</div>
+        <div className="sv-brand-logo" aria-hidden="true"><SmartVyaparLogo size={34}/></div>
         {!collapsed && (
           <div style={{ minWidth: 0 }}>
             <div className="sv-brand-title">{brandTitle}</div>

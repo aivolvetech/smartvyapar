@@ -9,7 +9,8 @@ import { branchContextService } from '../services/branch-context.service';
 import { implementedFeatures } from './business-capabilities';
 import { manageFeaturePolicy, manageCustomRoles, featureAccessAllowed, resolveBankingScope } from '../services/feature-control.service';
 import { DELEGATABLE_CAPABILITIES, templateCapabilities, type FeatureControlRequest, type CustomRoleRequest } from '../../shared/models/feature-control';
-import { BrowserWindow, dialog, ipcMain } from 'electron';
+import {getDatabaseStatus} from '../database/database-initializer';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
 import { getDmsSession, loginCompany, logoutCompany, manageDmsUsers, needsCompanyAdministrator, setupCompanyAdministrator, changeCompanyPassword } from '../services/dms-session.service';
 import { DmsSession, DmsUserRequest } from '../../shared/models/dms-session';
@@ -28,6 +29,7 @@ import { resolveCustomerFinanceScope } from '../services/sales-order-scope.servi
 
 function sessionResponse(session: DmsSession): DmsSession {
   const user = session.user;
+  if (!user) return {...session,loginDiagnostics:{databaseState:getDatabaseStatus(),version:app.getVersion()}};
   if (user?.standardRole) return {...session,effectiveCapabilities:liveRights(user) ?? []};
   if (!user || user.role === 'ADMIN' || user.mustChangePassword) return session;
   const candidateCapabilities = user.customRoleId

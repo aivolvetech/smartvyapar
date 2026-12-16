@@ -52,6 +52,7 @@ export interface DmsSession {
   enabled: boolean;
   needsAdministrator?: boolean;
   demo?: boolean;
+  loginDiagnostics?: {databaseState: import('../database/database-status').DatabaseStatus; version: string};
   effectiveCapabilities?: Capability[];
   user: { standardRole?: StandardRoleId; policyRevision?: number; proposedStandardRole?: StandardRoleId | null; stagedStandardRole?: StandardRoleId | null; userId: string; roleTemplate: RoleTemplateId; customRoleId: string | null; customRoleName?: string; salesOrderVisibility?: SalesOrderVisibility; assignedBankAccountsOnly?: boolean; assignedStockLocationsOnly?: boolean; username: string; role: DmsRole; mustChangePassword: boolean } | null;
 }

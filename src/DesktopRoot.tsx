@@ -2,7 +2,8 @@ import { ROLE_TEMPLATES } from '../shared/models/feature-control';
 import type { AccountParty } from '../shared/models/accounts';
 import type { BranchContextState } from '../shared/models/branch';
 import { FormEvent, useEffect, useState } from 'react';
-import { BookOpen, Landmark, ShoppingCart } from 'lucide-react';
+import SmartVyaparLogo from './components/ui/SmartVyaparLogo';
+import { ArrowRight, BookOpen, Boxes, ChartNoAxesCombined, Database, Landmark, LockKeyhole, ShieldCheck, ShoppingCart, UserRound, Wallet, WifiOff } from 'lucide-react';
 import App from './App';
 import { DmsSession } from '../shared/models/dms-session';
 import { IPCResponse } from '../shared/types/ipc';
@@ -132,36 +133,25 @@ export default function DesktopRoot() {
   if (!session.enabled) return <App />;
   if (!session.user) {
     return (
-      <main className="dms-login-shell">
+      <main className="dms-login-shell dms-login-premium">
+        <div className="dms-login-topline"><span>SMART VYAPAR BUSINESS SUITE</span><span>Desktop Edition</span></div>
+        <div className="dms-login-center">
         <section className="dms-login-card" aria-label={session.needsAdministrator ? "Company administrator setup" : "Company sign in"}>
           <aside className="dms-login-brand">
-            <div className="dms-brand-badge">
-              <span className="dms-brand-mark" aria-hidden="true">SV</span>
-              <div>
-                <div className="dms-brand-name">Smart Vyapar</div>
-                <div className="dms-brand-sub">Distributor Management</div>
-              </div>
-            </div>
-
-            <div className="dms-brand-copy">
-              <h2>Offline-First Business Operations</h2>
-              <p>
-                Manage distributor sales orders, billing, inventory, and banking from one encrypted desktop workspace.
-              </p>
-            </div>
-
+            <div className="dms-brand-badge"><SmartVyaparLogo size={76}/><div><div className="dms-brand-name">Smart Vyapar</div><div className="dms-brand-sub">Distributor Management System</div></div></div>
+            <div className="dms-brand-copy"><h2>Simplify. Manage. Grow.</h2><p>One workspace for your distribution and business operations.</p></div>
             <ul className="dms-brand-highlights">
-              <li>Local SQLCipher encrypted storage</li>
-              <li>Role-based Admin, Sales &amp; Banking access</li>
-              <li>Works seamlessly without internet</li>
+              <li><ShoppingCart size={18}/>Sales &amp; Purchase</li><li><Boxes size={18}/>Smart Inventory</li>
+              <li><Wallet size={18}/>Banking &amp; Accounts</li><li><ChartNoAxesCombined size={18}/>Business Analytics</li>
             </ul>
+            <div className="dms-brand-trust"><ShieldCheck size={18}/> Your business. Your data. Your control.</div>
           </aside>
 
           <div className="dms-login-panel">
             <header className="dms-login-header">
               <span className="dms-login-pill">{session.demo ? "Distributor Demo" : "Company Workspace"}</span>
-              <h1>{session.needsAdministrator ? "Create company administrator" : "Sign in to Smart Vyapar"}</h1>
-              <p>{session.needsAdministrator ? "Choose an administrator username and a password of at least 12 characters." : "Sign in with your company username and password."}</p>
+              <h1>{session.needsAdministrator ? "Create company administrator" : "Welcome back!"}</h1>
+              <p>{session.needsAdministrator ? "Choose an administrator username and a password of at least 12 characters." : "Sign in to continue to your business workspace."}</p>
             </header>
 
             <LocalShopManager switchOnly disabled={busy} />
@@ -169,19 +159,19 @@ export default function DesktopRoot() {
               <fieldset className="dms-login-fieldset" disabled={busy}>
                 <div className="dms-field">
                   <label htmlFor="dms-username">Username</label>
-                  <input
+                  <div className="dms-input-icon"><UserRound size={17} aria-hidden="true"/><input
                     id="dms-username"
                     name="username"
                     autoComplete="username"
                     placeholder="Enter username"
                     required
                     autoFocus
-                  />
+                  /></div>
                 </div>
 
                 <div className="dms-field">
                   <label htmlFor="dms-password">Password</label>
-                  <div className="dms-password-wrap">
+                  <div className="dms-password-wrap dms-input-icon"><LockKeyhole size={17} aria-hidden="true"/>
                     <input
                       id="dms-password"
                       name="password"
@@ -208,18 +198,22 @@ export default function DesktopRoot() {
                 )}
 
                 <button type="submit" className="dms-login-submit">
-                  {busy ? 'Please wait…' : session.needsAdministrator ? 'Create administrator' : 'Sign in'}
+                  {busy ? 'Please wait…' : session.needsAdministrator ? 'Create administrator' : 'Sign in'} {!busy&&<ArrowRight size={16} aria-hidden="true"/>}
                 </button>
               </fieldset>
             </form>
 
             <footer className="dms-login-footer">
-              <span>Offline Desktop Workspace</span>
-              <span>•</span>
-              <span>Encrypted Local DB</span>
+              <ShieldCheck size={15} aria-hidden="true"/><span>Secure local authentication</span>
             </footer>
           </div>
         </section>
+        <div className="dms-login-system" role="status">
+          <span className={session.loginDiagnostics?.databaseState==='CONNECTED'?'is-ready':'is-neutral'}><Database size={16}/>{session.loginDiagnostics?.databaseState==='CONNECTED'?'Database Ready':session.loginDiagnostics?.databaseState==='MIGRATING'?'Updating Database':session.loginDiagnostics?.databaseState?'Database Not Ready':'Database Status Unavailable'}</span>
+          {session.loginDiagnostics?.databaseState==='CONNECTED'&&<span className="is-ready"><ShieldCheck size={16}/>Encrypted Storage</span>}
+          <span><WifiOff size={16}/>Offline Desktop Edition</span>
+        </div></div>
+        <footer className="dms-login-bottomline"><span>© {new Date().getFullYear()} Smart Vyapar</span><span>{session.loginDiagnostics?.version?'Version '+session.loginDiagnostics.version:'Secure Desktop Workspace'}</span></footer>
       </main>
     );
   }
@@ -299,7 +293,7 @@ export default function DesktopRoot() {
         ? <PageHeader title="Workspace view unavailable" description="No transaction workspace is available for this account or branch." />
         : <div key={branchContext.activeBranchId}>
           {activeTab.id === 'banking' && <BankingModule capabilities={effective} assignedAccountsOnly={user.assignedBankAccountsOnly} />}
-          {activeTab.id === 'accounts' && <AccountsModule parties={accountParties} canExport={effective.includes('data.export')} />}
+          {activeTab.id === 'accounts' && <AccountsModule parties={accountParties} canExport={effective.includes('data.export')} canPrint={effective.includes('documents.print')} />}
           {activeTab.id === 'salesOrders' && <SalesOrderModule orderEntryOnly capabilities={effective} />}
         </div>}
 
