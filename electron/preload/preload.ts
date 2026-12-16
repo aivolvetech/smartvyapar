@@ -254,6 +254,7 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   getDocumentSettings: (scope: import('../../shared/models/document-template').DocumentSettingsScope) => ipcRenderer.invoke(IPC_CHANNELS.DOCUMENT_SETTINGS_GET, scope),
   saveDocumentSettings: (scope: import('../../shared/models/document-template').DocumentSettingsScope, settings: import('../../shared/models/document-template').DocumentTemplateSettings) => ipcRenderer.invoke(IPC_CHANNELS.DOCUMENT_SETTINGS_SAVE, {scope, settings}),
   outputSalesOrder: (id: string, mode: import('../../shared/models/document-template').DocumentOutputMode) => ipcRenderer.invoke(IPC_CHANNELS.DOCUMENT_ORDER_OUTPUT, {id, mode}),
+  outputLedgerStatement: (request:import('../../shared/models/accounts').LedgerStatementRequest,mode:'download'|'print')=>ipcRenderer.invoke(IPC_CHANNELS.DOCUMENT_ORDER_OUTPUT,{...request,id:request.partyId,mode,kind:'ledger'}),
   outputSalesInvoice: (id:string,mode:import('../../shared/models/document-template').DocumentOutputMode)=>ipcRenderer.invoke(IPC_CHANNELS.DOCUMENT_ORDER_OUTPUT,{id,mode,kind:'invoice'}),
   resetBranchDocumentSettings:()=>ipcRenderer.invoke(IPC_CHANNELS.DOCUMENT_SETTINGS_SAVE,{scope:'branch',reset:true}),
 

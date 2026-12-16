@@ -100,6 +100,7 @@ declare global {
       getDocumentSettings(scope: import('../shared/models/document-template').DocumentSettingsScope): Promise<IPCResponse<import('../shared/models/document-template').DocumentSettingsState>>;
       saveDocumentSettings(scope: import('../shared/models/document-template').DocumentSettingsScope, settings: import('../shared/models/document-template').DocumentTemplateSettings): Promise<IPCResponse<import('../shared/models/document-template').DocumentSettingsState>>;
       outputSalesOrder(id: string, mode: import('../shared/models/document-template').DocumentOutputMode): Promise<IPCResponse<{completed: boolean}>>;
+      outputLedgerStatement(request:import('../shared/models/accounts').LedgerStatementRequest,mode:'download'|'print'):Promise<IPCResponse<{completed:boolean}>>;
       outputSalesInvoice(id:string,mode:import('../shared/models/document-template').DocumentOutputMode):Promise<IPCResponse<{completed:boolean}>>;
       resetBranchDocumentSettings():Promise<IPCResponse<import('../shared/models/document-template').DocumentSettingsState>>;
 
@@ -1832,10 +1833,10 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Accounts Routes */}
           {(dmsRoute === 'accounts-customer-ledger' || dmsRoute === 'accounts-customer-outstanding') && (
-            <AccountsModule key={JSON.stringify([dmsRoute,branchContext?.activeBranchId,branchContext?.activeLocationId])} mode={dmsRoute.endsWith('ledger')?'ledger':'outstanding'} initialParty="customer" parties={['customer']} canExport={has('data.export')} />
+            <AccountsModule key={JSON.stringify([dmsRoute,branchContext?.activeBranchId,branchContext?.activeLocationId])} mode={dmsRoute.endsWith('ledger')?'ledger':'outstanding'} initialParty="customer" parties={['customer']} canExport={has('data.export')} canPrint={has('documents.print')} />
           )}
           {(dmsRoute === 'accounts-supplier-ledger' || dmsRoute === 'accounts-supplier-outstanding') && (
-            <AccountsModule key={JSON.stringify([dmsRoute,branchContext?.activeBranchId,branchContext?.activeLocationId])} mode={dmsRoute.endsWith('ledger')?'ledger':'outstanding'} initialParty="supplier" parties={['supplier']} canExport={has('data.export')} />
+            <AccountsModule key={JSON.stringify([dmsRoute,branchContext?.activeBranchId,branchContext?.activeLocationId])} mode={dmsRoute.endsWith('ledger')?'ledger':'outstanding'} initialParty="supplier" parties={['supplier']} canExport={has('data.export')} canPrint={has('documents.print')} />
           )}
           {dmsRoute === 'accounts-credit-notes' && <CommercialNotesModule key={JSON.stringify([dmsRoute,branchContext?.activeBranchId,branchContext?.activeLocationId])} kind="CREDIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
           {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key={JSON.stringify([dmsRoute,branchContext?.activeBranchId,branchContext?.activeLocationId])} kind="DEBIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}

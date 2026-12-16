@@ -1,22 +1,24 @@
 import {useEffect,useMemo,useState} from 'react';
-import {ArrowDownLeft,ArrowUpRight,ChevronRight,Download,RefreshCw,Users,Wallet,FileText} from 'lucide-react';
+import {ArrowDownLeft,ArrowUpRight,ChevronRight,Download,RefreshCw,Users,Wallet,FileText,Printer} from 'lucide-react';
 import type {AccountParty,AccountsResult} from '../../../shared/models/accounts';
 import {saveCsv} from '../import/saveCsv';
-import {Button,Input,Select,FormField,LoadingState,ErrorState,EmptyState,SummaryCard,SummaryGrid,Pagination,RecordHeader,BackToListButton} from '../ui';
+import {Button,Input,Select,FormField,LoadingState,ErrorState,EmptyState,SummaryCard,SummaryGrid,Pagination,RecordHeader,BackToListButton,Modal,DatePicker} from '../ui';
 import {useEscapeLayer} from '../../utils/escapeNavigation';
 const format=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
 const allParties:AccountParty[]=['customer','supplier'];
 const label=(s:string)=>s.toLowerCase().replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
 const date=(s:string)=>{const d=new Date(s);return Number.isFinite(d.getTime())?d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):s;};
 const PAGE_SIZE=15;
-export default function AccountsModule({initialParty='customer',parties=allParties,canExport=true,mode='outstanding'}:{initialParty?:AccountParty;parties?:AccountParty[];canExport?:boolean;mode?:'ledger'|'outstanding'}){
+export default function AccountsModule({initialParty='customer',parties=allParties,canExport=true,canPrint=true,mode='outstanding'}:{initialParty?:AccountParty;parties?:AccountParty[];canExport?:boolean;canPrint?:boolean;mode?:'ledger'|'outstanding'}){
  const firstParty=parties.includes(initialParty)?initialParty:parties[0];
  const [party,setParty]=useState<AccountParty>(firstParty??'customer');
  const [search,setSearch]=useState(''),[selected,setSelected]=useState(''),[page,setPage]=useState(1),[listPage,setListPage]=useState(1);
  const [filter,setFilter]=useState('ALL'),[sort,setSort]=useState('NAME'),[revision,refresh]=useState(0);
  const [data,setData]=useState<AccountsResult>(),[error,setError]=useState('');
- const back=()=>{setSelected('');setPage(1);setData(undefined);};
- useEscapeLayer('detail',!!selected,back);
+ const [statement,setStatement]=useState(false),[period,setPeriod]=useState('ALL'),[from,setFrom]=useState(''),[to,setTo]=useState(''),[outputBusy,setOutputBusy]=useState(false),[outputMessage,setOutputMessage]=useState('');
+ const back=()=>{setStatement(false);setOutputMessage('');setSelected('');setPage(1);setData(undefined);};
+ useEscapeLayer('detail',!!selected&&!statement,back);
+ async function output(mode:'download'|'print'){setOutputBusy(true);setOutputMessage('');try{const r=await window.smartVyapar.outputLedgerStatement({party,partyId:selected,from:period==='CUSTOM'?from:undefined,to:period==='CUSTOM'?to:undefined},mode);if(!r.success)throw Error(r.error||'Statement failed.');setOutputMessage(r.data?.completed?'Statement completed.':'Operation cancelled.');}catch(e){setOutputMessage(e instanceof Error?e.message:'Statement failed.');}finally{setOutputBusy(false);}}
  useEffect(()=>{if(firstParty)setParty(firstParty);setSelected('');setPage(1);setListPage(1);},[firstParty,mode]);
  useEffect(()=>{let active=true;setData(undefined);setError('');void window.smartVyapar.accounts({party,search:selected?'':search,partyId:selected||undefined,page:selected?page:1}).then(r=>{if(!active)return;if(r.success&&r.data)setData(r.data);else setError(r.error||'Could not load accounts.');}).catch(()=>{if(active)setError('Could not load accounts.');});return()=>{active=false;};},[party,search,selected,page,revision]);
  const balances=data?.balances??[];
@@ -32,12 +34,14 @@ export default function AccountsModule({initialParty='customer',parties=allParti
  if(selected&&!account)return <section className="sv-dash"><BackToListButton label="Back to accounts" onClick={back}/><EmptyState title="Account unavailable"/></section>;
  if(selected&&account)return <section className="sv-dash sv-account-workspace">
  <div className="sv-record-navigation"><div><span className="sv-page-desc">Accounts / {label(party)} {mode} / Account details</span><h1 className="sv-page-title">{label(party)} Account 360</h1></div><BackToListButton label="Back to accounts" onClick={back}/></div>
- <RecordHeader avatar={account.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]?.toUpperCase()).join('')||'A'} title={account.name} subtitle={label(party)+' account · authorized branch scope'} status={status(account.balance)} statusTone={account.balance>0?'warning':account.balance<0?'success':'neutral'} actions={<Button onClick={()=>refresh(v=>v+1)}><RefreshCw size={15}/> Refresh</Button>}/>
+ <RecordHeader avatar={account.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]?.toUpperCase()).join('')||'A'} title={account.name} subtitle={label(party)+' account · authorized branch scope'} status={status(account.balance)} statusTone={account.balance>0?'warning':account.balance<0?'success':'neutral'} actions={<>{canPrint&&<Button variant="primary" onClick={()=>{setOutputMessage('');setStatement(true);}}><Printer size={15}/> Ledger Statement</Button>}<Button onClick={()=>refresh(v=>v+1)}><RefreshCw size={15}/> Refresh</Button></>}/>
  <SummaryGrid><SummaryCard label={'Current '+dueLabel.toLowerCase()} value={format.format(Math.max(0,account.balance))} icon={<ArrowUpRight size={18}/>}/><SummaryCard label="Advance balance" value={format.format(Math.max(0,-account.balance))} icon={<ArrowDownLeft size={18}/>}/><SummaryCard label="Ledger transactions" value={data.totalEntries} icon={<FileText size={18}/>}/></SummaryGrid>
  <div className="sv-dash-panel"><div className="sv-dash-panel-head"><div><h2 className="sv-dash-panel-title">Transaction Ledger</h2><p className="sv-page-desc">{party==='customer'?'Debits increase receivables.':'Credits increase payables.'} All dates · newest first.</p></div>{canExport&&<Button onClick={()=>saveCsv(party+'-ledger-page-'+page+'.csv',[['Date','Transaction','Reference','Debit','Credit','Balance','Remarks'],...data.entries.map(r=>[r.occurredAt,label(r.entryType),r.referenceNumber||r.referenceType,r.debitAmount,r.creditAmount,r.runningBalance,r.notes??''])])}><Download size={15}/> Export current page</Button>}</div>
  <div className="sv-table-wrap"><table className="sv-table"><thead><tr>{['Date','Transaction','Reference','Debit','Credit','Balance','Remarks'].map((v,i)=><th key={v} className={i>=3&&i<=5?'sv-num':undefined}>{v}</th>)}</tr></thead><tbody>{data.entries.map(r=><tr key={r.id}><td>{date(r.occurredAt)}</td><td>{label(r.entryType)}</td><td>{r.referenceNumber||label(r.referenceType)}</td><td className="sv-num">{format.format(r.debitAmount)}</td><td className="sv-num">{format.format(r.creditAmount)}</td><td className="sv-num"><strong>{format.format(r.runningBalance)}</strong></td><td>{r.notes||'—'}</td></tr>)}{!data.entries.length&&<tr><td colSpan={7}><EmptyState title="No transactions for this account"/></td></tr>}</tbody></table></div>
  <Pagination page={page} totalPages={Math.max(1,Math.ceil(data.totalEntries/25))} totalItems={data.totalEntries} onPageChange={setPage}/>
- </div></section>;
+ </div>
+ {statement&&canPrint&&<Modal open title="Ledger Statement" onClose={()=>{if(!outputBusy)setStatement(false);}}><div className="sv-master-form"><p className="sv-page-desc">Complete authorized branch ledger, not just the current page. Opening balance includes all earlier transactions.</p><FormField label="Statement period"><Select value={period} onChange={e=>setPeriod(e.target.value)}><option value="ALL">All transactions</option><option value="CUSTOM">Custom date range</option></Select></FormField>{period==='CUSTOM'&&<div className="sv-master-filters"><FormField label="From"><DatePicker value={from} onChange={e=>setFrom(e.target.value)}/></FormField><FormField label="To"><DatePicker value={to} onChange={e=>setTo(e.target.value)}/></FormField></div>}{outputMessage&&<p role="status">{outputMessage}</p>}<div className="sv-master-footer">{canExport&&<Button disabled={outputBusy||(period==='CUSTOM'&&(!from||!to||from>to))} onClick={()=>void output('download')}><Download size={15}/> Download PDF</Button>}<Button variant="primary" disabled={outputBusy||(period==='CUSTOM'&&(!from||!to||from>to))} onClick={()=>void output('print')}><Printer size={15}/> Print statement</Button></div></div></Modal>}
+ </section>;
  return <section className="sv-dash sv-account-workspace">
  <div className="sv-dash-head"><div><h1 className="sv-page-title">{label(party)} {mode==='ledger'?'Ledger':'Outstanding'}</h1><p className="sv-page-desc">Authorized account balances · selected branch scope · all dates</p></div><Button onClick={()=>refresh(v=>v+1)}><RefreshCw size={15}/> Refresh</Button></div>
  {parties.length>1&&<div className="sv-quick-actions">{parties.map(p=><Button key={p} variant={p===party?'primary':'secondary'} onClick={()=>{setParty(p);setSelected('');setSearch('');setListPage(1);setPage(1);}}>{label(p)} Accounts</Button>)}</div>}
