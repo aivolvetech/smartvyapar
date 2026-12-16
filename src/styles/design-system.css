@@ -2147,3 +2147,6 @@ body {
 .sv-standard-dashboard .sv-dash-kpi-6 { --dash-card-min:190px; }
 .sv-standard-dashboard .sv-attention-item { justify-content:flex-start; }
 .sv-standard-dashboard .sv-attention-item strong { margin-left:auto; }
+
+/* Accounts premium list and detail */
+.sv-account-workspace .sv-dash-panel{gap:14px}.sv-account-workspace .sv-report-filters{padding:0;border:0;box-shadow:none}.sv-account-link{border:0;background:none;color:var(--sv-primary);font:inherit;font-weight:600;text-align:left;cursor:pointer;padding:4px 0;overflow-wrap:anywhere}.sv-account-link:hover{text-decoration:underline}.sv-account-link:focus-visible{outline:2px solid var(--sv-primary);outline-offset:2px}.sv-account-status{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:600}.sv-account-status.is-due{background:#FEF3C7;color:#92400E}.sv-account-status.is-advance{background:#DCFCE7;color:#166534}.sv-account-status.is-settled{background:#F1F5F9;color:#475569}

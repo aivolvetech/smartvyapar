@@ -1618,7 +1618,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       'settings-branches',
       'settings-import',
     ];
-    const hasOwnHeader = selfHeaderRoutes.includes(dmsRoute) || dmsRoute === 'masters-customers';
+    const hasOwnHeader = selfHeaderRoutes.includes(dmsRoute) || dmsRoute === 'masters-customers' || dmsRoute.startsWith('accounts-');
 
     return (
       <>
@@ -1832,13 +1832,13 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Accounts Routes */}
           {(dmsRoute === 'accounts-customer-ledger' || dmsRoute === 'accounts-customer-outstanding') && (
-            <AccountsModule initialParty="customer" parties={capabilities ? ['customer'] : undefined} canExport={has('data.export')} />
+            <AccountsModule key={JSON.stringify([dmsRoute,branchContext?.activeBranchId,branchContext?.activeLocationId])} mode={dmsRoute.endsWith('ledger')?'ledger':'outstanding'} initialParty="customer" parties={['customer']} canExport={has('data.export')} />
           )}
           {(dmsRoute === 'accounts-supplier-ledger' || dmsRoute === 'accounts-supplier-outstanding') && (
-            <AccountsModule initialParty="supplier" parties={['supplier']} canExport={has('data.export')} />
+            <AccountsModule key={JSON.stringify([dmsRoute,branchContext?.activeBranchId,branchContext?.activeLocationId])} mode={dmsRoute.endsWith('ledger')?'ledger':'outstanding'} initialParty="supplier" parties={['supplier']} canExport={has('data.export')} />
           )}
-          {dmsRoute === 'accounts-credit-notes' && <CommercialNotesModule key="credit" kind="CREDIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
-          {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key="debit" kind="DEBIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
+          {dmsRoute === 'accounts-credit-notes' && <CommercialNotesModule key={JSON.stringify([dmsRoute,branchContext?.activeBranchId,branchContext?.activeLocationId])} kind="CREDIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
+          {dmsRoute === 'accounts-debit-notes' && <CommercialNotesModule key={JSON.stringify([dmsRoute,branchContext?.activeBranchId,branchContext?.activeLocationId])} kind="DEBIT" readOnly={Boolean(capabilities) || branchContext?.isAllBranches} canExport={has('data.export')} />}
 
           {/* Masters Routes */}
           {dmsRoute === 'masters-customers' && <CustomerModule ownHeader key={(branchContext?.activeBranchId??'')+':'+(branchContext?.activeLocationId??'')} canBulkStatus={!capabilities && has('customers.activate')} relatedKinds={(['orders','invoices','returns','credit','debit','payments'] as const).filter(kind=>has(({orders:'salesOrders.view',invoices:'salesInvoices.view',returns:'salesReturns.view',credit:'creditNotes.view',debit:'debitNotes.view',payments:'outstanding.customerBalance'} as const)[kind]))} onNavigateToImport={!capabilities&&has('import.import')&&has('customers.create')&&has('customers.editDraft')?()=>{setPreselectedImportType('CUSTOMER');navigateDms('settings-import');}:undefined} />}
