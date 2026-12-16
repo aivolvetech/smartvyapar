@@ -6,6 +6,7 @@ const register = require.resolve('ts-node/register');
 const options = JSON.stringify({ module: 'CommonJS', moduleResolution: 'Node',
   esModuleInterop: true, allowSyntheticDefaultImports: true });
 const tests = [
+  ['test-export-center-request', false],
   ['test-standard-role-migration', false],
   ['test-role-access-template', false],
   ['test-standard-role-policy', true],

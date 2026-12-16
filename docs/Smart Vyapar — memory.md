@@ -1481,3 +1481,10 @@ All ten phases are planned, pending implementation and verification. Read this r
 # 55. RETAILER CREDIT LIMIT POLICY
 
 User-approved 16 December 2026: retailer credit limit is informational only and must not block sales order creation, editing, preview or invoicing. Preserve existing credit limit data, outstanding balances, ledgers, payment tracking, authorization and transaction integrity. No destructive schema migration.
+
+
+---
+
+# 56. APPROVED CENTRALIZED EXPORT AND GST PREPARATION
+
+Approved 16 December 2026. Preserve existing UI/theme, company isolation, source permissions and immutable transactions. Separate business export, migration and encrypted recovery backup. Business export must exclude credentials, encryption secrets and unsafe configuration. Guided GST preparation must produce CA working files, not automatically file. Research effective-date rules using official GST Portal and CBIC; historical tax identity, GSTIN isolation, GSTR-1/HSN/documents issued, GSTR-2B/IMS reconciliation, eligible ITC/GSTR-3B, exception review, export history and official utility/CA acceptance are required before claiming statutory compatibility. Initial implementation is draft working evidence only; no portal JSON or automatic filing. Follow existing release gates.

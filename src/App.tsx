@@ -178,6 +178,7 @@ import PriceBooksView from './components/products/PriceBooksView';
 import SalesReturnView from './components/sales/SalesReturnView';
 import PrintableReceipt from './components/sales/PrintableReceipt';
 import DataManagementModule from './components/data-management/DataManagementModule';
+import ExportCenterModule from './components/data-management/ExportCenterModule';
 
 if (typeof window !== 'undefined' && !window.smartVyapar) {
   // Setup simple in-memory storage for the web-mode/browser mocks
@@ -1592,7 +1593,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       onNavigateToImport: canOpenRoute('settings-import') ? () => navigateDms('settings-import') : undefined,
     };
     const purchaseRoute = ['purchases-all','purchases-draft','purchases-posted','purchases-cancelled'].includes(dmsRoute);
-    const scopedPurchaseReadRoute = ['accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup'].includes(dmsRoute);
+    const scopedPurchaseReadRoute = ['accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup','settings-export-center','settings-gst-preparation'].includes(dmsRoute);
     const scopedReportRoute = dmsRoute === 'dashboard' || dmsRoute.startsWith('reports-');
     const scopedBankingRoute = dmsRoute.startsWith('banking-') && (!branchContext?.isAllBranches || dmsRoute !== 'banking-receive');
     const scopedSalesRoute = (route: DmsRouteId) => route.startsWith('sales-') || route === 'pos-billing' ||
@@ -1649,7 +1650,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
                   if(entry.id==='inventory-transfer')return Boolean(branchContext)&&!disabledFeatures.includes('inventory');
                   if (!branchContext || branchContext.supportsLegacyOperations !== false) return true;
                   if (entry.id.startsWith('reports-') || ['companyProfile','companyWorkspace','branches','users','documents'].includes(entryFeature)) return true;
-                  if (['purchases-all','purchases-draft','purchases-posted','purchases-cancelled','accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup'].includes(entry.id)) return true;
+                  if (['purchases-all','purchases-draft','purchases-posted','purchases-cancelled','accounts-supplier-outstanding','accounts-supplier-ledger','settings-backup','settings-export-center','settings-gst-preparation'].includes(entry.id)) return true;
                   if (entry.id.startsWith('banking-') && (!branchContext.isAllBranches || entry.id !== 'banking-receive')) return true;
                   if (scopedCustomerAccounts(entry.id) || (!branchContext.isAllBranches && scopedSalesRoute(entry.id))) return true;
                   return ['inventory-summary','inventory-transactions'].includes(entry.id) || (!branchContext.isAllBranches && ['inventory-add','inventory-adjustment'].includes(entry.id));
@@ -1972,6 +1973,8 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'settings-import' && (
             <BulkImportModule preselectedType={preselectedImportType} onClearPreselect={() => setPreselectedImportType(null)} />
           )}
+          {dmsRoute === 'settings-export-center' && <ExportCenterModule key="business" />}
+          {dmsRoute === 'settings-gst-preparation' && <ExportCenterModule key="gst" gst />}
           {dmsRoute === 'settings-backup' && <DataManagementModule purchaseOnly={branchContext?.supportsLegacyOperations === false} />}
           </>}</div>
         </AppShell>

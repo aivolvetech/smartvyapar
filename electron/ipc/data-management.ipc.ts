@@ -1,3 +1,5 @@
+import { parseCenterScope } from '../../shared/models/export-center';
+import { exportCenter } from '../services/export-center.service';
 import { authorizeWorkbookExport } from '../services/workbook-export-access.service';
 import { dialog } from 'electron';
 import { IPC_CHANNELS } from '../../shared/types/ipc';
@@ -33,10 +35,12 @@ export function registerDataManagementIpc(): void {
 
     try {
       const initial = authorizeWorkbookExport(event.sender.id, payload?.scope);
+      const center=parseCenterScope(initial.scope);
+      const extension=center?.format==='JSON'?'json':'xlsx';
       const { filePath } = await dialog.showSaveDialog({
-        title: 'Export Business Data',
-        defaultPath: `Smart_Vyapar_Data_${new Date().toISOString().slice(0, 10)}.xlsx`,
-        filters: [{ name: 'Excel Files', extensions: ['xlsx'] }]
+        title: center?.kind==='gst'?'Export draft CA working package':'Export Business Data',
+        defaultPath: (center?.kind==='gst'?'SmartVyapar_CA_Draft_'+center.month:'Smart_Vyapar_Data_'+new Date().toISOString().slice(0,10))+'.'+extension,
+        filters: [{ name: extension==='json'?'JSON Files':'Excel Files', extensions: [extension] }]
       });
 
       if (!filePath) {
@@ -48,7 +52,8 @@ export function registerDataManagementIpc(): void {
           JSON.stringify(current.branchScope) !== JSON.stringify(initial.branchScope)) {
         throw new Error('Authorization or branch changed during export. Retry.');
       }
-      await new DataExportService().exportBusinessData(filePath, current.scope, event.sender.id);
+      if(center) exportCenter(filePath,current.scope,event.sender.id);
+      else await new DataExportService().exportBusinessData(filePath, current.scope, event.sender.id);
       return { success: true, data: true };
     } catch (err: any) {
       return { success: false, error: err.message };

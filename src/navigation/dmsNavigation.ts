@@ -68,6 +68,8 @@ export type DmsRouteId =
   | 'settings-invoice'
   | 'settings-number-series'
   | 'settings-import'
+  | 'settings-export-center'
+  | 'settings-gst-preparation'
   | 'settings-backup';
 
 export interface DmsNavEntry {
@@ -196,6 +198,8 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
       { id: 'settings-invoice', label: 'Invoice Settings', group: 'Settings', description: 'Configure freight tax treatment, SAC, UOM, and invoice preferences.' },
       { id: 'settings-number-series', label: 'Number Series', group: 'Settings', description: 'Configure invoice prefix, financial year code, and sequence length (e.g. INPA/2526/00001).' },
       { id: 'settings-import', label: 'Import Master Data', group: 'Settings', description: 'Bulk import products, customers, and suppliers from CSV/Excel.' },
+      { id: 'settings-export-center', label: 'Data Export Center', group: 'Settings', description: 'Export selected company business data.' },
+      { id: 'settings-gst-preparation', label: 'GST Return Preparation', group: 'Settings', description: 'Prepare monthly draft working files for your CA.' },
       { id: 'settings-backup', label: 'Backup & Restore', group: 'Settings', description: 'Full data export, re-import, and encrypted backup management.' },
     ],
   },
@@ -233,7 +237,7 @@ export function routeFeature(route: DmsRouteId): FeatureId {
   if (route === 'settings-branches') return 'branches';
   if (route === 'settings-users') return 'users';
   if (route === 'settings-import') return 'import';
-  if (route === 'settings-backup') return 'data';
+  if (['settings-backup','settings-export-center','settings-gst-preparation'].includes(route)) return 'data';
   return 'documents';
 }
 
@@ -252,6 +256,7 @@ export function workspaceRoutes(grants: readonly Capability[] | undefined, branc
     if (route === 'settings-company-workspaces') return has('companyWorkspace.create');
     if (['settings-pdf','settings-invoice','settings-number-series'].includes(route)) return has('documents.manageSettings');
     if (!branch || DMS_ROUTE_META[route].statusTag) return false;
+    if (route === 'settings-export-center' || route === 'settings-gst-preparation') return has('data.export') && has('users.manageSettings');
     if (branch.supportsLegacyOperations === false && !(
       route === 'dashboard' || route.startsWith('reports-') || route.startsWith('purchases-') ||
       route.startsWith('inventory-') || route.startsWith('banking-') || route.startsWith('accounts-') ||
