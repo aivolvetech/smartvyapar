@@ -41,7 +41,7 @@ async function run() {
     });
     const customer = new CustomerService().createCustomer({
       name: 'Test Retailer', customerCode: 'WT-CUSTOMER', customerType: 'RETAIL',
-      phone: '9812345678', state: 'Maharashtra',
+      phone: '9812345678', state: 'Maharashtra', creditLimit: 1,
     });
     const oldDb = getDatabaseConnection();
     oldDb.prepare(`
@@ -111,6 +111,8 @@ async function run() {
       orderDate: new Date().toISOString().slice(0, 10),
       lines: [{ productCode: product.productCode, uom: box.shortName, quantity: 3, extraDiscountAmount: 20.50 }],
     };
+    // A positive configured limit below the order value must not prevent preview, save or invoicing.
+    assert.equal(customer.creditLimit, 1);
     const preview = orders.preview(input);
     assert.equal(preview.lines[0].pricePaise, 4000);
     assert.equal(preview.lines[0].amount, 99.5);

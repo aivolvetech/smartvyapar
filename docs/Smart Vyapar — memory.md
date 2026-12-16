@@ -1474,3 +1474,10 @@ Recorded 16 December 2026 at the user's request. This is the planned next develo
 | Phase 10 | Customer Onboarding & Support |
 
 All ten phases are planned, pending implementation and verification. Read this roadmap and existing project guidelines before starting licensing development. Follow the existing development, security, testing and release gates; resolve outstanding release blockers before commercial release. No licensing implementation, pricing approval, database changes or version bump is authorized by recording this roadmap alone.
+
+
+---
+
+# 55. RETAILER CREDIT LIMIT POLICY
+
+User-approved 16 December 2026: retailer credit limit is informational only and must not block sales order creation, editing, preview or invoicing. Preserve existing credit limit data, outstanding balances, ledgers, payment tracking, authorization and transaction integrity. No destructive schema migration.

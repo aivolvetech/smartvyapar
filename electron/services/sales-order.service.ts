@@ -15,7 +15,6 @@ import { SalesOrderInput, SalesOrderLine, SalesOrderStatus, SalesOrderScope } fr
 import { resolvePlaceOfSupply } from '../../shared/models/indian-states';
 import { POSCartLineInput } from '../../shared/types/pos';
 import { ConversionEngineService } from './conversion-engine.service';
-import { CustomerLedgerService } from './customer-ledger.service';
 import { InventoryService } from './inventory.service';
 import { SalesPriceResolutionService } from './sales-price-resolution.service';
 import { SalesService } from './sales.service';
@@ -190,10 +189,7 @@ export class SalesOrderService {
     lines.forEach((line, i) => { line.amount = calculated.lines[i].lineTotal; });
     const totalPaise = Math.round(calculated.grandTotal * 100);
     if (!Number.isSafeInteger(totalPaise) || totalPaise < 0) throw new Error('Order total is outside the supported range.');
-    const outstanding = new CustomerLedgerService(scope.branchScope).outstanding(customer.id).outstanding;
-    if (customer.creditLimit > 0 && Math.round(outstanding * 100) + totalPaise > Math.round(customer.creditLimit * 100)) {
-      throw new Error('Order exceeds the configured retailer credit limit.');
-    }
+    // Retailer credit limits are informational only; never block sales orders by credit exposure.
     return {
       shopId,
       stockLocationId,
