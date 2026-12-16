@@ -1452,3 +1452,25 @@ All existing and future Smart Vyapar UI development MUST obey these permanent st
 - Never activate a draft role policy or remove old authorization until migration, operation enforcement, branch/location/record visibility, sensitive fields and recovery paths are verified. Preserve current behavior during staged changes. No release or version bump without completed release gates.
 
 - Approved password reset exception (15 December 2026): Company Owner and Company Admin may reset any account password in their active company, including the Owner. This is a credential administration exception only; role/status protection remains unchanged. Require authenticated administrative authority, audit, mandatory password change and company-scoped session invalidation.
+
+
+---
+
+# 54. NEXT DEVELOPMENT ROADMAP — COMMERCIAL LICENSING
+
+Recorded 16 December 2026 at the user's request. This is the planned next development sequence, not an implementation or release declaration.
+
+| Phase | Development |
+| --- | --- |
+| Phase 1 | License Engine |
+| Phase 2 | License Generation Console |
+| Phase 3 | Device & Company Binding |
+| Phase 4 | Plan-wise Feature Entitlements |
+| Phase 5 | User, Branch & Company Limits |
+| Phase 6 | Activation & Renewal UI |
+| Phase 7 | Expiry & Grace Period |
+| Phase 8 | Anti-Tampering & Security Testing |
+| Phase 9 | Commercial Installer |
+| Phase 10 | Customer Onboarding & Support |
+
+All ten phases are planned, pending implementation and verification. Read this roadmap and existing project guidelines before starting licensing development. Follow the existing development, security, testing and release gates; resolve outstanding release blockers before commercial release. No licensing implementation, pricing approval, database changes or version bump is authorized by recording this roadmap alone.
