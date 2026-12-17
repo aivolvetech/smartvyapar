@@ -111,7 +111,7 @@ export default function SalesOrderModule({
 }: {
   onPos?: () => void;
   onCreateReturn?: (invoiceId: string) => void;
-  onInvoices?: () => void;
+  onInvoices?: (id:string) => void;
   orderEntryOnly?: boolean;
   capabilities?: Capability[];
   initialStatus?: OrderTab;
@@ -1317,6 +1317,14 @@ export default function SalesOrderModule({
         const savedTotalWeight = formatTotalWeight(details.lines);
         const firstEvent = details.history[0];
         const lastEvent = details.history[details.history.length - 1];
+        const linked = details.linkedInvoices ?? [];
+        const invoiceLink = (id:string, number:string) => onInvoices
+          ? <button type="button" className="sv-link-btn" onClick={()=>onInvoices(id)}>{number}</button>
+          : <strong>{number}</strong>;
+        const invoiceSummary = linked.length > 1
+          ? <button type="button" className="sv-link-btn" onClick={()=>document.getElementById('sv-linked-invoices')?.scrollIntoView({block:'center'})}>{linked.length} linked invoices</button>
+          : linked.length === 1 ? invoiceLink(linked[0].id,linked[0].invoiceNumber)
+          : details.invoiceNumber || (details.fulfillment?.state==='REVIEW'?'Review required':'Not Invoiced');
         const hasInvoiceTotals = (details.linkedInvoices?.length??0)<=1 && details.invoiceGrandTotal !== null && details.invoiceGrandTotal !== undefined;
         return (
           <PageLayout>
@@ -1396,18 +1404,7 @@ export default function SalesOrderModule({
               <SummaryCard
                 label="Linked Invoice"
                 value={
-                  details.invoiceNumber ? (
-                    onInvoices ? (
-                      <button type="button" className="sv-link-btn" onClick={onInvoices}>
-                        <FileText size={14} aria-hidden="true" />
-                        <span>{details.invoiceNumber}</span>
-                      </button>
-                    ) : (
-                      details.invoiceNumber
-                    )
-                  ) : (
-                    'Not Invoiced'
-                  )
+                  invoiceSummary
                 }
               />
             </SummaryGrid>
@@ -1426,17 +1423,7 @@ export default function SalesOrderModule({
                   { label: 'Price Book', value: details.priceBookName || 'Standard Pricing' },
                   {
                     label: 'Linked Invoice',
-                    value: details.invoiceNumber ? (
-                      onInvoices ? (
-                        <button type="button" className="sv-link-btn" onClick={onInvoices}>
-                          {details.invoiceNumber}
-                        </button>
-                      ) : (
-                        details.invoiceNumber
-                      )
-                    ) : (
-                      '—'
-                    ),
+                    value: invoiceSummary,
                   },
                 ]}
               />
@@ -1503,18 +1490,19 @@ export default function SalesOrderModule({
                 <p className="sv-fulfill-meta">Rates and discounts use saved order values. Freight is charged once on the first invoice.</p>
               </PageSection>
               {!!details.linkedInvoices?.length && <PageSection title="Linked Invoices">
-                <div className="sv-table-wrap"><table className="sv-table sv-linked-invoices">
+                <div className="sv-table-wrap"><table id="sv-linked-invoices" className="sv-table sv-linked-invoices">
                   <thead><tr><th>Invoice Number</th><th>Date</th><th>Qty</th><th>Invoice Amount</th><th>Status</th><th>Actions</th></tr></thead>
                   <tbody>{details.linkedInvoices.map(i=><tr key={i.id}>
-                    <td><strong>{i.invoiceNumber}</strong></td><td>{formatDateDisplay(i.invoiceDate)}</td>
+                    <td>{invoiceLink(i.id,i.invoiceNumber)}</td><td>{formatDateDisplay(i.invoiceDate)}</td>
                     <td>{i.quantities || '—'}</td><td>{currency.format(i.grandTotal)}</td>
-                    <td><StatusBadge status={i.status} tone={i.status==='POSTED'?'success':'neutral'}/></td>
+                    <td>{i.status==='POSTED' ? <span style={{background:'#dcfce7',color:'#166534',borderRadius:16,padding:'3px 9px',fontWeight:600}}>Posted</span> : <StatusBadge status={i.status} tone="neutral"/>}</td>
                     <td><div className="sv-page-actions">
-                      {onInvoices && (!capabilities || capabilities.includes('documents.print')) &&
+                      {onInvoices && <Button disabled={busy} onClick={()=>onInvoices(i.id)}><Eye size={15}/> View Invoice</Button>}
+                      {(!capabilities || capabilities.includes('documents.print')) &&
                         <Button disabled={busy} onClick={()=>void perform(async()=>{
                           const response=await window.smartVyapar.outputSalesInvoice(i.id,'preview');
                           if(!response.success) throw Error(response.error || 'Invoice preview failed.');
-                        })}><Eye size={15}/> View Invoice</Button>}
+                        })}><FileText size={15}/> Preview PDF</Button>}
                       {i.status==='POSTED' && onCreateReturn &&
                         <Button disabled={busy} onClick={()=>onCreateReturn(i.id)}>Create Sales Return</Button>}
                     </div></td>

@@ -1,6 +1,6 @@
 import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { formatWeight } from '../../../shared/models/weight';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CreditCard, Download, Eye, FileDown, FileMinus, FilePlus, Plus, Printer, RotateCcw, Search, XCircle,
 } from 'lucide-react';
@@ -14,6 +14,8 @@ import {
 import { buildHsnGstSummary } from '../../../shared/models/freight';
 
 interface Props {
+  linkedInvoiceId?: string;
+  consumeLinkedInvoice?: () => void;
   shopId: string;
   onResume?: (invoiceId: string) => void;
   onCreateReturn?: (invoiceId: string) => void;
@@ -30,6 +32,7 @@ const emptyResult: SalesHistoryResult = { items: [], totalItems: 0, page: 1, pag
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
 export default function SalesHistoryModule({
+  linkedInvoiceId, consumeLinkedInvoice,
   shopId,
   onResume,
   onPrint,
@@ -171,6 +174,15 @@ export default function SalesHistoryModule({
       setLoadingInvoice(false);
     }
   };
+  const openedLink = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!linkedInvoiceId) { openedLink.current = undefined; return; }
+    if (openedLink.current === linkedInvoiceId) return;
+    openedLink.current = linkedInvoiceId;
+    consumeLinkedInvoice?.();
+    void handleViewInvoice(linkedInvoiceId);
+  }, [linkedInvoiceId]);
+
 
   const handlePrint = (invoiceData: any) => {
     const customerObj = customers.find(c => c.id === invoiceData.customerId);

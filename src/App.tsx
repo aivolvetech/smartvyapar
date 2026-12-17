@@ -1040,6 +1040,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
   const [inventoryDashboard, setInventoryDashboard] = useState<InventoryDashboardSummary | null>(null);
   const [purchaseDashboard, setPurchaseDashboard] = useState<PurchaseDashboardSummary | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
+  const [linkedInvoiceId, setLinkedInvoiceId] = useState<string>();
   const [returnInvoiceId, setReturnInvoiceId] = useState<string>();
   const has = (capability: Capability) => !capabilities || capabilities.includes(capability);
   const [requestedRoute, setDmsRoute] = useState<DmsRouteId>('dashboard');
@@ -1087,6 +1088,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       setBranchContext(res.data);
       setBranchSwitchKey((v) => v + 1);
       setReturnInvoiceId(undefined);
+    setLinkedInvoiceId(undefined);
       setResumeSalesInvoiceId(null);
       setPrintData(null);
       setToast({
@@ -1129,11 +1131,18 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
   const navigateDms = (route: DmsRouteId) => {
     if (!canOpenRoute(route)) return;
     setReturnInvoiceId(undefined);
+    setLinkedInvoiceId(undefined);
     setDmsRoute(route);
     const meta = DMS_ROUTE_META[route];
     if (meta && meta.group !== 'Overview') {
       setExpandedGroups((prev) => ({ ...prev, [meta.group]: true }));
     }
+  };
+
+  const openLinkedInvoice = (id: string) => {
+    if (!canOpenRoute('sales-invoices')) return;
+    navigateDms('sales-invoices');
+    setLinkedInvoiceId(id);
   };
 
   const createSalesReturn = (invoiceId: string) => {
@@ -1764,19 +1773,19 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Sales Routes */}
           {dmsRoute === 'sales-orders-all' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="" onInvoices={canOpenRoute('sales-invoices') ? () => navigateDms('sales-invoices') : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="" onInvoices={canOpenRoute('sales-invoices') ? openLinkedInvoice : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
           )}
           {dmsRoute === 'sales-orders-draft' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="DRAFT" onInvoices={canOpenRoute('sales-invoices') ? () => navigateDms('sales-invoices') : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="DRAFT" onInvoices={canOpenRoute('sales-invoices') ? openLinkedInvoice : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
           )}
           {dmsRoute === 'sales-orders-confirmed' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="CONFIRMED" onInvoices={canOpenRoute('sales-invoices') ? () => navigateDms('sales-invoices') : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="CONFIRMED" onInvoices={canOpenRoute('sales-invoices') ? openLinkedInvoice : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
           )}
           {dmsRoute === 'sales-orders-invoiced' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="INVOICED" onInvoices={canOpenRoute('sales-invoices') ? () => navigateDms('sales-invoices') : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="INVOICED" onInvoices={canOpenRoute('sales-invoices') ? openLinkedInvoice : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
           )}
           {dmsRoute === 'sales-orders-cancelled' && (
-            <SalesOrderModule capabilities={capabilities} initialStatus="CANCELLED" onInvoices={canOpenRoute('sales-invoices') ? () => navigateDms('sales-invoices') : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
+            <SalesOrderModule capabilities={capabilities} initialStatus="CANCELLED" onInvoices={canOpenRoute('sales-invoices') ? openLinkedInvoice : undefined} onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined} />
           )}
           {dmsRoute === 'sales-invoices' && workspaceShop && (
             <SalesHistoryModule
@@ -1784,6 +1793,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
               shopId={workspaceShop.id}
               invoiceWorkspace
               initialStatus="POSTED"
+              linkedInvoiceId={linkedInvoiceId} consumeLinkedInvoice={()=>setLinkedInvoiceId(undefined)}
               onPrint={has('documents.print') ? setPrintData : undefined}
               onCreateReturn={canOpenRoute('sales-returns') && has('salesReturns.create') ? createSalesReturn : undefined}
               onNavigateNote={(kind) => navigateDms(kind === 'CREDIT' ? 'accounts-credit-notes' : 'accounts-debit-notes')}
@@ -2456,10 +2466,10 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           )}
 
           {activeTab === 'sales' && shop && (
-            <SalesHistoryModule shopId={shop.id} invoiceWorkspace={!!onLogout} onNewInvoice={() => setActiveTab('billing')}
+            <SalesHistoryModule linkedInvoiceId={linkedInvoiceId} consumeLinkedInvoice={()=>setLinkedInvoiceId(undefined)} shopId={shop.id} invoiceWorkspace={!!onLogout} onNewInvoice={() => setActiveTab('billing')}
               onResume={(invoiceId) => { setResumeSalesInvoiceId(invoiceId); setActiveTab('billing'); }} onPrint={setPrintData} />
           )}
-          {activeTab === 'sales-orders' && <SalesOrderModule onPos={() => setActiveTab('billing')} onInvoices={() => setActiveTab('sales')} />}
+          {activeTab === 'sales-orders' && <SalesOrderModule onPos={() => setActiveTab('billing')} onInvoices={id=>{setLinkedInvoiceId(id);setActiveTab('sales');}} />}
           {activeTab === 'e-invoice' && <section className="card-surface">
             <h2>Coming Soon</h2><p>Online GST E-Invoice Integration</p>
           </section>}
