@@ -706,7 +706,7 @@ export class SalesService {
   /**
    * Saves the entire POS draft atomically.
    */
-  public saveDraftFromPOS(id: string, input: POSDraftSaveInput, orderLines?: readonly SalesOrderInvoiceLine[]): POSDraftViewModel {
+  public saveDraftFromPOS(id: string, input: POSDraftSaveInput, orderLines?: readonly SalesOrderInvoiceLine[], createdIds?: string[]): POSDraftViewModel {
     const db = getDatabaseConnection();
 
     return db.transaction(() => {
@@ -853,6 +853,7 @@ export class SalesService {
         };
 
         linesToInsert.push(line);
+        createdIds?.push(lineId);
       }
 
       // Persist lines in database
@@ -1431,7 +1432,8 @@ export class SalesService {
     invoiceId: string,
     payments: { paymentMode: string; amount: number; referenceNumber?: string | null }[],
     version: number,
-    paymentContext?: { contextToken: string; upiConfirmed?: boolean; confirmedUpiAmount?: number }
+    paymentContext?: { contextToken: string; upiConfirmed?: boolean; confirmedUpiAmount?: number },
+    order?: {id:string; positions:ReadonlyMap<string,number>}
   ): SalesInvoiceDetail {
     const db = getDatabaseConnection();
 
@@ -1504,19 +1506,28 @@ export class SalesService {
           unit.decimalPlaces ?? 3
         );
 
-        const resolved = this.priceResolutionService.resolvePrice({
-          shopId: invoice.shopId,
-          productId: line.productId,
-          customerId: invoice.customerId,
-          draftDate: invoice.invoiceDate,
-          uomId: selectedUnitId
-        });
-        if (!resolved || resolved.sellingPrice === undefined) {
-          throw new Error('PRODUCT_PRICE_NOT_FOUND');
-        }
-
-        if (resolved.sellingPrice !== line.unitPrice) {
-          throw new Error('PRICE_CHANGED');
+        if (order) {
+          // Only a persisted, same-scope order can authorize a historical rate.
+          const saved = db.prepare(`SELECT l.pricePaise FROM SalesOrderLine l JOIN SalesOrder o ON o.id=l.orderId
+            JOIN SalesInvoice i ON i.id=? AND i.shopId=o.shopId AND i.branchId=o.branchId
+              AND i.stockLocationId=o.stockLocationId AND i.customerId=o.customerId
+            WHERE o.id=? AND o.status IN ('DRAFT','CONFIRMED') AND l.position=? AND l.productId=? AND l.unitId=?`)
+            .get(invoiceId,order.id,order.positions.get(line.id)??-1,line.productId,selectedUnitId) as {pricePaise:number}|undefined;
+          if (!saved || saved.pricePaise/100 !== line.unitPrice) throw Error('ORDER_PRICE_MISMATCH');
+        } else {
+          const resolved = this.priceResolutionService.resolvePrice({
+            shopId: invoice.shopId,
+            productId: line.productId,
+            customerId: invoice.customerId,
+            draftDate: invoice.invoiceDate,
+            uomId: selectedUnitId
+          });
+          if (!resolved || resolved.sellingPrice === undefined) {
+            throw new Error('PRODUCT_PRICE_NOT_FOUND');
+          }
+          if (resolved.sellingPrice !== line.unitPrice) {
+            throw new Error('PRICE_CHANGED');
+          }
         }
 
         const qty = line.transactionQuantity ?? line.quantity;
@@ -2192,6 +2203,10 @@ export class SalesService {
       if (db.prepare("SELECT 1 FROM SalesReturn WHERE salesInvoiceId = ? AND status = 'POSTED'").get(invoiceId)) {
         throw new Error('Cancel the posted sales returns before cancelling this invoice.');
       }
+      if (db.prepare(`SELECT 1 FROM SalesOrderInvoiceLink k JOIN SalesOrder o ON o.id=k.orderId
+        WHERE k.invoiceId=? AND (o.invoiceId IS NULL OR EXISTS
+          (SELECT 1 FROM SalesOrderInvoiceLink other WHERE other.orderId=o.id AND other.invoiceId<>k.invoiceId))`).get(invoiceId))
+        throw Error('Use a sales return for a split invoice.');
       const order = db.prepare('SELECT id, status FROM SalesOrder WHERE invoiceId = ?')
         .get(invoiceId) as { id: string; status: string } | undefined;
       if (order && order.status !== 'INVOICED') throw new Error('A dispatched or closed order requires a sales return.');

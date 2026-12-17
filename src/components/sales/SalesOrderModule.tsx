@@ -21,7 +21,7 @@ import {
 import TransactionCsvWizard from '../import/TransactionCsvWizard';
 import { saveCsv } from '../import/saveCsv';
 import {
-  ActivityTimeline, BackToListButton, Button, ConfirmationDialog, CustomerLookup, CustomerLookupRecord, DataColumn,
+  ActivityTimeline, BackToListButton, Button, CustomerLookup, CustomerLookupRecord, DataColumn,
   DataTable, DatePicker, DocumentLineEditor, DocumentTotals, DropdownMenu, EmptyState, ErrorState, FilterBar,
   FinancialSummary, FormField, FormSection, HsnGstSummaryCard, Input, LoadingState, Modal, PageHeader, PageLayout, PageSection,
   Pagination, PlaceOfSupplyLookup, ProductLookup, ProductLookupRecord, RecordDetailsCard, RecordHeader, Select, StatusBadge,
@@ -92,7 +92,7 @@ const actions: Partial<Record<SalesOrderStatus, [SalesOrderStatus, string][]>> =
   DISPATCHED: [['CLOSED', 'Close Order']],
 };
 
-type OrderTab = '' | 'DRAFT' | 'CONFIRMED' | 'INVOICED' | 'DISPATCHED' | 'CANCELLED';
+type OrderTab = 'BACKORDER' | '' | 'DRAFT' | 'CONFIRMED' | 'INVOICED' | 'DISPATCHED' | 'CANCELLED';
 
 async function call<T>(request: SalesOrderRequest): Promise<T> {
   const response = await window.smartVyapar.salesOrders(request);
@@ -153,7 +153,7 @@ export default function SalesOrderModule({
   const [monthly,setMonthly]=useState<MonthlyTransactionRow[]>();
   const [monthlyLoading,setMonthlyLoading]=useState(false);
   const bounds=monthBounds(year,month??undefined);
-  const listFilters={dateFrom:dateFrom&&dateFrom>bounds.start?dateFrom:bounds.start,dateTo:dateTo&&dateTo<bounds.last?dateTo:bounds.last,customerCode:customerFilter,salesperson:salespersonFilter};
+  const listFilters=status==='BACKORDER'?{dateFrom,dateTo,customerCode:customerFilter,salesperson:salespersonFilter}:{dateFrom:dateFrom&&dateFrom>bounds.start?dateFrom:bounds.start,dateTo:dateTo&&dateTo<bounds.last?dateTo:bounds.last,customerCode:customerFilter,salesperson:salespersonFilter};
   function chooseMonth(n:number|null){setMonth(n);setPage(1);setDateFrom('');setDateTo('');}
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -168,6 +168,7 @@ export default function SalesOrderModule({
   const [toast, setToast] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [cancellationReason, setCancellationReason] = useState('');
+  const [billQty,setBillQty] = useState<string[]>([]);
   const [confirmInvoiceOrder, setConfirmInvoiceOrder] = useState<SalesOrderDetail | null>(null);
 
   // Master data for lookups
@@ -251,7 +252,7 @@ export default function SalesOrderModule({
 
   useEffect(()=>{if(route!=='LIST')return;let active=true;setMonthly(undefined);setMonthlyLoading(true);call<MonthlyTransactionRow[]>({action:'monthly',year}).then(data=>{if(active)setMonthly(data);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setMonthlyLoading(false);});return()=>{active=false;};},[route,year,refresh]);
   useEffect(() => {
-    if (route !== 'LIST'||month===null) return;
+    if (route !== 'LIST'||(month===null && status!=='BACKORDER')) return;
     let current = true;
     setLoading(true);
     call<SalesOrderSummary[]>({ action: 'list', page, search, status,filters:listFilters })
@@ -701,7 +702,7 @@ export default function SalesOrderModule({
         r.invoiceNumber ? (
           <StatusBadge status="INVOICED" />
         ) : (
-          <StatusBadge status="PENDING" tone="neutral" />
+          <StatusBadge status={r.pendingLines ? r.pendingLines+' pending lines' : 'PENDING'} tone="neutral" />
         ),
     },
     {
@@ -733,7 +734,7 @@ export default function SalesOrderModule({
                 danger: next === 'CANCELLED',
                 icon: next === 'CANCELLED' ? <XCircle size={14} /> : <CheckCircle2 size={14} />,
                 onClick: () => {
-                  if (next === 'CANCELLED') {
+                  if (next === 'CANCELLED' || next === 'INVOICED') {
                     open(r.id);
                     return;
                   }
@@ -803,19 +804,21 @@ export default function SalesOrderModule({
               active={status}
               onChange={(next) => {
                 setPage(1);
+                if (next==='BACKORDER') chooseMonth(null);
                 setStatus(next);
               }}
               items={[
                 { key: '', label: 'All' },
                 { key: 'DRAFT', label: 'Draft' },
                 { key: 'CONFIRMED', label: 'Confirmed' },
+                { key: 'BACKORDER', label: 'Backorders' },
                 { key: 'INVOICED', label: 'Invoiced' },
                 { key: 'CANCELLED', label: 'Cancelled' },
               ]}
             />
 
-            <MonthlyTransactionOverview year={year} month={month} onYear={y=>{setYear(y);chooseMonth(null);}} onMonth={chooseMonth} rows={monthly} status={status} refresh={()=>setRefresh(v=>v+1)} loading={monthlyLoading}/>
-            {month===null?<ErrorState message={error}/>:<>
+            {status==='BACKORDER'?<p>Confirmed orders with outstanding quantities. Open an order to bill all or part of the balance.</p>:<MonthlyTransactionOverview year={year} month={month} onYear={y=>{setYear(y);chooseMonth(null);}} onMonth={chooseMonth} rows={monthly} status={status} refresh={()=>setRefresh(v=>v+1)} loading={monthlyLoading}/>}
+            {month===null && status!=='BACKORDER'?<ErrorState message={error}/>:<>
             <FilterBar>
               <FormField label="Search order or customer">
                 <Input
@@ -914,7 +917,7 @@ export default function SalesOrderModule({
             <Pagination
               page={page}
               hasNext={rows.length >= 25}
-              totalItems={monthly?.find(r=>r.month===month)?monthlyCount(monthly.find(r=>r.month===month)!,status):undefined}
+              totalItems={status!=='BACKORDER' && monthly?.find(r=>r.month===month)?monthlyCount(monthly.find(r=>r.month===month)!,status):undefined}
               onPageChange={setPage}
             />
             </>}
@@ -1313,7 +1316,7 @@ export default function SalesOrderModule({
         const savedTotalWeight = formatTotalWeight(details.lines);
         const firstEvent = details.history[0];
         const lastEvent = details.history[details.history.length - 1];
-        const hasInvoiceTotals = details.invoiceGrandTotal !== null && details.invoiceGrandTotal !== undefined;
+        const hasInvoiceTotals = (details.linkedInvoices?.length??0)<=1 && details.invoiceGrandTotal !== null && details.invoiceGrandTotal !== undefined;
         return (
           <PageLayout>
             <PageHeader
@@ -1346,7 +1349,7 @@ export default function SalesOrderModule({
                     </Button>
                   )}
                   {actions[details.status]
-                    ?.filter(([next]) => (!orderEntryOnly || next === 'CONFIRMED') && canAdvance(next))
+                    ?.filter(([next]) => !(next==='CANCELLED' && details.linkedInvoices?.length) && (!orderEntryOnly || next === 'CONFIRMED') && canAdvance(next))
                     .map(([next, label]) => (
                       <Button
                         key={next}
@@ -1359,6 +1362,8 @@ export default function SalesOrderModule({
                             return;
                           }
                           if (next === 'INVOICED') {
+                            setError('');
+                            setBillQty(details.lines.map((_,i)=>String(details.fulfillment?.lines[i]?.pending??0)));
                             setConfirmInvoiceOrder(details);
                             return;
                           }
@@ -1462,7 +1467,12 @@ export default function SalesOrderModule({
                 {key:'invoiced',header:'Invoiced',align:'right',render:l=>l.invoiced??'—'},
                 {key:'pending',header:'Pending',align:'right',render:l=>l.pending??'—'}
               ]}/>
-              <p style={{fontSize:12,color:'var(--sv-text-secondary)',marginBottom:0}}>Read-only fulfillment tracking. Existing full invoice workflow remains active; partial posting is not enabled yet.</p>
+              {details.linkedInvoices?.map(i=><div key={i.id} className="sv-page-actions">
+                <strong>{i.invoiceNumber}</strong> {i.status}
+                {i.status==='POSTED' && onCreateReturn && (!details.invoiceId || i.id!==details.invoiceId) &&
+                  <Button onClick={()=>onCreateReturn(i.id)}>Create Sales Return</Button>}
+              </div>)}
+              <p style={{fontSize:12,color:'var(--sv-text-secondary)',marginBottom:0}}>Rates and discounts use saved order values. Freight is charged once on the first invoice.</p>
             </PageSection>}
 
             <TransactionLayout
@@ -1656,27 +1666,44 @@ export default function SalesOrderModule({
               />
             </PageSection>
 
-            <ConfirmationDialog
-              open={Boolean(confirmInvoiceOrder)}
-              title="Convert to Invoice"
-              message={`Convert order ${confirmInvoiceOrder?.reference} to a credit sales invoice? This will deduct inventory and update customer ledger.`}
-              confirmLabel="Convert to Invoice"
-              busy={busy}
-              onCancel={() => setConfirmInvoiceOrder(null)}
-              onConfirm={() => {
-                if (!confirmInvoiceOrder) return;
-                void perform(async () => {
+            {confirmInvoiceOrder && <Modal open title={'Invoice · '+confirmInvoiceOrder.reference}
+              maxWidth={820} onClose={()=>{if(!busy)setConfirmInvoiceOrder(null);}}>
+              <p>Posting deducts warehouse stock and updates the customer ledger.
+                {confirmInvoiceOrder.status==='DRAFT'?' Confirm the order first to split billing.':' Enter zero to leave a line pending.'}</p>
+              <ErrorState message={error}/>
+              <form onSubmit={event=>{
+                event.preventDefault();
+                if (busy) return;
+                void perform(async()=>{
                   const updated = await call<SalesOrderDetail>({
-                    action: 'advance',
-                    id: confirmInvoiceOrder.id,
-                    status: 'INVOICED',
+                    action:'advance', id:confirmInvoiceOrder.id, status:'INVOICED',
+                    selection:{expectedCount:confirmInvoiceOrder.fulfillment?.invoiceCount??0, quantities:billQty.map(Number)}
                   });
                   setDetails(updated);
                   setConfirmInvoiceOrder(null);
-                  setToast(`Credit invoice ${updated.invoiceNumber ?? ''} posted.`);
+                  setRefresh(v=>v+1);
+                  const invoices=updated.linkedInvoices??[];
+                  setToast('Credit invoice '+(invoices[invoices.length-1]?.invoiceNumber??'')+' posted.');
                 });
-              }}
-            />
+              }}>
+                <div style={{maxHeight:'50vh',overflow:'auto'}}>
+                  {confirmInvoiceOrder.lines.map((line,i)=>{
+                    const pending=confirmInvoiceOrder.fulfillment?.lines[i]?.pending??0;
+                    return <label key={i} style={{display:'grid',gridTemplateColumns:'1fr 120px',alignItems:'center',gap:12,padding:'10px 0'}}>
+                      <span><strong>{line.productName||line.productCode}</strong><br/>
+                        {currency.format((line.pricePaise??0)/100)} / {line.uom} · Pending {pending}</span>
+                      <Input aria-label={'Invoice quantity '+line.productCode} type="number" required min={0} max={pending}
+                        step="any" disabled={!pending||busy||confirmInvoiceOrder.status==='DRAFT'} value={billQty[i]}
+                        onChange={e=>{const value=e.target.value;setBillQty(prev=>prev.map((q,j)=>i===j?value:q));}}/>
+                    </label>;
+                  })}
+                </div>
+                <div className="sv-page-actions">
+                  <Button type="button" disabled={busy} onClick={()=>setConfirmInvoiceOrder(null)}>Cancel</Button>
+                  <Button type="submit" variant="primary" disabled={busy||!billQty.some(q=>Number(q)>0)}>Post Credit Invoice</Button>
+                </div>
+              </form>
+            </Modal>}
           </PageLayout>
         );
       })()}

@@ -14,6 +14,9 @@ const orderColumns = `
 
 const summary = `
   SELECT ${orderColumns}, c.customerCode AS retailerCode, c.name AS retailerName, i.invoiceNumber,
+    CASE WHEN o.status='CONFIRMED' THEN (SELECT COUNT(*) FROM SalesOrderLine l WHERE l.orderId=o.id
+      AND ROUND(l.quantity-COALESCE((SELECT SUM(a.quantity) FROM SalesOrderInvoiceAllocation a
+        WHERE a.orderId=o.id AND a.orderLinePosition=l.position),0),6)>0) END AS pendingLines,
     (SELECT b.name FROM Branch b WHERE b.id=o.branchId AND b.shopId=o.shopId) AS branchName
   FROM SalesOrder o JOIN Customer c ON c.id = o.customerId
   LEFT JOIN SalesInvoice i ON i.id = o.invoiceId AND i.shopId=o.shopId AND i.branchId=o.branchId
@@ -35,11 +38,11 @@ function scopeBindings(shopId: string, scope: SalesOrderScope) {
 export class SalesOrderRepository {
   list(shopId: string, search: string, page: number, status: string, scope: SalesOrderScope = {}, filters:SalesListFilters={}): SalesOrderSummary[] {
     return getDatabaseConnection().prepare(`${summary}
-      WHERE o.shopId = ? AND ${withinScope} AND (? = '' OR o.status = ? OR (?='INVOICED' AND o.status IN ('DISPATCHED','CLOSED')))
+      WHERE o.shopId = ? AND ${withinScope} AND (? = '' OR (?='BACKORDER' AND o.status='CONFIRMED' AND o.invoiceId IS NULL) OR o.status = ? OR (?='INVOICED' AND o.status IN ('DISPATCHED','CLOSED')))
         AND (?='' OR o.orderDate>=?) AND (?='' OR o.orderDate<=?) AND (?='' OR c.customerCode=?) AND (?='' OR instr(lower(COALESCE(o.salesperson,'')),lower(?)))
         AND (instr(lower(o.reference), ?) OR instr(lower(c.name), ?) OR instr(lower(c.customerCode), ?))
       ORDER BY o.createdAt DESC, o.rowid DESC LIMIT 25 OFFSET ?
-    `).all(shopId, ...scopeBindings(shopId, scope), status, status, status, filters.dateFrom??'',filters.dateFrom??'',filters.dateTo??'',filters.dateTo??'',filters.customerCode??'',filters.customerCode??'',filters.salesperson??'',filters.salesperson??'',search, search, search, (page - 1) * 25) as SalesOrderSummary[];
+    `).all(shopId, ...scopeBindings(shopId, scope), status, status, status, status, filters.dateFrom??'',filters.dateFrom??'',filters.dateTo??'',filters.dateTo??'',filters.customerCode??'',filters.customerCode??'',filters.salesperson??'',filters.salesperson??'',search, search, search, (page - 1) * 25) as SalesOrderSummary[];
   }
 
   monthly(shopId:string,year:number,scope:SalesOrderScope={}){
@@ -119,6 +122,37 @@ export class SalesOrderRepository {
     `).get(id,shopId) as {id:string;status:string}|undefined : undefined;
     const billedLines = linked?.status==='POSTED' ? db.prepare('SELECT productId,unitId,transactionQuantity AS quantity FROM SalesInvoiceLine WHERE salesInvoiceId=?').all(linked.id) as FulfillmentInvoiceLine[] : [];
     order.fulfillment=deriveLegacyFulfillment(fulfillmentLines,billedLines,linked?.status??null,order.status,!!order.invoiceId);
+    const links = db.prepare(`
+      SELECT i.id,i.invoiceNumber,i.status FROM SalesOrderInvoiceLink k
+      JOIN SalesOrder o ON o.id=k.orderId JOIN SalesInvoice i ON i.id=k.invoiceId
+      WHERE o.id=? AND i.shopId=o.shopId AND i.customerId=o.customerId
+      AND i.branchId=o.branchId AND i.stockLocationId=o.stockLocationId ORDER BY k.rowid
+    `).all(id) as NonNullable<SalesOrderDetail['linkedInvoices']>;
+    order.linkedInvoices = links;
+    const allocated = db.prepare(`
+      SELECT a.orderLinePosition AS position,a.invoiceId,a.quantity
+      FROM SalesOrderInvoiceAllocation a WHERE a.orderId=?
+    `).all(id) as {position:number;invoiceId:string;quantity:number}[];
+    if (allocated.length) {
+      const totals = new Map<number,number>();
+      const active = new Set(links.filter(i=>i.status==='POSTED').map(i=>i.id));
+      const billed = new Set(allocated.map(a=>a.invoiceId));
+      let review = links.length!==active.size || active.size!==billed.size;
+      for (const a of allocated) {
+        if (!active.has(a.invoiceId)) review=true;
+        totals.set(a.position,(totals.get(a.position)??0)+a.quantity);
+      }
+      const lines = fulfillmentLines.map(l=>{
+        const invoiced = Number((totals.get(l.position)??0).toFixed(6));
+        const pending = Number((l.quantity-invoiced).toFixed(6));
+        if (pending<0) review=true;
+        return {position:l.position,ordered:l.quantity,invoiced,pending};
+      });
+      const full = lines.every(l=>l.pending===0);
+      if (full ? !['INVOICED','DISPATCHED','CLOSED'].includes(order.status) : order.status!=='CONFIRMED') review=true;
+      order.fulfillment = {invoiceCount:links.length,state:review?'REVIEW':full?'FULL':'PARTIAL',
+        lines:review?lines.map(l=>({...l,invoiced:null,pending:null})):lines};
+    }
     return order;
   }
 

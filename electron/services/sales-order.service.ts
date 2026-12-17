@@ -1,3 +1,5 @@
+import { planOrderInvoice } from '../../shared/models/invoice-selection';
+import type { InvoiceSelection } from '../../shared/models/sales-order';
 import { calculateLineWeight } from '../../shared/models/weight';
 import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import { randomUUID } from 'crypto';
@@ -75,6 +77,11 @@ export class SalesOrderService {
   }
 
   preview(input: SalesOrderInput, existingId?: string, pricingDate = input.orderDate, scope: SalesOrderScope = {}, requireFullStock = false) {
+    return this.quote(input, existingId, pricingDate, scope, requireFullStock);
+  }
+
+  private quote(input: SalesOrderInput, existingId: string | undefined, pricingDate: string,
+      scope: SalesOrderScope, requireFullStock: boolean, savedRates?: number[]) {
     const shopId = this.shopId();
     inventoryWriteBranchId(shopId, scope.branchScope);
     const existingOrder = existingId ? this.orders.get(shopId, existingId, scope) : undefined;
@@ -136,9 +143,10 @@ export class SalesOrderService {
           ? inventoryTx.currentSellableStock(shopId, product.id, stockLocationId)
           : 0;
         if (requireFullStock && product.trackInventory && required - available > 1e-6) throw new Error(`Insufficient stock. Available base quantity: ${available}.`);
-        const resolved = this.pricing.resolvePrice({ shopId, customerId: customer.id, productId: product.id,
-          uomId: unit.id, draftDate: pricingDate });
-        const pricePaise = Math.round(resolved.sellingPrice * 100);
+        const pricePaise = savedRates ? savedRates[index] : Math.round(this.pricing.resolvePrice({
+          shopId, customerId: customer.id, productId: product.id, uomId: unit.id, draftDate: pricingDate
+        }).sellingPrice * 100);
+        if (!Number.isSafeInteger(pricePaise) || pricePaise < 0) throw Error('Invalid saved order rate.');
         if (line.uploadedRate !== undefined && (!Number.isFinite(line.uploadedRate) || line.uploadedRate < 0 ||
             Math.abs(line.uploadedRate - pricePaise / 100) > 1e-8)) throw new Error('Selling rate differs from the configured price.');
         const rawDiscPct = line.discountPercent ?? input.retailerDiscountPercent ?? customer.defaultDiscountPercent ?? 0;
@@ -234,7 +242,7 @@ export class SalesOrderService {
     }).immediate();
   }
 
-  advance(id: string, status: SalesOrderStatus, actor = 'Desktop', reason?: string, actorUserId?: string, scope: SalesOrderScope = {}) {
+  advance(id: string, status: SalesOrderStatus, actor = 'Desktop', reason?: string, actorUserId?: string, scope: SalesOrderScope = {}, selection?: InvoiceSelection) {
     return getDatabaseConnection().transaction(() => {
       inventoryWriteBranchId(this.shopId(), scope.branchScope);
       const order = this.get(id, scope);
@@ -243,12 +251,17 @@ export class SalesOrderService {
       if (status === 'CANCELLED' && (!cancellationReason || cancellationReason.length > 500)) {
         throw new Error('Enter a cancellation reason of up to 500 characters.');
       }
+      if (order.fulfillment?.state==='REVIEW' || (status==='CANCELLED' && order.linkedInvoices?.length))
+        throw Error('Reconcile linked invoices before changing this order.');
       let invoiceId = order.invoiceId;
       const sales = new SalesService(scope.branchScope);
       if (status === 'CONFIRMED') this.preview(order, id, order.orderDate, scope);
       if (status === 'INVOICED') {
         const date = new Date().toISOString().slice(0, 10);
-        const preview = this.preview(order, id, date, scope, true);
+        const plan = planOrderInvoice(order, selection);
+        const preview = this.quote({...order, lines:plan.lines, freightAmount:plan.freightAmount}, id, date,
+          scope, true, plan.lines.map(l=>l.pricePaise ?? NaN));
+        const lineIds: string[] = [];
         const draft = sales.createDraftForPOS(preview.shopId, preview.customer.id, undefined, preview.stockLocationId);
         const due = new Date(date);
         due.setUTCDate(due.getUTCDate() + preview.customer.paymentTermsDays);
@@ -257,13 +270,31 @@ export class SalesOrderService {
           invoiceDiscountType: 'NONE', invoiceDiscountValue: 0, placeOfSupply: preview.placeOfSupply,
           freightAmount: preview.freightAmount,
           notes: `Order ${order.reference}${order.notes ? '\n' + order.notes : ''}`, lines: preview.cart,
-        }, preview.lines.map((line, index) => ({
+        }, preview.lines.map(line => ({
           extraDiscountAmount: line.extraDiscountAmount,
-          weight: order.lines[index].weight,
-          weightUnit: order.lines[index].weightUnit,
-        })));
+          weight: line.weight,
+          weightUnit: line.weightUnit,
+        })), lineIds);
         const payments = updated.cart.grandTotal > 0 ? [{ paymentMode: 'CREDIT', amount: updated.cart.grandTotal }] : [];
-        invoiceId = sales.postSale(draft.id, payments, updated.version).invoice.id;
+        if (lineIds.length !== plan.lines.length) throw Error('Invoice lines changed.');
+        const positions = new Map(lineIds.map((key,i)=>[key,plan.positions[i]] as const));
+        const posted = sales.postSale(draft.id, payments, updated.version, undefined, {id, positions}).invoice;
+        const db = getDatabaseConnection();
+        if (plan.complete) {
+          // The existing invoiceId trigger creates the final link.
+          this.orders.advance(id, 'INVOICED', posted.id, actor, null, actorUserId);
+        } else {
+          db.prepare("INSERT INTO SalesOrderInvoiceLink(orderId,invoiceId,source) VALUES (?,?,'FULFILLMENT')").run(id,posted.id);
+          db.prepare("UPDATE SalesOrder SET modifiedByUserId=COALESCE(?,modifiedByUserId) WHERE id=?").run(actorUserId??null,id);
+          db.prepare("INSERT INTO SalesOrderEvent(orderId,status,actor,reason) VALUES (?,'CONFIRMED',?,?)")
+            .run(id,actor,'Partial invoice '+posted.invoiceNumber);
+        }
+        const allocate = db.prepare(`INSERT INTO SalesOrderInvoiceAllocation
+          (orderId,orderLinePosition,invoiceId,invoiceLineId,quantity) VALUES (?,?,?,?,?)`);
+        plan.lines.forEach((l,i)=>allocate.run(id,plan.positions[i],posted.id,lineIds[i],l.quantity));
+        const result = this.get(id,scope);
+        if (result.fulfillment?.state !== (plan.complete?'FULL':'PARTIAL')) throw Error('Fulfillment mismatch.');
+        return result;
       }
       if (status === 'DISPATCHED' && (!invoiceId || sales.getDraft(invoiceId).invoice.status !== 'POSTED')) {
         throw new Error('Dispatch requires a posted invoice.');

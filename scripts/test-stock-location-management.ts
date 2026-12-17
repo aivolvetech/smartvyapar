@@ -260,6 +260,32 @@ async function main() {
     eq(txA.currentStock(shop.id, prod.id, branchAGodown2.id), 200, 'Selected godown untouched');
     salesOrderSvc.advance(backorder.id, 'CANCELLED', admin.username, 'Backorder regression cleanup', admin.userId, scope);
 
+    // Keep the downstream stock and ledger fixtures unchanged.
+    upgradedDb.exec('SAVEPOINT split_invoice_test');
+    try {
+      const split = salesOrderSvc.save({...backorderInput, reference:'SO-SPLIT',
+        lines:[{...backorderInput.lines[0],quantity:10}]},undefined,admin.userId,admin.username,scope);
+      salesOrderSvc.advance(split.id,'CONFIRMED',admin.username,undefined,admin.userId,scope);
+      const bill = (quantity:number,expectedCount:number) => salesOrderSvc.advance(split.id,'INVOICED',
+        admin.username,undefined,admin.userId,scope,{expectedCount,quantities:[quantity]});
+      const first = bill(4,0);
+      eq(first.fulfillment?.lines[0].pending,6,'Remaining after first invoice');
+      eq(first.status,'CONFIRMED','Partial order stays open');
+      check(salesOrderSvc.list('',1,'BACKORDER',scope).some(o=>o.id===split.id),'Partial order in backorders');
+      assert.throws(()=>bill(4,0),/Order changed/);
+      assert.throws(()=>bill(7,1),/pending balance/);
+      assert.throws(()=>salesOrderSvc.advance(split.id,'CANCELLED',admin.username,'test',admin.userId,scope),/Reconcile/);
+      eq(txA.currentStock(shop.id,prod.id,branchAGodown2.id),196,'Rejected operations preserve stock');
+      const last = bill(6,1);
+      eq(last.status,'INVOICED','Final invoice closes order');
+      eq(last.fulfillment?.invoiceCount,2,'Both invoices linked');
+      eq(last.fulfillment?.lines[0].pending,0,'No balance left');
+      eq(txA.currentStock(shop.id,prod.id,branchAGodown2.id),190,'Only selected quantities deducted');
+      check(!salesOrderSvc.list('',1,'BACKORDER',scope).some(o=>o.id===split.id),'Completed order leaves backorders');
+    } finally {
+      upgradedDb.exec('ROLLBACK TO split_invoice_test; RELEASE split_invoice_test');
+    }
+
     branchContextService.selectLocation(1, branchAGodown1.id);
     const salesScope = branchContextService.requireInventoryScope(1, true);
     assert.throws(() => salesOrderSvc.get(backorder.id, { branchScope: salesScope }), /Sales order was not found/);

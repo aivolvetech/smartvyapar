@@ -39,7 +39,7 @@ export function registerSalesIpc() {
         case 'save':
           return { success: true, data: orders.save(request.input, request.id, user.userId, user.username, scope) };
         case 'advance':
-          return { success: true, data: orders.advance(request.id, request.status, user.username, request.reason, user.userId, scope) };
+          return { success: true, data: orders.advance(request.id, request.status, user.username, request.reason, user.userId, scope, request.selection) };
         default:
           throw new Error('Unknown sales order action.');
       }

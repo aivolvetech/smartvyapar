@@ -49,6 +49,7 @@ export interface SalesOrderLine extends SalesOrderLineInput, LineWeight {
 }
 
 export interface SalesOrderSummary {
+  pendingLines?: number;
   id: string;
   branchId?: string;
   branchName?: string | null;
@@ -71,6 +72,7 @@ export interface SalesOrderDetailLine extends SalesOrderLineInput, LineWeight {
 }
 
 export interface SalesOrderDetail extends SalesOrderSummary {
+  linkedInvoices?: {id:string; invoiceNumber:string; status:string}[];
   fulfillment?: import('./order-fulfillment').FulfillmentSummary;
   deliveryDate?: string;
   salesperson?: string;
@@ -109,7 +111,9 @@ export type SalesOrderRequest =
   | { action: 'preview'; input: SalesOrderInput; id?: string }
   | { action: 'quickCsv'; csv:string; input:SalesOrderInput; id?:string }
   | { action: 'save'; input: SalesOrderInput; id?: string }
-  | { action: 'advance'; id: string; status: SalesOrderStatus; reason?: string };
+  | { action: 'advance'; id: string; status: SalesOrderStatus; reason?: string; selection?: InvoiceSelection };
+
+export interface InvoiceSelection { expectedCount:number; quantities:number[] }
 
 /** Read-only quick entry resolution. No order is persisted by this request. */
 export interface QuickSalesCsvRow {
