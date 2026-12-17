@@ -252,6 +252,7 @@ async function main() {
     eq(salesOrderSvc.advance(backorder.id, 'CONFIRMED', admin.username, undefined, admin.userId, scope).status, 'CONFIRMED', 'Backorder can be confirmed');
     assert.throws(() => salesOrderSvc.advance(backorder.id, 'INVOICED', admin.username, undefined, admin.userId, scope), /Insufficient stock/);
     passedAssertions++;
+    eq(salesOrderSvc.availableToBill(backorder.id,scope).quantities[0],200,'Auto-fill caps demand at selected warehouse stock');
     const afterBlocked = salesOrderSvc.get(backorder.id, scope);
     eq(afterBlocked.status, 'CONFIRMED', 'Failed full billing preserves confirmed order');
     eq(afterBlocked.invoiceId, null, 'Failed billing creates no linked invoice');
@@ -276,6 +277,39 @@ async function main() {
       assert.throws(()=>bill(7,1),/pending balance/);
       assert.throws(()=>salesOrderSvc.advance(split.id,'CANCELLED',admin.username,'test',admin.userId,scope),/Reconcile/);
       eq(txA.currentStock(shop.id,prod.id,branchAGodown2.id),196,'Rejected operations preserve stock');
+      eq(salesOrderSvc.availableToBill(split.id,scope).quantities[0],6,'Auto-fill excludes billed units');
+      upgradedDb.exec('SAVEPOINT return_and_close');
+      try {
+        const source = new SalesService(scope.branchScope).getDraft(first.linkedInvoices![0].id);
+        const returns = new SalesReturnService(scope.branchScope);
+        const draft = returns.saveDraft(shop.id,admin.username,{
+          salesInvoiceId:source.invoice.id, stockLocationId:branchAReturn.id,
+          returnDate:source.invoice.invoiceDate.slice(0,10),reason:'Return two',notes:'',
+          refundMode:'ADJUST_OUTSTANDING',
+          lines:[{salesInvoiceLineId:source.lines[0].id,returnedQty:2,itemCondition:'DAMAGED'}],
+        });
+        const line = ()=>salesOrderSvc.get(split.id,scope).fulfillment!.lines[0];
+        eq(line().net,4,'Draft does not count');
+        const posted=returns.post(shop.id,admin.username,draft.id,draft.version);
+        eq(line().returned,2,'Posted returns linked to partial invoice');
+        eq(line().net,2,'Net fulfilled excludes returns');
+        eq(line().pending,6,'No replacement or automatic rebilling');
+        returns.cancel(shop.id,admin.username,posted.id,'Reversal test',posted.version);
+        eq(line().net,4,'Return cancellation restores net quantity');
+        const close=(reason:string,history=1)=>salesOrderSvc.advance(split.id,'CANCELLED',admin.username,
+          reason,admin.userId,scope,undefined,{active:1,history});
+        assert.throws(()=>close(' '),/cancellation reason/);
+        assert.throws(()=>close('Changed',2),/Order changed/);
+        eq(close('No more required').fulfillment?.state,'PARTIAL_CLOSED','Close only outstanding balance');
+        eq(line().cancelled,6,'Cancelled quantity preserved');
+        eq(line().pending,0,'Closed balance cannot be billed');
+        eq(line().invoiced,4,'Original invoice stays posted');
+        eq(txA.currentStock(shop.id,prod.id,branchAGodown2.id),196,'Closing balance does not change stock');
+        assert.throws(()=>bill(6,1),/Invalid order status/);
+        check(!salesOrderSvc.list('',1,'BACKORDER',scope).some(o=>o.id===split.id),'Closed balance leaves backorders');
+      } finally {
+        upgradedDb.exec('ROLLBACK TO return_and_close; RELEASE return_and_close');
+      }
       const last = bill(6,1);
       eq(last.status,'INVOICED','Final invoice closes order');
       eq(last.fulfillment?.invoiceCount,2,'Both invoices linked');

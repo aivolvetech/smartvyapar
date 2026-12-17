@@ -24,13 +24,15 @@
   position:sticky; bottom:0; z-index:3; padding:14px 16px; background:white;
   border-top:1px solid #dce3ed; box-shadow:0 -4px 12px #14284608;
 }
-.sv-fulfill-metrics { grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:4px 0 16px; }
+.sv-fulfill-metrics { grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:12px; margin:4px 0 16px; }
 .sv-fulfill-metrics > div {
   --accent:#194eac; display:flex; align-items:center; gap:14px; padding:16px;
   border:1px solid #dce3ed; border-radius:9px; color:#475569; font-size:13px;
 }
 .sv-fulfill-metrics > div:nth-child(2) { --accent:#007c70; }
-.sv-fulfill-metrics > div:nth-child(3) { --accent:#a45d00; }
+.sv-fulfill-metrics > div:nth-child(3) { --accent:#974b22; }
+.sv-fulfill-metrics > div:nth-child(4) { --accent:#007c70; }
+.sv-fulfill-metrics > div:nth-child(5) { --accent:#a45d00; }
 .sv-fulfill-metrics svg { color:var(--accent); flex-shrink:0; }
 .sv-fulfill-metrics strong { display:block; color:var(--accent); font-size:19px; font-variant-numeric:tabular-nums; margin-top:4px; overflow-wrap:anywhere; }
 .sv-fulfill-progress { margin:12px 0 18px; color:#006c61; }

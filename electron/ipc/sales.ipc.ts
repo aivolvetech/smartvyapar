@@ -1,3 +1,4 @@
+import { featureAccessAllowed } from '../services/feature-control.service';
 import { branchContextService } from '../services/branch-context.service';
 import { orderAccessScope } from '../services/live-access.service';
 import { handleBusinessIpc, isTrustedSender } from './security';
@@ -21,7 +22,7 @@ export function registerSalesIpc() {
     try {
       const user = getDmsSession(event.sender.id).user;
       if (!user) throw new Error('Sign in to continue.');
-      const scope = { ...orderAccessScope(user, !['list','get','monthly'].includes(request.action)), branchScope: branchContextService.requireInventoryScope(event.sender.id, !['list', 'get','monthly'].includes(request.action)) };
+      const scope = { canViewReturns:featureAccessAllowed(user,'salesReturns.view'), ...orderAccessScope(user, !['list','get','monthly'].includes(request.action)), branchScope: branchContextService.requireInventoryScope(event.sender.id, !['list', 'get','monthly'].includes(request.action)) };
       switch (request.action) {
         case 'list': {
           if (!Number.isSafeInteger(request.page) || request.page < 1 || request.page > 100000) throw new Error('Invalid page.');
@@ -33,13 +34,19 @@ export function registerSalesIpc() {
         case 'quickCsv':
           return {success:true,data:orders.quickCsv(request.csv,request.input,request.id,scope)};
         case 'preview': {
+          if(request.fillAvailable) {
+            if(!request.id || !featureAccessAllowed(user,'salesOrders.post')) throw Error('Invoice posting access required.');
+            return {success:true,data:orders.availableToBill(request.id,scope)};
+          }
           const { totalPaise, lines, calculated } = orders.preview(request.input, request.id, request.input.orderDate, scope);
           return { success: true, data: { totalPaise, lines, calculated } };
         }
         case 'save':
           return { success: true, data: orders.save(request.input, request.id, user.userId, user.username, scope) };
         case 'advance':
-          return { success: true, data: orders.advance(request.id, request.status, user.username, request.reason, user.userId, scope, request.selection) };
+          if(request.closeBalance!==undefined && !featureAccessAllowed(user,'salesOrders.cancel'))
+            throw Error('Order cancellation access required.');
+          return { success: true, data: orders.advance(request.id, request.status, user.username, request.reason, user.userId, scope, request.selection, request.closeBalance) };
         default:
           throw new Error('Unknown sales order action.');
       }

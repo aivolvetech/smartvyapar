@@ -169,6 +169,7 @@ export default function SalesOrderModule({
   const [toast, setToast] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [cancellationReason, setCancellationReason] = useState('');
+  const [stockNotice,setStockNotice]=useState('');
   const [billQty,setBillQty] = useState<string[]>([]);
   const [confirmInvoiceOrder, setConfirmInvoiceOrder] = useState<SalesOrderDetail | null>(null);
 
@@ -700,7 +701,9 @@ export default function SalesOrderModule({
       key: 'invoiceNumber',
       header: 'Invoice Status',
       render: (r) =>
-        r.invoiceNumber ? (
+        r.status==='CLOSED' && !r.invoiceId ? (
+          <StatusBadge status="Partially fulfilled & closed" tone="neutral"/>
+        ) : r.invoiceNumber ? (
           <StatusBadge status="INVOICED" />
         ) : (
           <StatusBadge status={r.pendingLines ? r.pendingLines+' pending lines' : 'PENDING'} tone="neutral" />
@@ -1318,6 +1321,7 @@ export default function SalesOrderModule({
         const firstEvent = details.history[0];
         const lastEvent = details.history[details.history.length - 1];
         const linked = (details.linkedInvoices ?? []).filter(i=>i.status==='POSTED');
+        const partial = details.fulfillment?.state==='PARTIAL' && details.status==='CONFIRMED';
         const invoiceLink = (id:string, number:string) => onInvoices
           ? <button type="button" className="sv-link-btn" onClick={()=>onInvoices(id)}>{number}</button>
           : <strong>{number}</strong>;
@@ -1358,7 +1362,7 @@ export default function SalesOrderModule({
                     </Button>
                   )}
                   {actions[details.status]
-                    ?.filter(([next]) => !(next==='CANCELLED' && linked.length) && (!orderEntryOnly || next === 'CONFIRMED') && canAdvance(next))
+                    ?.filter(([next]) => !(next==='CANCELLED' && linked.length && !partial) && (!orderEntryOnly || next === 'CONFIRMED') && canAdvance(next))
                     .map(([next, label]) => (
                       <Button
                         key={next}
@@ -1372,6 +1376,7 @@ export default function SalesOrderModule({
                           }
                           if (next === 'INVOICED') {
                             setError('');
+                            setStockNotice('');
                             setBillQty(details.lines.map((_,i)=>String(details.fulfillment?.lines[i]?.pending??0)));
                             setConfirmInvoiceOrder(details);
                             return;
@@ -1382,7 +1387,7 @@ export default function SalesOrderModule({
                           });
                         }}
                       >
-                        {label}
+                        {next==='CANCELLED' && partial ? 'Cancel Remaining Qty' : label}
                       </Button>
                     ))}
                 </>
@@ -1443,35 +1448,43 @@ export default function SalesOrderModule({
 
             {details.fulfillment && (() => {
               const facts = details.fulfillment;
-              const groups = new Map<string, { ordered:number; billed:number; pending:number }>();
+              const groups = new Map<string, { ordered:number; billed:number; pending:number; returned:number; net:number; cancelled:number; unknown:boolean }>();
               for (const line of facts.lines) {
                 const unit = details.lines[line.position]?.uom || 'Units';
-                const group = groups.get(unit) ?? {ordered:0,billed:0,pending:0};
+                const group = groups.get(unit) ?? {ordered:0,billed:0,pending:0,returned:0,net:0,cancelled:0,unknown:false};
                 group.ordered += line.ordered;
                 group.billed += line.invoiced ?? 0;
                 group.pending += line.pending ?? 0;
+                group.returned += line.returned ?? 0;
+                group.net += line.net ?? 0;
+                group.cancelled += line.cancelled ?? 0;
+                group.unknown ||= line.net==null;
                 groups.set(unit,group);
               }
               const totals = Array.from(groups);
               const qty = (n:number) => n.toLocaleString('en-IN',{maximumFractionDigits:6});
-              const metric = (key:'ordered'|'billed'|'pending') =>
+              const metric = (key:'ordered'|'billed'|'pending'|'returned'|'net'|'cancelled') =>
                 facts.state==='REVIEW' && key!=='ordered' ? '—' :
-                totals.map(([unit,g])=><span style={{display:"block"}} key={unit}>{qty(g[key])} {unit}</span>);
-              const labels = {FULL:'Fully invoiced',PARTIAL:'Partially invoiced',UNBILLED:'Not invoiced',REVIEW:'Review required',CANCELLED:'Cancelled'};
+                totals.map(([unit,g])=><span style={{display:"block"}} key={unit}>{g.unknown && (key==='net'||key==='returned')?'Review':qty(g[key])} {unit}</span>);
+              const labels = {PARTIAL_CLOSED:'Partially fulfilled & closed',FULL:'Fully invoiced',PARTIAL:'Partially invoiced',UNBILLED:'Not invoiced',REVIEW:'Review required',CANCELLED:'Cancelled'};
               return <>
               <PageSection title="Order Fulfillment" actions={<StatusBadge status={labels[facts.state]}
                 tone={facts.state==='FULL'?'success':facts.state==='REVIEW'||facts.state==='PARTIAL'?'warning':'neutral'}/>}>
                 <div className="sv-fulfill-metrics">
                   <div><Package/><div>Ordered<strong>{metric('ordered')}</strong></div></div>
                   <div><FileCheck/><div>Invoiced<strong>{metric('billed')}</strong></div></div>
-                  <div><Hourglass/><div>Pending<strong>{metric('pending')}</strong></div></div>
+                  <div><RefreshCw/><div>Returned<strong>{metric('returned')}</strong></div></div>
+                  <div><CheckCircle2/><div>Net Fulfilled<strong>{metric('net')}</strong></div></div>
+                  <div><Hourglass/><div>Pending Billing<strong>{metric('pending')}</strong></div></div>
+                  {facts.state==='PARTIAL_CLOSED' && <div><XCircle/><div>Cancelled<strong>{metric('cancelled')}</strong></div></div>}
                   <div><Link2/><div>Active Invoices<strong>{facts.invoiceCount}</strong></div></div>
                 </div>
                 {facts.state!=='REVIEW' && facts.state!=='CANCELLED' && totals.map(([unit,g])=>{
-                  const percent = g.ordered>0 ? Math.min(100,100*g.billed/g.ordered) : 0;
+                  if(g.unknown) return <p key={unit}>Review historical return allocations for {unit}.</p>;
+                  const percent = g.ordered>0 ? Math.min(100,100*g.net/g.ordered) : 0;
                   return <div key={unit} className="sv-fulfill-progress">
-                    <div><strong>{percent.toFixed(1)}% invoiced</strong> · {qty(g.billed)} of {qty(g.ordered)} {unit}</div>
-                    <progress aria-label={'Invoiced '+unit} max={100} value={percent}/>
+                    <div><strong>{percent.toFixed(2)}% net fulfilled</strong> · {qty(g.net)} of {qty(g.ordered)} {unit}</div>
+                    <progress aria-label={'Net fulfilled '+unit} max={100} value={percent}/>
                   </div>;
                 })}
               {facts.state==='REVIEW'&&<p role="status" style={{color:'var(--sv-text-secondary)'}}>Historical invoice allocation or status needs reconciliation. Quantities are not inferred.</p>}
@@ -1484,10 +1497,13 @@ export default function SalesOrderModule({
                 {key:'uom',header:'UOM',render:l=>details.lines[l.position]?.uom||'—'},
                 {key:'ordered',header:'Ordered',align:'right',render:l=>l.ordered},
                 {key:'invoiced',header:'Invoiced',align:'right',render:l=>l.invoiced??'—'},
-                {key:'pending',header:'Pending',align:'right',render:l=>l.pending??'—'}
+                {key:'returned',header:'Returned',align:'right',render:l=>l.returned??'—'},
+                {key:'net',header:'Net Fulfilled',align:'right',render:l=>l.net??'—'},
+                {key:'cancelled',header:'Cancelled',align:'right',render:l=>l.cancelled??0},
+                {key:'pending',header:'Pending Billing',align:'right',render:l=>l.pending??'—'}
               ]}/>
 
-                <p className="sv-fulfill-meta">Rates and discounts use saved order values. Cancelled invoices remain in history and do not count toward fulfillment.</p>
+                <p className="sv-fulfill-meta">Net fulfilled = invoiced − posted returns. Returns do not reopen billing. Cancelled invoices are excluded.</p>
               </PageSection>
               {!!details.linkedInvoices?.length && <PageSection title="Linked Invoices">
                 <div className="sv-table-wrap"><table id="sv-linked-invoices" className="sv-table sv-linked-invoices">
@@ -1506,6 +1522,15 @@ export default function SalesOrderModule({
                       {i.status==='POSTED' && onCreateReturn &&
                         <Button disabled={busy} onClick={()=>onCreateReturn(i.id)}>Create Sales Return</Button>}
                     </div></td>
+                  </tr>)}</tbody>
+                </table></div>
+              </PageSection>}
+              {!!details.creditNotes?.length && <PageSection title="Linked Credit Notes">
+                <div className="sv-table-wrap"><table className="sv-table">
+                  <thead><tr><th>Credit Note</th><th>Invoice</th><th>Return Date</th><th>Status</th></tr></thead>
+                  <tbody>{details.creditNotes.map(n=><tr key={n.number}>
+                    <td>{n.number}</td><td>{n.invoiceNumber}</td><td>{formatDateDisplay(n.date)}</td>
+                    <td>{n.status==='POSTED'?'Posted':'Cancelled'}</td>
                   </tr>)}</tbody>
                 </table></div>
               </PageSection>}
@@ -1651,7 +1676,16 @@ export default function SalesOrderModule({
             />
 
             {cancelling && ['DRAFT', 'CONFIRMED'].includes(details.status) && (
-              <PageSection title="Cancel Sales Order">
+              <Modal open title={partial?'Cancel Remaining Qty':'Cancel Sales Order'} maxWidth={560} onClose={()=>{if(!busy)setCancelling(false);}}>
+                <ErrorState message={error}/>
+                {partial && <>
+                  <p>This closes all unbilled quantities. Posted invoices, stock and ledger entries stay unchanged.</p>
+                  <div style={{maxHeight:'32vh',overflow:'auto'}}>
+                    {details.fulfillment?.lines.filter(l=>(l.pending??0)>0).map(l=><p key={l.position}>
+                      {details.lines[l.position].productCode} · <strong>{l.pending} {details.lines[l.position].uom}</strong>
+                    </p>)}
+                  </div>
+                </>}
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -1662,10 +1696,11 @@ export default function SalesOrderModule({
                           id: details.id,
                           status: 'CANCELLED',
                           reason: cancellationReason,
+                          closeBalance:partial?{active:linked.length,history:details.linkedInvoices?.length??0}:undefined,
                         }),
                       );
                       setCancelling(false);
-                      setToast('Sales order cancelled.');
+                      setToast(partial?'Remaining quantities cancelled. Order closed.':'Sales order cancelled.');
                     });
                   }}
                 >
@@ -1680,19 +1715,19 @@ export default function SalesOrderModule({
                   </FormField>
                   <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
                     <Button type="submit" variant="danger" disabled={busy || !cancellationReason.trim()}>
-                      Confirm Cancellation
+                      {partial?'Cancel Remaining Qty':'Confirm Cancellation'}
                     </Button>
-                    <Button onClick={() => setCancelling(false)}>Keep Order</Button>
+                    <Button type="button" disabled={busy} onClick={() => setCancelling(false)}>Keep Order</Button>
                   </div>
                 </form>
-              </PageSection>
+              </Modal>
             )}
 
             <PageSection title="Order History & Activity Timeline">
               <ActivityTimeline
                 items={details.history.map((event, index) => ({
                   id: `${event.status}-${index}`,
-                  action: event.reason?.startsWith('Invoice cancelled ') ? 'Invoice cancelled · Order reopened'
+                  action: event.reason?.startsWith('Remaining quantity cancelled: ') ? 'Remaining quantity cancelled' : event.reason?.startsWith('Invoice cancelled ') ? 'Invoice cancelled · Order reopened'
                     : event.reason?.startsWith('Partial invoice ') ? 'Partial invoice posted' : `Status changed to ${event.status}`,
                   status: event.status,
                   timestamp: event.occurredAt,
@@ -1726,10 +1761,23 @@ export default function SalesOrderModule({
                   <div style={{marginTop:4,color:'#475569'}}>{order.retailerCode} · {order.stockLocationName || 'Order warehouse'}</div>
                 </div>
                 {!draft && <div className="sv-page-actions">
-                  <Button type="button" disabled={!editable} onClick={()=>setBillQty(rows.map(r=>String(r.pending)))}>Fill Pending Qty</Button>
-                  <Button type="button" disabled={!editable} onClick={()=>setBillQty(rows.map(()=>'0'))}>Clear All</Button>
+                  <Button type="button" disabled={!editable} onClick={()=>void perform(async()=>{
+                    setStockNotice('');
+                    const result=await call<{order:SalesOrderDetail;quantities:number[]}>({
+                      action:'preview',id:order.id,input:order,fillAvailable:true
+                    });
+                    setDetails(result.order);
+                    setConfirmInvoiceOrder(result.order);
+                    setBillQty(result.quantities.map(String));
+                    setStockNotice(result.quantities.some(q=>q>0)
+                      ? 'Filled from available stock in order line sequence. Stock is checked again at posting.'
+                      : 'No pending quantity can be billed from this warehouse.');
+                  })}>Fill Available Stock</Button>
+                  <Button type="button" disabled={!editable} onClick={()=>{setStockNotice('');setBillQty(rows.map(r=>String(r.pending)));}}>Fill Pending Qty</Button>
+                  <Button type="button" disabled={!editable} onClick={()=>{setStockNotice('');setBillQty(rows.map(()=>'0'));}}>Clear All</Button>
                 </div>}
               </div>
+              {stockNotice && <p role="status">{stockNotice}</p>}
               <p>{draft?'Confirm this order first to split billing.':'Enter the quantity to invoice now. Use 0 to leave a product pending.'}</p>
               <ErrorState message={error}/>
               <form onSubmit={event=>{
@@ -1764,7 +1812,7 @@ export default function SalesOrderModule({
                             type="number" required min={0} max={pending} step="any" disabled={!pending||!editable}
                             style={{width:'100%',minWidth:85,textAlign:'right',fontWeight:700}}
                             value={billQty[i]} onFocus={e=>e.currentTarget.select()}
-                            onChange={e=>{const value=e.target.value;setBillQty(prev=>prev.map((q,j)=>i===j?value:q));}}/>
+                            onChange={e=>{const value=e.target.value;setStockNotice('');setBillQty(prev=>prev.map((q,j)=>i===j?value:q));}}/>
                           {leftInvalid && <small role="alert" style={{color:'#b91c1c'}}>Enter 0 to {pending}</small>}
                         </td>
                         <td style={{padding:12,fontWeight:700,color:left?'#92400e':'#047857'}}>{leftInvalid?'—':left}</td>

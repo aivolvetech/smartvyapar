@@ -1,3 +1,4 @@
+import { selectAvailableQuantities } from '../../shared/models/partial-order-allocation';
 import { planOrderInvoice } from '../../shared/models/invoice-selection';
 import type { InvoiceSelection } from '../../shared/models/sales-order';
 import { calculateLineWeight } from '../../shared/models/weight';
@@ -242,7 +243,32 @@ export class SalesOrderService {
     }).immediate();
   }
 
-  advance(id: string, status: SalesOrderStatus, actor = 'Desktop', reason?: string, actorUserId?: string, scope: SalesOrderScope = {}, selection?: InvoiceSelection) {
+  availableToBill(id:string,scope:SalesOrderScope) {
+    const order=this.get(id,scope);
+    const shopId=this.shopId();
+    const location=inventoryWriteLocationId(shopId,scope.branchScope,'allowSales',order.stockLocationId);
+    const inventory=new InventoryTransactionRepository(scope.branchScope);
+    if(order.status!=='CONFIRMED' || !order.fulfillment || !['PARTIAL','UNBILLED'].includes(order.fulfillment.state))
+      throw Error('Refresh the confirmed order before selecting stock.');
+    const stock=new Map<string,number>();
+    const lines=order.fulfillment.lines.map(({position,pending})=>{
+      const line=order.lines[position];
+      const product=this.products.findByNormalizedCode(code(line.productCode));
+      const unit=this.units.findByNormalizedShortName(code(line.uom));
+      if(!product?.isActive || !unit?.isActive || pending===null) throw Error('Check the order product and unit.');
+      const mapping=unit.id===product.primaryUnitId ? {conversionFactor:1} : getDatabaseConnection()
+        .prepare('SELECT conversionFactor FROM ProductUOM WHERE productId=? AND uomId=? AND isActive=1 AND salesAllowed=1')
+        .get(product.id,unit.id) as {conversionFactor:number}|undefined;
+      if(!mapping) throw Error('Sales unit mapping unavailable for '+line.productCode);
+      if(product.trackInventory && !stock.has(product.id))
+        stock.set(product.id,inventory.currentSellableStock(shopId,product.id,location));
+      return {position,productId:product.id,pending,factor:mapping.conversionFactor,
+        decimalPlaces:unit.decimalAllowed?unit.decimalPlaces:0,availableBase:stock.get(product.id)??null};
+    });
+    return {order,quantities:selectAvailableQuantities(lines).map(l=>l.quantity)};
+  }
+
+  advance(id: string, status: SalesOrderStatus, actor = 'Desktop', reason?: string, actorUserId?: string, scope: SalesOrderScope = {}, selection?: InvoiceSelection, closeBalance?:{active:number;history:number}) {
     return getDatabaseConnection().transaction(() => {
       inventoryWriteBranchId(this.shopId(), scope.branchScope);
       const order = this.get(id, scope);
@@ -250,6 +276,16 @@ export class SalesOrderService {
       const cancellationReason = status === 'CANCELLED' && typeof reason === 'string' ? reason.trim() : '';
       if (status === 'CANCELLED' && (!cancellationReason || cancellationReason.length > 500)) {
         throw new Error('Enter a cancellation reason of up to 500 characters.');
+      }
+      if (closeBalance !== undefined) {
+        if (!closeBalance || status!=='CANCELLED' || order.status!=='CONFIRMED' || order.invoiceId ||
+            order.fulfillment?.state!=='PARTIAL' || order.fulfillment.invoiceCount!==closeBalance.active ||
+            order.linkedInvoices?.length!==closeBalance.history)
+          throw Error('Order changed. Refresh before cancelling the balance.');
+        this.orders.advance(id,'CLOSED',null,actor,'Remaining quantity cancelled: '+cancellationReason,actorUserId);
+        const closed=this.get(id,scope);
+        if (closed.fulfillment?.state!=='PARTIAL_CLOSED') throw Error('Unable to reconcile cancelled quantities.');
+        return closed;
       }
       if (order.fulfillment?.state==='REVIEW' || (status==='CANCELLED' && order.linkedInvoices?.some(i=>i.status==='POSTED')))
         throw Error('Reconcile linked invoices before changing this order.');

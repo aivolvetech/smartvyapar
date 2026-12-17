@@ -10,6 +10,7 @@ export interface SalesOrderScope {
     readonly locationIds?: readonly string[];
     readonly writeLocationId?: string | null;
   };
+  canViewReturns?: boolean;
   ownerUserIds?: string[];
   customerIds?: string[];
 }
@@ -73,6 +74,7 @@ export interface SalesOrderDetailLine extends SalesOrderLineInput, LineWeight {
 }
 
 export interface SalesOrderDetail extends SalesOrderSummary {
+  creditNotes?: {number:string;invoiceNumber:string;date:string;status:string}[];
   billedDiscountPaise?: number[];
   linkedInvoices?: {
     id:string; invoiceNumber:string; status:string; invoiceDate:string; grandTotal:number; freightAmount?:number|null;
@@ -113,10 +115,10 @@ export type SalesOrderRequest =
   | { action: 'list'; search: string; status: string; page: number; filters?:import('./monthly-transactions').SalesListFilters }
   | { action: 'monthly'; year:number }
   | { action: 'get'; id: string }
-  | { action: 'preview'; input: SalesOrderInput; id?: string }
+  | { action: 'preview'; fillAvailable?:boolean; input: SalesOrderInput; id?: string }
   | { action: 'quickCsv'; csv:string; input:SalesOrderInput; id?:string }
   | { action: 'save'; input: SalesOrderInput; id?: string }
-  | { action: 'advance'; id: string; status: SalesOrderStatus; reason?: string; selection?: InvoiceSelection };
+  | { action: 'advance'; id: string; status: SalesOrderStatus; reason?: string; closeBalance?:{active:number;history:number}; selection?: InvoiceSelection };
 
 export interface InvoiceSelection { expectedCount:number; expectedHistoryCount?:number; quantities:number[] }
 

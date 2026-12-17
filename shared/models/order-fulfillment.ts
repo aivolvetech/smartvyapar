@@ -2,9 +2,9 @@
  * Never infer an allocation from order status or from a mutable product master. */
 export interface FulfillmentOrderLine {position:number;productId:string;unitId:string;quantity:number}
 export interface FulfillmentInvoiceLine {productId:string;unitId:string|null;quantity:number}
-export interface FulfillmentLine {position:number;ordered:number;invoiced:number|null;pending:number|null}
+export interface FulfillmentLine {position:number;ordered:number;invoiced:number|null;pending:number|null; returned?:number|null; net?:number|null; cancelled?:number}
 export interface FulfillmentSummary {
- state:'UNBILLED'|'PARTIAL'|'FULL'|'CANCELLED'|'REVIEW';
+ state:'PARTIAL_CLOSED'|'UNBILLED'|'PARTIAL'|'FULL'|'CANCELLED'|'REVIEW';
  lines:FulfillmentLine[];
  invoiceCount:number;
 }

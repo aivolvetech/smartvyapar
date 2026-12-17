@@ -160,9 +160,56 @@ export class SalesOrderRepository {
         return {position:l.position,ordered:l.quantity,invoiced,pending};
       });
       const full = lines.every(l=>l.pending===0);
-      if (full ? !['INVOICED','DISPATCHED','CLOSED'].includes(order.status) : order.status!=='CONFIRMED') review=true;
-      order.fulfillment = {invoiceCount:active.size,state:review?'REVIEW':full?'FULL':'PARTIAL',
+      const closedBalance = !full && order.status==='CLOSED' && !order.invoiceId &&
+        order.history.some(e=>e.status==='CLOSED' && e.reason?.startsWith('Remaining quantity cancelled: '));
+      if (full ? !['INVOICED','DISPATCHED','CLOSED'].includes(order.status) : !closedBalance && order.status!=='CONFIRMED') review=true;
+      order.fulfillment = {invoiceCount:active.size,state:review?'REVIEW':closedBalance?'PARTIAL_CLOSED':full?'FULL':'PARTIAL',
         lines:review?lines.map(l=>({...l,invoiced:null,pending:null})):lines};
+    }
+    const facts = order.fulfillment;
+    // Return quantities are recorded against invoice line.quantity (base units).
+    // Convert using each original line's ratio, including historical UOM mappings.
+    const returns = db.prepare(`
+      SELECT r.id,r.returnNumber AS number,r.returnDate AS date,r.status,i.invoiceNumber,
+        a.orderLinePosition AS position,il.productId,il.unitId,rl.returnedQty,rl.invoicedQty,
+        COALESCE(a.quantity,il.transactionQuantity) AS originalQty
+      FROM SalesOrderInvoiceLink k JOIN SalesOrder o ON o.id=k.orderId
+      JOIN SalesInvoice i ON i.id=k.invoiceId AND i.shopId=o.shopId AND i.branchId=o.branchId
+        AND i.customerId=o.customerId AND i.stockLocationId=o.stockLocationId AND i.status='POSTED'
+      JOIN SalesReturn r ON r.salesInvoiceId=i.id AND r.shopId=i.shopId AND r.branchId=i.branchId AND r.customerId=i.customerId
+      JOIN SalesReturnLine rl ON rl.salesReturnId=r.id
+      JOIN SalesInvoiceLine il ON il.id=rl.salesInvoiceLineId AND il.salesInvoiceId=i.id
+      LEFT JOIN SalesOrderInvoiceAllocation a ON a.orderId=o.id AND a.invoiceId=i.id AND a.invoiceLineId=il.id
+      WHERE o.id=? AND r.status IN ('POSTED','CANCELLED') AND r.returnNumber IS NOT NULL
+      ORDER BY r.returnDate,r.rowid
+    `).all(id) as {id:string;number:string;date:string;status:string;invoiceNumber:string;
+      position:number|null;productId:string;unitId:string;returnedQty:number;invoicedQty:number;originalQty:number}[];
+    const notes = new Map<string,NonNullable<SalesOrderDetail['creditNotes']>[number]>();
+    const returned = new Map<number,number>();
+    const unknown = new Set<number>();
+    for (const row of returns) {
+      const {number,date,status,invoiceNumber} = row;
+      notes.set(row.id,{number,date,status,invoiceNumber});
+      if (status!=='POSTED') continue;
+      const targets = fulfillmentLines.filter(l=>l.productId===row.productId && l.unitId===row.unitId &&
+        (row.position===null || row.position===l.position));
+      if (targets.length!==1 || !(row.invoicedQty>0 && row.originalQty>0)) {
+        for (const item of targets.length ? targets : fulfillmentLines) unknown.add(item.position);
+        continue;
+      }
+      const pos=targets[0].position;
+      returned.set(pos,(returned.get(pos)??0)+row.returnedQty*row.originalQty/row.invoicedQty);
+    }
+    if (scope.canViewReturns) order.creditNotes=Array.from(notes.values());
+    for (const line of facts.lines) {
+      line.cancelled = facts.state==='PARTIAL_CLOSED' ? line.pending??0 : facts.state==='CANCELLED' ? line.ordered : 0;
+      if (facts.state==='PARTIAL_CLOSED') line.pending=0;
+      const qty=Number((returned.get(line.position)??0).toFixed(6));
+      if (line.invoiced===null || unknown.has(line.position) || qty>line.invoiced) {
+        line.net=null; line.returned=null;
+      } else {
+        line.returned=qty; line.net=Number((line.invoiced-qty).toFixed(6));
+      }
     }
     return order;
   }

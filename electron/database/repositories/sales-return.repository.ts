@@ -60,7 +60,9 @@ export class SalesReturnRepository {
     const invoice = this.db.prepare(`SELECT ${invoiceFields}, i.customerId, c.isWalkIn,
       o.id AS salesOrderId, i.stockLocationId, i.outstandingAmount, i.grandTotal, i.roundOff
       FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId
-      LEFT JOIN SalesOrder o ON o.invoiceId = i.id AND o.shopId = i.shopId AND o.branchId=i.branchId
+      LEFT JOIN SalesOrderInvoiceLink k ON k.invoiceId=i.id
+      LEFT JOIN SalesOrder o ON o.id=k.orderId AND o.shopId=i.shopId AND o.branchId=i.branchId
+        AND o.customerId=i.customerId AND o.stockLocationId=i.stockLocationId
       WHERE i.shopId = ? AND i.id = ? AND i.branchId IN (SELECT value FROM json_each(?)) AND i.status = 'POSTED'`)
       .get(shopId, id, this.branches(shopId)) as ReturnInvoiceRow | undefined;
     if (!invoice) throw new Error('Select a posted sales invoice.');
