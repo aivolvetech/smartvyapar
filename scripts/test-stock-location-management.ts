@@ -223,7 +223,7 @@ async function main() {
     // Reject normal sale from DAMAGED_LOCATION
     branchContextService.selectBranch(1, mainBranch.id);
     branchContextService.selectLocation(1, branchAGodown1.id);
-    const salesScope = branchContextService.requireInventoryScope(1, true);
+    const godown1Scope = branchContextService.requireInventoryScope(1, true);
     const salesOrderSvc = new SalesOrderService();
     assert.throws(() => salesOrderSvc.preview({
       retailerCode: cust.customerCode,
@@ -231,7 +231,7 @@ async function main() {
       orderDate: '2026-12-10',
       stockLocationId: branchADamaged.id,
       lines: [{ productCode: prod.productCode, uom: 'PCS', quantity: 5 }],
-    }, undefined, '2026-12-10', { branchScope: salesScope }), /cannot be used for sales/);
+    }, undefined, '2026-12-10', { branchScope: godown1Scope }), /cannot be used for sales/);
     passedAssertions++;
 
     // Backorder capture is allowed, but posting cannot borrow stock from another godown.
@@ -242,7 +242,8 @@ async function main() {
       stockLocationId: branchAGodown2.id,
       lines: [{ productCode: prod.productCode, uom: 'PCS', quantity: 250 }],
     };
-    const scope = { branchScope: salesScope };
+    branchContextService.selectLocation(1, branchAGodown2.id);
+    const scope = { branchScope: branchContextService.requireInventoryScope(1, true) };
     const invoiceCountBefore = (upgradedDb.prepare('SELECT COUNT(*) AS n FROM SalesInvoice').get() as {n:number}).n;
     const preview = salesOrderSvc.preview(backorderInput, undefined, backorderInput.orderDate, scope);
     eq(preview.lines[0].available, 200, 'Backorder quote uses selected godown stock only');
@@ -258,6 +259,11 @@ async function main() {
     eq(txA.currentStock(shop.id, prod.id, branchAGodown1.id), 500, 'Other godown untouched');
     eq(txA.currentStock(shop.id, prod.id, branchAGodown2.id), 200, 'Selected godown untouched');
     salesOrderSvc.advance(backorder.id, 'CANCELLED', admin.username, 'Backorder regression cleanup', admin.userId, scope);
+
+    branchContextService.selectLocation(1, branchAGodown1.id);
+    const salesScope = branchContextService.requireInventoryScope(1, true);
+    assert.throws(() => salesOrderSvc.get(backorder.id, { branchScope: salesScope }), /Sales order was not found/);
+    passedAssertions++;
 
     // Post a sale of 50 units from Branch A, Godown 1
     const order = salesOrderSvc.save({
