@@ -1447,6 +1447,23 @@ export default function SalesOrderModule({
               />
             </div>
 
+            {details.fulfillment && <PageSection title="Order Fulfillment" description="Actual linked invoice quantities, in each original order line UOM." actions={<StatusBadge status={details.fulfillment.state==='REVIEW'?'Review required':details.fulfillment.state==='FULL'?'Fully invoiced':details.fulfillment.state==='PARTIAL'?'Partially invoiced':details.fulfillment.state==='CANCELLED'?'Cancelled':'Not invoiced'} tone={details.fulfillment.state==='FULL'?'success':details.fulfillment.state==='REVIEW'||details.fulfillment.state==='PARTIAL'?'warning':'neutral'}/>}>
+              <SummaryGrid>
+                <SummaryCard label="Order lines" value={details.fulfillment.lines.length}/>
+                <SummaryCard label="Linked invoices" value={details.fulfillment.invoiceCount}/>
+                <SummaryCard label="Pending lines" value={details.fulfillment.state==='REVIEW'?'—':details.fulfillment.lines.filter(l=>(l.pending??0)>0).length}/>
+              </SummaryGrid>
+              {details.fulfillment.state==='REVIEW'&&<p role="status" style={{color:'var(--sv-text-secondary)'}}>Historical invoice allocation or status needs reconciliation. Quantities are not inferred.</p>}
+              <DataTable rows={details.fulfillment.lines} rowKey={l=>String(l.position)} columns={[
+                {key:'product',header:'Product',render:l=>details.lines[l.position]?.productName||details.lines[l.position]?.productCode||'Line '+(l.position+1)},
+                {key:'uom',header:'UOM',render:l=>details.lines[l.position]?.uom||'—'},
+                {key:'ordered',header:'Ordered',align:'right',render:l=>l.ordered},
+                {key:'invoiced',header:'Invoiced',align:'right',render:l=>l.invoiced??'—'},
+                {key:'pending',header:'Pending',align:'right',render:l=>l.pending??'—'}
+              ]}/>
+              <p style={{fontSize:12,color:'var(--sv-text-secondary)',marginBottom:0}}>Read-only fulfillment tracking. Existing full invoice workflow remains active; partial posting is not enabled yet.</p>
+            </PageSection>}
+
             <TransactionLayout
               main={
                 <PageSection title="Line Items">

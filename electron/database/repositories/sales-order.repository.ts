@@ -1,3 +1,4 @@
+import { deriveLegacyFulfillment, type FulfillmentOrderLine, type FulfillmentInvoiceLine } from '../../../shared/models/order-fulfillment';
 import { getDatabaseConnection } from '../database-connection';
 import {emptyMonths,monthBounds,type SalesListFilters} from '../../../shared/models/monthly-transactions';
 import { inventoryReadBranchIds, inventoryReadLocationIds } from './inventory-branch-scope';
@@ -108,6 +109,16 @@ export class SalesOrderRepository {
     `).all(id) as SalesOrderDetail['lines'];
     order.history = db.prepare('SELECT status, occurredAt, actor, reason FROM SalesOrderEvent WHERE orderId = ? ORDER BY id')
       .all(id) as SalesOrderDetail['history'];
+    const fulfillmentLines = db.prepare('SELECT position,productId,unitId,quantity FROM SalesOrderLine WHERE orderId=? ORDER BY position').all(id) as FulfillmentOrderLine[];
+    // Existing order scope is already enforced above. Require exact company, customer,
+    // branch and warehouse agreement before exposing any invoice-derived facts.
+    const linked = order.invoiceId ? db.prepare(`
+      SELECT i.id,i.status FROM SalesInvoice i JOIN SalesOrder o ON o.invoiceId=i.id
+      WHERE o.id=? AND o.shopId=? AND i.shopId=o.shopId AND i.customerId=o.customerId
+        AND i.branchId=o.branchId AND i.stockLocationId=o.stockLocationId
+    `).get(id,shopId) as {id:string;status:string}|undefined : undefined;
+    const billedLines = linked?.status==='POSTED' ? db.prepare('SELECT productId,unitId,quantity FROM SalesInvoiceLine WHERE salesInvoiceId=?').all(linked.id) as FulfillmentInvoiceLine[] : [];
+    order.fulfillment=deriveLegacyFulfillment(fulfillmentLines,billedLines,linked?.status??null,order.status,!!order.invoiceId);
     return order;
   }
 

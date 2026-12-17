@@ -1488,3 +1488,8 @@ User-approved 16 December 2026: retailer credit limit is informational only and 
 # 56. APPROVED CENTRALIZED EXPORT AND GST PREPARATION
 
 Approved 16 December 2026. Preserve existing UI/theme, company isolation, source permissions and immutable transactions. Separate business export, migration and encrypted recovery backup. Business export must exclude credentials, encryption secrets and unsafe configuration. Guided GST preparation must produce CA working files, not automatically file. Research effective-date rules using official GST Portal and CBIC; historical tax identity, GSTIN isolation, GSTR-1/HSN/documents issued, GSTR-2B/IMS reconciliation, eligible ITC/GSTR-3B, exception review, export history and official utility/CA acceptance are required before claiming statutory compatibility. Initial implementation is draft working evidence only; no portal JSON or automatic filing. Follow existing release gates.
+
+
+# 57. PARTIAL ORDER FULFILLMENT — APPROVED 17 DEC 2026
+
+Extend existing Sales Order and Invoice modules, preserve UI and historic records. One order may eventually have multiple invoices; each actual eligible invoice has its own IRN/QR registration, never the order. Original ordered quantities immutable after confirmation; pending, invoiced, cancelled and dispatch tracked independently by line/UOM. No automatic posting, no duplicate discounts or stock/ledger effects. Use staged roadmap docs/dms/partial-order-fulfillment.md. Start read-only facts; enable partial posting only after transactional allocation, pricing, security and regression gates. Sales collection separate financial workflow. No automatic regulatory filing or IRP claims.

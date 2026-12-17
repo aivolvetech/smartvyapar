@@ -71,6 +71,7 @@ export interface SalesOrderDetailLine extends SalesOrderLineInput, LineWeight {
 }
 
 export interface SalesOrderDetail extends SalesOrderSummary {
+  fulfillment?: import('./order-fulfillment').FulfillmentSummary;
   deliveryDate?: string;
   salesperson?: string;
   paymentTerms?: string;

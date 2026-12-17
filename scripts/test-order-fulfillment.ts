@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {deriveLegacyFulfillment} from '../shared/models/order-fulfillment';
+const order=[{position:0,productId:'A',unitId:'PCS',quantity:100},{position:1,productId:'B',unitId:'BOX',quantity:2}];
+const invoice=[{productId:'A',unitId:'PCS',quantity:60},{productId:'B',unitId:'BOX',quantity:2}];
+assert.equal(deriveLegacyFulfillment(order,[],null,'CONFIRMED',false).state,'UNBILLED');
+assert.equal(deriveLegacyFulfillment(order,[],null,'CANCELLED',false).lines[0].pending,0);
+assert.equal(deriveLegacyFulfillment(order,invoice,'POSTED','INVOICED',true).lines[0].pending,40);
+assert.equal(deriveLegacyFulfillment(order,[{...invoice[0],quantity:100},invoice[1]],'POSTED','INVOICED',true).state,'FULL');
+assert.equal(deriveLegacyFulfillment(order,[{...invoice[0],quantity:101}], 'POSTED','INVOICED',true).state,'REVIEW');
+assert.equal(deriveLegacyFulfillment(order,[{...invoice[0],unitId:'BOX'}], 'POSTED','INVOICED',true).state,'REVIEW');
+assert.equal(deriveLegacyFulfillment(order,[], 'CANCELLED','INVOICED',true).state,'REVIEW');
+assert.equal(deriveLegacyFulfillment(order,[],null,'INVOICED',true).state,'REVIEW');
+assert.equal(deriveLegacyFulfillment([...order,{...order[0],position:2}],invoice,'POSTED','INVOICED',true).state,'REVIEW');
+console.log('PASS: read-only fulfillment facts, mixed UOM, cancellation and ambiguous legacy allocation.');
