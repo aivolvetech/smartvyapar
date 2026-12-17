@@ -35,7 +35,7 @@ function resolveQuery(input: ReportRequest): ReportQuery {
   switch (input.report) {
     case 'sales': return salesReport(input.view, !!input.productId);
     case 'purchase': return purchaseReport(input.view, !!input.productId);
-    case 'stock': return stockReport(input.view);
+    case 'stock': return stockReport(input.view, !!input.productId);
     case 'stock-transfer': return transferReport(input.view);
     case 'stock-adjustment': return adjustmentReport();
     case 'gst': return gstReport(input.view);
@@ -82,8 +82,9 @@ export class ReportWorkspaceRepository {
 
     const query = resolveQuery(input);
     const sort = query.columns.some((item) => item.key === input.sort) ? input.sort! : query.defaultSort;
+    const ledger = input.report==='stock' && input.view==='movement' && sort==='date';
     const direction = input.direction === 'ASC' ? 'ASC' : input.direction === 'DESC' ? 'DESC'
-      : ['date','net','total','amount','outstanding','overdueDays'].includes(sort) ? 'DESC' : 'ASC';
+      : ledger ? 'ASC' : ['date','net','total','amount','outstanding','overdueDays'].includes(sort) ? 'DESC' : 'ASC';
     const db = getDatabaseConnection();
     const params: Bindings = {
       shop: shopId, purchaseBranches: JSON.stringify(inventoryReadBranchIds(shopId, this.scope)), locations: JSON.stringify(inventoryReadLocationIds(shopId, this.scope)), today, dateFrom, dateTo, search: input.search?.trim() || '', productId: input.productId ?? null,
@@ -101,12 +102,18 @@ export class ReportWorkspaceRepository {
       const totalRows = Number(total.rowCount);
       const offset = (Math.min(page, Math.max(1, Math.ceil(totalRows / PAGE_SIZE))) - 1) * PAGE_SIZE;
       const data = db.prepare(`SELECT * FROM (${query.sql}) ORDER BY "${sort}" COLLATE NOCASE ${direction},
+        ${ledger ? `posted ${direction}, entrySequence ${direction},` : ''}
         "${query.columns[0].key}" COLLATE NOCASE ASC${query.columns.some((column) => column.document) ? ', docId ASC' : ''}
         ${exportAll ? '' : ' LIMIT @limit OFFSET @offset'}`)
         .all(exportAll ? params : { ...params, limit: PAGE_SIZE, offset }) as Data[];
       const measured = query.metrics ? db.prepare(query.metrics.sql).get(params) as Data | undefined : undefined;
       return {
-        columns: query.columns, rows: data.map((row) => toRow(query,row)), totalRows, pageSize: PAGE_SIZE, note: query.note,
+        columns: query.columns, rows: data.map((row) => toRow(query,row)), totalRows, pageSize: PAGE_SIZE,
+        lastPostedAt: typeof measured?.lastPostedAt==='string' ? measured.lastPostedAt : undefined,
+        note: input.report==='stock' && input.view==='movement' && input.productId
+          ? [measured?.futureDate ? 'Future-dated stock included. Check the stock date before relying on past balances.' : '',
+            'Totals cover all authorized warehouses for the date range. Search filters rows only. Running balances are per warehouse.'].filter(Boolean).join(' ')
+          : query.note,
         totals: Object.fromEntries(query.columns.filter((column) => column.total)
           .map(({ key }) => {
             const value = total[key];

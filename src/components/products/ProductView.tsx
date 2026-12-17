@@ -78,6 +78,7 @@ export default function ProductView({ productId, onEdit, onBack, readOnly = fals
   const can = useWorkspaceAccess();
   const [product, setProduct] = useState<ProductData>();
   const [stock, setStock] = useState<InventoryStockSummary>();
+  const [lastPosted, setLastPosted] = useState<string>();
   const [stockValue, setStockValue] = useState<number | null>(null);
   const [tab, setTab] = useState<ProductTab>('overview');
   const [error, setError] = useState('');
@@ -88,6 +89,7 @@ export default function ProductView({ productId, onEdit, onBack, readOnly = fals
     let active = true;
     setProduct(undefined);
     setStock(undefined);
+    setLastPosted(undefined);
     setStockValue(null);
     setError('');
     setStockError('');
@@ -182,10 +184,10 @@ export default function ProductView({ productId, onEdit, onBack, readOnly = fals
     {tab === 'history' && <>
       <Facts title="Record Activity" rows={[
         ['Created', formatDateTimeDisplay(product.createdAt)], ['Last updated', formatDateTimeDisplay(product.updatedAt)],
-        ['Version', product.version], ['Last stock movement', stock?.lastMovementAt ? formatDateTimeDisplay(stock.lastMovementAt) : '—'],
+        ['Version', product.version], ['Last stock movement', lastPosted ? formatDateTimeDisplay(lastPosted) : stock?.lastMovementAt ? formatDateTimeDisplay(stock.lastMovementAt) : '—'],
       ]} />
       <p className="sv-report-note">Inventory movements provide the stock audit trail. Field-by-field product edits are not recorded.</p>
-      <ReportLayout key={product.id + ':history'} report="stock" productId={product.id} initialView="movement" fixedView />
+      <ReportLayout key={product.id + ':history'} report="stock" productId={product.id} initialView="movement" onLastPosted={setLastPosted} fixedView />
     </>}
   </section>;
 }

@@ -41,6 +41,7 @@ export interface ReportMetric {
   format: 'money' | 'quantity';
 }
 export interface ReportPage {
+  lastPostedAt?: string;
   columns: ReportColumn[];
   rows: ReportRow[];
   totals: Record<string, number | null>;

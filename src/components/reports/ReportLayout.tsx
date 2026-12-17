@@ -21,20 +21,30 @@ export function reportValue(value: ReportCell | undefined, format?: ReportColumn
   return value;
 }
 
+function MovementBadge({label,incoming}:{label:string;incoming:boolean}) {
+  const [color,background] = /Cancelled|Reversal/.test(label) ? ['#92400e','#fef3c7']
+    : /Transfer/i.test(label) ? ['#1d4ed8','#dbeafe']
+    : incoming ? ['#047857','#d1fae5'] : ['#b91c1c','#fee2e2'];
+  return <span style={{color,background,borderRadius:16,padding:'4px 9px',fontWeight:600}}>{label}</span>;
+}
+
 interface TableProps {
   columns: ReportColumn[];
   rows: ReportRow[];
   totals?: ReportPage['totals'];
+  compactLedger?: boolean;
   sort?: string;
   direction?: ReportRequest['direction'];
   onSort?: (key: string) => void;
   onDocument?: (reference: ReportReference) => void;
 }
 
-export function ReportTable({ columns, rows, totals, sort, direction, onSort, onDocument }: TableProps) {
+export function ReportTable({ columns: allColumns, compactLedger, rows, totals, sort, direction, onSort, onDocument }: TableProps) {
+  const ledger = allColumns.some(c=>c.key==='movementValue');
+  const columns = compactLedger ? allColumns.filter(c=>!['product','sku','branch','posted'].includes(c.key)) : allColumns;
   const hasTotals = totals && Object.values(totals).some((value) => value != null);
-  return <div className="sv-table-wrap sv-report-table" tabIndex={0} aria-label="Report results">
-    <table className={columns.some(c=>c.key==='otherIn') ? 'sv-table sv-item-movement-table' : 'sv-table'}>
+  return <div className="sv-table-wrap sv-report-table" style={ledger?{overflowX:"auto"}:undefined} tabIndex={0} aria-label="Report results">
+    <table style={ledger?{minWidth:compactLedger?1100:1570,tableLayout:'auto'}:undefined} className={columns.some(c=>c.key==='otherIn') ? 'sv-table sv-item-movement-table' : 'sv-table'}>
       <thead><tr>{columns.map((column) => {
         const active = column.key === sort;
         const Icon = active ? direction === 'ASC' ? ArrowUp : ArrowDown : ArrowUpDown;
@@ -49,8 +59,19 @@ export function ReportTable({ columns, rows, totals, sort, direction, onSort, on
       <tbody>{rows.map((row, index) => {
         const reference = row.reference;
         return <tr key={(reference?.id ?? 'group') + ':' + index}>{columns.map((column) =>
-          <td key={column.key} data-report-key={column.key} className={column.format === 'money' || column.format === 'quantity' ? 'sv-num' : undefined}>
-            {column.document && reference && onDocument
+          <td key={column.key} style={ledger?{
+            whiteSpace:['product','reason'].includes(column.key)?'normal':'nowrap',
+            minWidth:column.key==='product'?175:column.key==='reason'?140:undefined,
+            color:['closing','opening'].includes(column.key)&&Number(row.values[column.key])<0?'#b91c1c':undefined,
+            fontWeight:['closing','opening'].includes(column.key)&&Number(row.values[column.key])<0?700:undefined
+          }:undefined} data-report-key={column.key} className={column.format === 'money' || column.format === 'quantity' ? 'sv-num' : undefined}>
+            {compactLedger && column.key==='date'
+              ? <>{reportValue(row.values.date)}<div style={{fontSize:12,color:'var(--sv-text-secondary)'}}>Posted {reportValue(row.values.posted)}</div></>
+              : compactLedger && column.key==='location'
+              ? <>{row.values.location}<div style={{fontSize:12,color:'var(--sv-text-secondary)'}}>{row.values.branch}</div></>
+              : ledger && column.key==='type'
+              ? <MovementBadge label={String(row.values.type)} incoming={Number(row.values.stockIn)>0}/>
+              : column.document && reference && onDocument
               ? <button type="button" className="sv-doc-link" onClick={() => onDocument(reference)}>
                 {reportValue(row.values[column.key], column.format)}
               </button> : reportValue(row.values[column.key], column.format)}
@@ -118,13 +139,14 @@ function monthStart() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
 }
 
-interface Props { report: ReportId; initialView?: string; productId?: string; fixedView?: boolean }
+interface Props { onLastPosted?: (value:string|undefined)=>void; report: ReportId; initialView?: string; productId?: string; fixedView?: boolean }
 
-export default function ReportLayout({ report, initialView, productId, fixedView = false }: Props) {
+export default function ReportLayout({ onLastPosted, report, initialView, productId, fixedView = false }: Props) {
   const can = useWorkspaceAccess();
   const views = REPORT_VIEWS[report];
   const [applied, setApplied] = useState<ReportRequest>(() => ({
     report, view: initialView ?? views[0].key, productId, page: 1,
+    ...(initialView==='movement'?{sort:'date',direction:'ASC' as const}:{}),
     dateFrom: productId ? undefined : monthStart(),
   }));
   const [draft, setDraft] = useState(applied);
@@ -155,6 +177,7 @@ export default function ReportLayout({ report, initialView, productId, fixedView
       if (!current) return;
       if (!response.success || !response.data) throw new Error(response.error || 'Could not run report.');
       setResult(response.data);
+      onLastPosted?.(response.data.lastPostedAt);
     }).catch((problem: Error) => { if (current) setError(problem.message); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
@@ -175,7 +198,8 @@ export default function ReportLayout({ report, initialView, productId, fixedView
   }
 
   function activate(next: ReportRequest) {
-    const normalized = { ...next, page: 1, sort: undefined, direction: undefined };
+    const normalized:ReportRequest = { ...next, page:1, sort:next.view==='movement'?'date':undefined,
+      direction:next.view==='movement'?'ASC':undefined };
     setResult(undefined);
     setDraft(normalized);
     setApplied(normalized);
@@ -245,7 +269,7 @@ export default function ReportLayout({ report, initialView, productId, fixedView
         {result.note && <p className="sv-report-note">{result.note}</p>}
         {report === 'outstanding' && applied.view === 'aging' && <AgingChart rows={result.rows} />}
         {result.rows.length ? <>
-          <ReportTable columns={result.columns} rows={result.rows} totals={result.totals} sort={applied.sort}
+          <ReportTable compactLedger={!!productId && report==='stock' && applied.view==='movement'} columns={result.columns} rows={result.rows} totals={result.totals} sort={applied.sort}
             direction={applied.direction} onDocument={setOpenDocument} onSort={(key) => setApplied((current) => ({
               ...current, sort: key, direction: current.sort === key && current.direction === 'ASC' ? 'DESC' : 'ASC', page: 1,
             }))} />

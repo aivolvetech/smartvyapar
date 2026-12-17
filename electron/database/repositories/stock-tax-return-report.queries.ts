@@ -3,7 +3,7 @@ import type { ReportQuery } from './report-queries';
 
 const stockIdentity = [column('sku', 'SKU'), column('product', 'Product'), column('unit', 'Base Unit'), column('branch', 'Branch'), column('location', 'Warehouse')];
 
-export function stockReport(view: string): ReportQuery {
+export function stockReport(view: string, productHistory = false): ReportQuery {
   if (view === 'movement-summary') {
     const types = [
       ['openingEntry','Opening Entry','OPENING',1],['purchaseIn','Purchase In','PURCHASE_IN',1],
@@ -45,22 +45,65 @@ export function stockReport(view: string): ReportQuery {
   }
   if (view === 'movement') return {
     sql: `WITH movement AS (
-      SELECT t.*, SUM(t.quantity) OVER (PARTITION BY t.stockLocationId,t.productId ORDER BY t.occurredAt,t.rowid) closing
+      SELECT t.*, t.rowid AS entrySequence, SUM(t.quantity) OVER (
+        PARTITION BY t.branchId,t.stockLocationId,t.productId
+        ORDER BY substr(t.occurredAt,1,10),COALESCE(t.postedAt,t.createdAt,t.occurredAt),t.rowid
+        ROWS UNBOUNDED PRECEDING) closing
       FROM InventoryTransaction t WHERE t.shopId = @shop
       AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND t.stockLocationId IN (SELECT value FROM json_each(@locations)) AND (@productId IS NULL OR t.productId = @productId)
     )
-    SELECT COALESCE(t.referenceNumber, t.id) document, t.id docId, 'movement' docKind,
+    SELECT * FROM (SELECT t.transactionType movementCode,t.reasonCode rawReason,t.referenceNumber rawReference,
+      CASE WHEN t.transactionType='OPENING' THEN 'Opening Stock'
+        ELSE COALESCE(NULLIF(t.referenceNumber,''),t.referenceType,'Stock movement') END document,
+      t.id docId, 'movement' docKind, t.entrySequence, COALESCE(t.postedAt,t.createdAt,t.occurredAt) posted,
       substr(t.occurredAt,1,10) date, p.productCode sku, p.name product, u.shortName unit, branch.name branch, sl.name location,
-      t.transactionType type, t.reasonCode reason, t.closing - t.quantity opening, MAX(0,t.quantity) stockIn,
+      CASE WHEN t.transactionType='REVERSAL' AND inv.id IS NOT NULL THEN 'Invoice Cancelled'
+        WHEN t.referenceType='SALES_RETURN_REVERSAL' THEN 'Return Cancelled'
+        WHEN t.transactionType='SALE_OUT' THEN 'Sales Invoice'
+        WHEN t.transactionType='SALE_RETURN_IN' THEN 'Sales Return'
+        WHEN t.transactionType='PURCHASE_IN' THEN 'Purchase'
+        WHEN t.transactionType='PURCHASE_RETURN_OUT' THEN 'Purchase Return'
+        WHEN t.transactionType='TRANSFER_IN' THEN 'Transfer In'
+        WHEN t.transactionType='TRANSFER_OUT' THEN 'Transfer Out'
+        WHEN t.transactionType='OPENING' THEN 'Opening Stock'
+        WHEN t.transactionType='REVERSAL' THEN 'Reversal'
+        ELSE replace(t.transactionType,'_',' ') END type,
+      COALESCE(CASE WHEN t.transactionType='REVERSAL' THEN NULLIF(inv.cancellationReason,'') END,
+        CASE WHEN t.referenceType='SALES_RETURN_REVERSAL' THEN NULLIF(sr.cancellationReason,'')
+             WHEN t.transactionType='SALE_RETURN_IN' THEN NULLIF(sr.reason,'') END,
+        CASE WHEN t.reasonCode='BULK_IMPORT' THEN 'Bulk Import' ELSE NULLIF(t.reasonCode,'') END, NULLIF(t.notes,'')) reason, t.closing - t.quantity opening, MAX(0,t.quantity) stockIn,
       MAX(0,-t.quantity) stockOut, t.closing, t.unitCost cost, COALESCE(t.totalCost, ABS(t.quantity)*t.unitCost) movementValue
     FROM movement t JOIN Product p ON p.id = t.productId JOIN Branch branch ON branch.id = t.branchId AND branch.shopId = t.shopId
     JOIN StockLocation sl ON sl.id=t.stockLocationId AND sl.shopId=t.shopId
     LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
-    WHERE ${dateRange('t.occurredAt')} AND ${search('p.productCode', 'p.name', 't.referenceNumber', 't.reasonCode', 't.transactionType')}`,
-    columns: [document('Reference'), column('date', 'Date'), ...stockIdentity, column('type', 'Movement'),
+    LEFT JOIN SalesInvoice inv ON t.referenceType='SALES_INVOICE' AND t.transactionType='REVERSAL'
+      AND inv.id=t.referenceId AND inv.shopId=t.shopId AND inv.branchId=t.branchId AND inv.stockLocationId=t.stockLocationId
+    LEFT JOIN SalesReturn sr ON t.referenceType IN ('SALES_RETURN','SALES_RETURN_REVERSAL')
+      AND sr.id=t.referenceId AND sr.shopId=t.shopId AND sr.branchId=t.branchId AND sr.stockLocationId=t.stockLocationId
+    WHERE ${dateRange('t.occurredAt')}) ledger WHERE ${search('sku','product','rawReference','rawReason','movementCode','type','reason','document','location','branch')}`,
+    columns: [document('Reference'), column('date', 'Stock Date'), column('posted','Posted At'), ...stockIdentity, column('type', 'Movement'),
       qty('opening', 'Opening'), qty('stockIn', 'Stock In'), qty('stockOut', 'Stock Out'), qty('closing', 'Closing'),
       money('cost', 'Unit Cost', false), money('movementValue', 'Movement Cost', false), column('reason', 'Reason')],
     defaultSort: 'date',
+    metrics: productHistory ? {
+      sql: `WITH scoped AS (
+        SELECT t.*, substr(t.occurredAt,1,10) day FROM InventoryTransaction t
+        WHERE t.shopId=@shop AND t.productId=@productId
+        AND t.branchId IN (SELECT value FROM json_each(@purchaseBranches))
+        AND t.stockLocationId IN (SELECT value FROM json_each(@locations))
+      ), period AS (
+        SELECT *, CASE WHEN @dateFrom IS NOT NULL AND day<@dateFrom THEN 1 ELSE 0 END prior
+        FROM scoped WHERE @dateTo IS NULL OR day<=@dateTo
+      )
+      SELECT COALESCE(SUM(CASE WHEN prior=1 OR transactionType='OPENING' THEN quantity ELSE 0 END),0) startQty,
+        COALESCE(SUM(CASE WHEN prior=0 AND transactionType<>'OPENING' AND quantity>0 THEN quantity ELSE 0 END),0) receipts,
+        COALESCE(SUM(CASE WHEN prior=0 AND transactionType<>'OPENING' AND quantity<0 THEN -quantity ELSE 0 END),0) issues,
+        COALESCE(SUM(quantity),0) endQty,
+        (SELECT MAX(COALESCE(postedAt,createdAt)) FROM scoped) lastPostedAt,
+        MAX(CASE WHEN day>@today AND prior=0 THEN 1 ELSE 0 END) futureDate FROM period`,
+      fields: [countMetric('startQty','Opening incl. opening entries'), countMetric('receipts','Stock In'),
+        countMetric('issues','Stock Out'),countMetric('endQty','Closing Stock')]
+    } : undefined,
   };
   const sql = `WITH transactions AS (
     SELECT t.*, EXISTS (SELECT 1 FROM InventoryTransaction r WHERE r.reversalOfTransactionId = t.id

@@ -488,6 +488,13 @@ async function main() {
 
     const movementRepo=new ReportWorkspaceRepository({...bulkScope,writeLocationId:branchAGodown2.id,locationIds:[branchAGodown2.id]});
     const day=base.occurredAt.slice(0,10);
+    const history=movementRepo.read(shop.id,day,{report:'stock',view:'movement',dateFrom:day,dateTo:day,productId:second.id});
+    assert.deepEqual(history.metrics.map(metric=>metric.value),[0,8,8,0]);
+    check(history.lastPostedAt,'History exposes last posting');
+    check(history.rows.length>1,'Multiple same-day movements');
+    for(let i=1;i<history.rows.length;i++){
+      eq(history.rows[i].values.opening,history.rows[i-1].values.closing,'Stock ledger continuity');
+    }
     const movement=movementRepo.read(shop.id,day,{report:'stock',view:'movement-summary',dateFrom:day,dateTo:day,productId:second.id});
     eq(movement.totalRows,1,'One row per item');
     const m=movement.rows[0].values;
