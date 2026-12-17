@@ -21,7 +21,11 @@ export function planOrderInvoice(order: SalesOrderDetail, selection?: InvoiceSel
     positions.push(index);
     const extraDiscountAmount = allocatePartialPaise(Math.round((line.extraDiscountAmount ?? 0)*100),
       line.quantity, fact.invoiced, quantity)/100;
-    return [{...line, quantity, extraDiscountAmount}];
+    // Saved weight is the total for the original line in its original unit.
+    const weight = line.weight == null || quantity === line.quantity
+      ? line.weight
+      : line.weight * (quantity / line.quantity);
+    return [{...line, quantity, extraDiscountAmount, weight}];
   });
   if (!lines.length) throw Error('Select at least one quantity.');
   if (!complete && order.status !== 'CONFIRMED') throw Error('Confirm the order before partial billing.');

@@ -270,10 +270,10 @@ export class SalesOrderService {
           invoiceDiscountType: 'NONE', invoiceDiscountValue: 0, placeOfSupply: preview.placeOfSupply,
           freightAmount: preview.freightAmount,
           notes: `Order ${order.reference}${order.notes ? '\n' + order.notes : ''}`, lines: preview.cart,
-        }, preview.lines.map(line => ({
+        }, preview.lines.map((line, index) => ({
           extraDiscountAmount: line.extraDiscountAmount,
-          weight: line.weight,
-          weightUnit: line.weightUnit,
+          weight: plan.lines[index].weight,
+          weightUnit: plan.lines[index].weightUnit,
         })), lineIds);
         const payments = updated.cart.grandTotal > 0 ? [{ paymentMode: 'CREDIT', amount: updated.cart.grandTotal }] : [];
         if (lineIds.length !== plan.lines.length) throw Error('Invoice lines changed.');

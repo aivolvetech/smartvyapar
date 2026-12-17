@@ -1542,7 +1542,7 @@ export class SalesService {
 
         return {
           ...line,
-          ...(line.weightUnit ? {} : calculateLineWeight(product, authoritativeBaseQty)),
+          ...(order || line.weightUnit ? {} : calculateLineWeight(product, authoritativeBaseQty)),
           discountAmount: line.extraDiscountAmount ? lineDiscountPaise / 100 / qty : unitDiscountPaise / 100,
           taxableAmount: taxableAmountPaise / 100,
           lineTotal: taxableAmountPaise / 100
