@@ -98,7 +98,7 @@ export class SalesOrderRepository {
     `).get(shopId, id, ...scopeBindings(shopId, scope)) as SalesOrderDetail | undefined;
     if (!order) throw new Error('Sales order was not found.');
     order.lines = db.prepare(`
-      SELECT p.productCode, p.name AS productName, u.shortName AS uom, l.quantity,
+      SELECT p.productCode, p.hsnSacCode, p.name AS productName, u.shortName AS uom, l.quantity,
              l.pricePaise, l.weight, l.weightUnit,
              COALESCE(l.discountPercent, 0) AS discountPercent,
              COALESCE(l.extraDiscountPercent, 0) AS extraDiscountPercent,

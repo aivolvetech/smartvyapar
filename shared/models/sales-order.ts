@@ -67,6 +67,7 @@ export interface SalesOrderSummary {
 
 export interface SalesOrderDetailLine extends SalesOrderLineInput, LineWeight {
   productName?: string;
+  hsnSacCode?: string | null;
   pricePaise?: number;
   gstRate?: number;
 }

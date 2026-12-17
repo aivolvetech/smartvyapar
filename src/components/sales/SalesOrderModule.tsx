@@ -1486,7 +1486,7 @@ export default function SalesOrderModule({
                         render: (l) => (
                           <div>
                             <strong>{l.productName || l.productCode}</strong>
-                            <div style={{ fontSize: 12, color: 'var(--sv-text-secondary)' }}>{l.productCode}</div>
+                            <div style={{ fontSize: 12, color: 'var(--sv-text-secondary)' }}>{l.productCode}{l.hsnSacCode?.trim() && ' · HSN/SAC: '+l.hsnSacCode.trim()}</div>
                           </div>
                         ),
                       },
@@ -1574,9 +1574,8 @@ export default function SalesOrderModule({
                   const gstRate = l.gstRate ?? 0;
                   const taxAmt = (taxable * gstRate) / 100;
                   const isInterstate = Boolean(details.invoiceIgstTotal && details.invoiceIgstTotal > 0);
-                  const prod = products.find((p) => p.productCode === l.productCode);
                   return {
-                    hsnSac: prod?.hsnCode || '—',
+                    hsnSac: l.hsnSacCode?.trim() || '—',
                     gstRate,
                     taxableAmount: taxable,
                     cgstAmount: isInterstate ? 0 : taxAmt / 2,
