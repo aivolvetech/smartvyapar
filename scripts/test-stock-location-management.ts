@@ -234,15 +234,30 @@ async function main() {
     }, undefined, '2026-12-10', { branchScope: salesScope }), /cannot be used for sales/);
     passedAssertions++;
 
-    // Reject insufficient stock at Godown 2 (has 200, request 250 -> must NOT consume from Godown 1)
-    assert.throws(() => salesOrderSvc.preview({
+    // Backorder capture is allowed, but posting cannot borrow stock from another godown.
+    const backorderInput = {
       retailerCode: cust.customerCode,
       reference: 'SO-INSUFF-G2',
       orderDate: '2026-12-10',
       stockLocationId: branchAGodown2.id,
       lines: [{ productCode: prod.productCode, uom: 'PCS', quantity: 250 }],
-    }, undefined, '2026-12-10', { branchScope: salesScope }), /Insufficient stock/);
+    };
+    const scope = { branchScope: salesScope };
+    const invoiceCountBefore = (upgradedDb.prepare('SELECT COUNT(*) AS n FROM SalesInvoice').get() as {n:number}).n;
+    const preview = salesOrderSvc.preview(backorderInput, undefined, backorderInput.orderDate, scope);
+    eq(preview.lines[0].available, 200, 'Backorder quote uses selected godown stock only');
+    const backorder = salesOrderSvc.save(backorderInput, undefined, admin.userId, admin.username, scope);
+    eq(backorder.lines[0].quantity, 250, 'Original demand preserved');
+    eq(salesOrderSvc.advance(backorder.id, 'CONFIRMED', admin.username, undefined, admin.userId, scope).status, 'CONFIRMED', 'Backorder can be confirmed');
+    assert.throws(() => salesOrderSvc.advance(backorder.id, 'INVOICED', admin.username, undefined, admin.userId, scope), /Insufficient stock/);
     passedAssertions++;
+    const afterBlocked = salesOrderSvc.get(backorder.id, scope);
+    eq(afterBlocked.status, 'CONFIRMED', 'Failed full billing preserves confirmed order');
+    eq(afterBlocked.invoiceId, null, 'Failed billing creates no linked invoice');
+    eq((upgradedDb.prepare('SELECT COUNT(*) AS n FROM SalesInvoice').get() as {n:number}).n, invoiceCountBefore, 'Failed billing creates no invoice');
+    eq(txA.currentStock(shop.id, prod.id, branchAGodown1.id), 500, 'Other godown untouched');
+    eq(txA.currentStock(shop.id, prod.id, branchAGodown2.id), 200, 'Selected godown untouched');
+    salesOrderSvc.advance(backorder.id, 'CANCELLED', admin.username, 'Backorder regression cleanup', admin.userId, scope);
 
     // Post a sale of 50 units from Branch A, Godown 1
     const order = salesOrderSvc.save({
