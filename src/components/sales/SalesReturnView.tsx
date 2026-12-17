@@ -1,3 +1,4 @@
+import './sales-workflow.css';
 import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useEffect, useRef, useState } from 'react';
 import { calculateReturnLine, sumReturnLines } from '../../../shared/models/sales-return';
@@ -16,7 +17,7 @@ import {
   FinancialSummary,
   FormActionFooter,
   FormField,
-  Input,
+  Input, Textarea,
   LoadingState,
   PageHeader,
   PageLayout,
@@ -234,9 +235,11 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Pick
         </table></div>}
     </PageSection>}
 
-    {editing && <form onSubmit={(event) => { event.preventDefault(); if (valid && !busy && can(note ? 'salesReturns.editDraft' : 'salesReturns.create')) save(false); }}>
+    {editing && <form className="sv-return-editor" onSubmit={(event) => { event.preventDefault(); if (valid && !busy && can(note ? 'salesReturns.editDraft' : 'salesReturns.create')) save(false); }}>
       <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-        {!note && <div className="sv-toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+        <PageSection title="Source Invoice">
+        <div className="sv-source-grid">
+        {!note && <>
           <FormField label="Find posted invoices"><Input disabled={busy} placeholder="Invoice number or customer" value={invoiceQuery}
             onChange={(event) => setInvoiceQuery(event.target.value)} /></FormField>
           <FormField label="Sales invoice"><Select disabled={busy} value={draft.salesInvoiceId} onChange={(event) => {
@@ -251,9 +254,17 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Pick
               {option.invoiceNumber} · {option.customerName} · {option.invoiceDate}
             </option>)}
           </Select></FormField>
-        </div>}
+        </>}
         {invoice && invoice.id === draft.salesInvoiceId && <>
-          <p><strong>{invoice.invoiceNumber}</strong> · {invoice.customerName} · Outstanding {money(invoice.outstandingAmount)}</p>
+          {note && <div><span>Sales Invoice</span><strong>{invoice.invoiceNumber}</strong></div>}
+          <div><span>Customer</span><strong>{invoice.customerName}</strong></div>
+          <div><span>Invoice Date</span><strong>{formatDateDisplay(invoice.invoiceDate)}</strong></div>
+          <div><span>Outstanding Amount</span><strong>{money(invoice.outstandingAmount)}</strong></div>
+        </>}
+        </div>
+        </PageSection>
+        {invoice && invoice.id === draft.salesInvoiceId && <>
+          <PageSection title="Return Items">
           <div className="sv-table-wrap"><table className="sv-table">
             <thead><tr><th>Item</th><th>Invoiced Qty</th><th>Already Returned</th><th>Returnable Qty</th>
               <th>Return Qty</th><th>Condition</th><th>GST / Cess</th><th>Line Credit</th></tr></thead>
@@ -261,7 +272,7 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Pick
               const item = selected.get(line.id);
               const allocation = allocations.find((entry) => entry.id === line.id);
               return <tr key={line.id}>
-                <td>{line.productNameSnapshot}<br /><small>{line.skuSnapshot} · {line.unitSnapshot}</small></td>
+                <td><strong>{line.productNameSnapshot}</strong><br /><small>{line.skuSnapshot} · {line.unitSnapshot}</small></td>
                 <td>{line.invoicedQty}</td><td>{line.alreadyReturnedQty}</td><td>{line.returnableQty}</td>
                 <td><Input aria-label={`Return quantity for ${line.productNameSnapshot}`} type="number" min={0} max={line.returnableQty} step="any"
                   disabled={busy || (!line.returnableQty && !item?.returnedQty)} value={item?.returnedQty || ''} style={{ width: 100 }}
@@ -276,17 +287,20 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Pick
               </tr>;
             })}</tbody>
           </table></div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: 12, margin: '16px 0' }}>
-            <FormField label="Return date"><Input required type="date" min={invoice.invoiceDate.slice(0, 10)} value={draft.returnDate}
+          </PageSection>
+          <div className="sv-return-split">
+          <PageSection title="Return Details">
+          <div className="sv-return-fields">
+            <FormField label="Return date" required><Input required type="date" min={invoice.invoiceDate.slice(0, 10)} value={draft.returnDate}
               onChange={(event) => patch({ returnDate: event.target.value })} /></FormField>
-            <FormField label="Return reason">
+            <FormField label="Return reason" required>
               <Input required list="sales-return-reasons" maxLength={500} value={draft.reason} onChange={(event) => patch({ reason: event.target.value })} />
               <datalist id="sales-return-reasons">
                 <option value="Damaged on delivery" /><option value="Incorrect item" />
                 <option value="Excess quantity" /><option value="Customer return" />
               </datalist>
             </FormField>
-            <FormField label="Refund mode"><Select value={draft.refundMode} onChange={(event) =>
+            <FormField label="Refund mode" required><Select value={draft.refundMode} onChange={(event) =>
               patch({ refundMode: event.target.value as SalesReturnInput['refundMode'], bankAccountId: null })}>
               {Object.entries(refundLabels).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
             </Select></FormField>
@@ -298,11 +312,13 @@ export default function SalesReturnView({ shop, initialInvoiceId }: { shop: Pick
               </Select></FormField>
               <FormField label="Refund reference"><Input maxLength={100} value={draft.refundReference ?? ''} onChange={(event) => patch({ refundReference: event.target.value })} /></FormField>
             </>}
-            <FormField label="Notes"><Input maxLength={2000} value={draft.notes} onChange={(event) => patch({ notes: event.target.value })} /></FormField>
+            <FormField label="Notes"><Textarea rows={3} placeholder="Enter notes (optional)" maxLength={2000} value={draft.notes} onChange={(event) => patch({ notes: event.target.value })} /></FormField>
           </div>
+          </PageSection>
           <ReturnTotals totals={preview} />
+          </div>
         </>}
-        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+        <div className="sv-return-actions">
           <Button type="submit" disabled={busy || !valid || !can(note ? 'salesReturns.editDraft' : 'salesReturns.create')}>Save Draft</Button>
           <Button variant="primary" disabled={busy || !valid || !can('salesReturns.post') || !can(note ? 'salesReturns.editDraft' : 'salesReturns.create')} onClick={(event) => {
             if (event.currentTarget.form?.reportValidity()) save(true);

@@ -73,7 +73,10 @@ export interface SalesOrderDetailLine extends SalesOrderLineInput, LineWeight {
 }
 
 export interface SalesOrderDetail extends SalesOrderSummary {
-  linkedInvoices?: {id:string; invoiceNumber:string; status:string}[];
+  linkedInvoices?: {
+    id:string; invoiceNumber:string; status:string; invoiceDate:string; grandTotal:number;
+    quantities:string|null;
+  }[];
   fulfillment?: import('./order-fulfillment').FulfillmentSummary;
   deliveryDate?: string;
   salesperson?: string;

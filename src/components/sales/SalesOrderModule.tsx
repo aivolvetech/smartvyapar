@@ -1,3 +1,4 @@
+import './sales-workflow.css';
 import type { Capability } from '../../../shared/models/feature-control';
 import { convertToBaseQuantity } from '../../../shared/models/base-quantity';
 import { calculateLineWeight, formatTotalWeight, formatWeight, type LineWeight } from '../../../shared/models/weight';
@@ -8,7 +9,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 're
 
 import { useTransactionLocations } from '../ui/useTransactionLocations';
 import {
-  CheckCircle2, Download, Eye, FileSpreadsheet, FileText, Lock, Pencil, Plus, RefreshCw, ShoppingBag, Trash2, Upload, XCircle,
+  Package, FileCheck, Hourglass, Link2, CheckCircle2, Download, Eye, FileSpreadsheet, FileText, Lock, Pencil, Plus, RefreshCw, ShoppingBag, Trash2, Upload, XCircle,
 } from 'lucide-react';
 import {
   SalesOrderDetail, SalesOrderInput, SalesOrderLine, SalesOrderLineInput, SalesOrderRequest, SalesOrderStatus, SalesOrderSummary,
@@ -1453,27 +1454,75 @@ export default function SalesOrderModule({
               />
             </div>
 
-            {details.fulfillment && <PageSection title="Order Fulfillment" description="Actual linked invoice quantities, in each original order line UOM." actions={<StatusBadge status={details.fulfillment.state==='REVIEW'?'Review required':details.fulfillment.state==='FULL'?'Fully invoiced':details.fulfillment.state==='PARTIAL'?'Partially invoiced':details.fulfillment.state==='CANCELLED'?'Cancelled':'Not invoiced'} tone={details.fulfillment.state==='FULL'?'success':details.fulfillment.state==='REVIEW'||details.fulfillment.state==='PARTIAL'?'warning':'neutral'}/>}>
-              <SummaryGrid>
-                <SummaryCard label="Order lines" value={details.fulfillment.lines.length}/>
-                <SummaryCard label="Linked invoices" value={details.fulfillment.invoiceCount}/>
-                <SummaryCard label="Pending lines" value={details.fulfillment.state==='REVIEW'?'—':details.fulfillment.lines.filter(l=>(l.pending??0)>0).length}/>
-              </SummaryGrid>
-              {details.fulfillment.state==='REVIEW'&&<p role="status" style={{color:'var(--sv-text-secondary)'}}>Historical invoice allocation or status needs reconciliation. Quantities are not inferred.</p>}
-              <DataTable rows={details.fulfillment.lines} rowKey={l=>String(l.position)} columns={[
-                {key:'product',header:'Product',render:l=>details.lines[l.position]?.productName||details.lines[l.position]?.productCode||'Line '+(l.position+1)},
+            {details.fulfillment && (() => {
+              const facts = details.fulfillment;
+              const groups = new Map<string, { ordered:number; billed:number; pending:number }>();
+              for (const line of facts.lines) {
+                const unit = details.lines[line.position]?.uom || 'Units';
+                const group = groups.get(unit) ?? {ordered:0,billed:0,pending:0};
+                group.ordered += line.ordered;
+                group.billed += line.invoiced ?? 0;
+                group.pending += line.pending ?? 0;
+                groups.set(unit,group);
+              }
+              const totals = Array.from(groups);
+              const qty = (n:number) => n.toLocaleString('en-IN',{maximumFractionDigits:6});
+              const metric = (key:'ordered'|'billed'|'pending') =>
+                facts.state==='REVIEW' && key!=='ordered' ? '—' :
+                totals.map(([unit,g])=><span style={{display:"block"}} key={unit}>{qty(g[key])} {unit}</span>);
+              const labels = {FULL:'Fully invoiced',PARTIAL:'Partially invoiced',UNBILLED:'Not invoiced',REVIEW:'Review required',CANCELLED:'Cancelled'};
+              return <>
+              <PageSection title="Order Fulfillment" actions={<StatusBadge status={labels[facts.state]}
+                tone={facts.state==='FULL'?'success':facts.state==='REVIEW'||facts.state==='PARTIAL'?'warning':'neutral'}/>}>
+                <div className="sv-fulfill-metrics">
+                  <div><Package/><div>Ordered<strong>{metric('ordered')}</strong></div></div>
+                  <div><FileCheck/><div>Invoiced<strong>{metric('billed')}</strong></div></div>
+                  <div><Hourglass/><div>Pending<strong>{metric('pending')}</strong></div></div>
+                  <div><Link2/><div>Linked Invoices<strong>{facts.invoiceCount}</strong></div></div>
+                </div>
+                {facts.state!=='REVIEW' && facts.state!=='CANCELLED' && totals.map(([unit,g])=>{
+                  const percent = g.ordered>0 ? Math.min(100,100*g.billed/g.ordered) : 0;
+                  return <div key={unit} className="sv-fulfill-progress">
+                    <div><strong>{percent.toFixed(1)}% invoiced</strong> · {qty(g.billed)} of {qty(g.ordered)} {unit}</div>
+                    <progress aria-label={'Invoiced '+unit} max={100} value={percent}/>
+                  </div>;
+                })}
+              {facts.state==='REVIEW'&&<p role="status" style={{color:'var(--sv-text-secondary)'}}>Historical invoice allocation or status needs reconciliation. Quantities are not inferred.</p>}
+              <DataTable rows={facts.lines} rowKey={l=>String(l.position)} columns={[
+                {key:'product',header:'Product',render:l=>{
+                  const item=details.lines[l.position];
+                  return <><strong>{item?.productName || item?.productCode}</strong>
+                    <div className="sv-fulfill-meta">{item?.productCode}{item?.hsnSacCode && ' · HSN/SAC '+item.hsnSacCode}</div></>;
+                }},
                 {key:'uom',header:'UOM',render:l=>details.lines[l.position]?.uom||'—'},
                 {key:'ordered',header:'Ordered',align:'right',render:l=>l.ordered},
                 {key:'invoiced',header:'Invoiced',align:'right',render:l=>l.invoiced??'—'},
                 {key:'pending',header:'Pending',align:'right',render:l=>l.pending??'—'}
               ]}/>
-              {details.linkedInvoices?.map(i=><div key={i.id} className="sv-page-actions">
-                <strong>{i.invoiceNumber}</strong> {i.status}
-                {i.status==='POSTED' && onCreateReturn && (!details.invoiceId || i.id!==details.invoiceId) &&
-                  <Button onClick={()=>onCreateReturn(i.id)}>Create Sales Return</Button>}
-              </div>)}
-              <p style={{fontSize:12,color:'var(--sv-text-secondary)',marginBottom:0}}>Rates and discounts use saved order values. Freight is charged once on the first invoice.</p>
-            </PageSection>}
+
+                <p className="sv-fulfill-meta">Rates and discounts use saved order values. Freight is charged once on the first invoice.</p>
+              </PageSection>
+              {!!details.linkedInvoices?.length && <PageSection title="Linked Invoices">
+                <div className="sv-table-wrap"><table className="sv-table sv-linked-invoices">
+                  <thead><tr><th>Invoice Number</th><th>Date</th><th>Qty</th><th>Invoice Amount</th><th>Status</th><th>Actions</th></tr></thead>
+                  <tbody>{details.linkedInvoices.map(i=><tr key={i.id}>
+                    <td><strong>{i.invoiceNumber}</strong></td><td>{formatDateDisplay(i.invoiceDate)}</td>
+                    <td>{i.quantities || '—'}</td><td>{currency.format(i.grandTotal)}</td>
+                    <td><StatusBadge status={i.status} tone={i.status==='POSTED'?'success':'neutral'}/></td>
+                    <td><div className="sv-page-actions">
+                      {onInvoices && (!capabilities || capabilities.includes('documents.print')) &&
+                        <Button disabled={busy} onClick={()=>void perform(async()=>{
+                          const response=await window.smartVyapar.outputSalesInvoice(i.id,'preview');
+                          if(!response.success) throw Error(response.error || 'Invoice preview failed.');
+                        })}><Eye size={15}/> View Invoice</Button>}
+                      {i.status==='POSTED' && onCreateReturn &&
+                        <Button disabled={busy} onClick={()=>onCreateReturn(i.id)}>Create Sales Return</Button>}
+                    </div></td>
+                  </tr>)}</tbody>
+                </table></div>
+              </PageSection>}
+              </>;
+            })()}
 
             <TransactionLayout
               main={

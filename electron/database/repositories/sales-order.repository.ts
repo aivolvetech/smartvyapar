@@ -123,7 +123,14 @@ export class SalesOrderRepository {
     const billedLines = linked?.status==='POSTED' ? db.prepare('SELECT productId,unitId,transactionQuantity AS quantity FROM SalesInvoiceLine WHERE salesInvoiceId=?').all(linked.id) as FulfillmentInvoiceLine[] : [];
     order.fulfillment=deriveLegacyFulfillment(fulfillmentLines,billedLines,linked?.status??null,order.status,!!order.invoiceId);
     const links = db.prepare(`
-      SELECT i.id,i.invoiceNumber,i.status FROM SalesOrderInvoiceLink k
+      SELECT i.id,i.invoiceNumber,i.status,i.invoiceDate,i.grandTotal,
+        (SELECT group_concat(q.label, ' · ') FROM (
+          SELECT rtrim(rtrim(printf('%.6f', sum(il.transactionQuantity)), '0'), '.') || ' ' || u.shortName AS label
+          FROM SalesInvoiceLine il JOIN UnitOfMeasure u ON u.id=il.unitId
+          WHERE il.salesInvoiceId=i.id AND il.transactionQuantity IS NOT NULL
+          GROUP BY il.unitId ORDER BY u.shortName
+        ) q) AS quantities
+      FROM SalesOrderInvoiceLink k
       JOIN SalesOrder o ON o.id=k.orderId JOIN SalesInvoice i ON i.id=k.invoiceId
       WHERE o.id=? AND i.shopId=o.shopId AND i.customerId=o.customerId
       AND i.branchId=o.branchId AND i.stockLocationId=o.stockLocationId ORDER BY k.rowid
