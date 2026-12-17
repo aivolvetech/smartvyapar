@@ -117,7 +117,7 @@ export class SalesOrderRepository {
       WHERE o.id=? AND o.shopId=? AND i.shopId=o.shopId AND i.customerId=o.customerId
         AND i.branchId=o.branchId AND i.stockLocationId=o.stockLocationId
     `).get(id,shopId) as {id:string;status:string}|undefined : undefined;
-    const billedLines = linked?.status==='POSTED' ? db.prepare('SELECT productId,unitId,quantity FROM SalesInvoiceLine WHERE salesInvoiceId=?').all(linked.id) as FulfillmentInvoiceLine[] : [];
+    const billedLines = linked?.status==='POSTED' ? db.prepare('SELECT productId,unitId,transactionQuantity AS quantity FROM SalesInvoiceLine WHERE salesInvoiceId=?').all(linked.id) as FulfillmentInvoiceLine[] : [];
     order.fulfillment=deriveLegacyFulfillment(fulfillmentLines,billedLines,linked?.status??null,order.status,!!order.invoiceId);
     return order;
   }

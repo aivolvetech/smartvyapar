@@ -74,7 +74,7 @@ export class SalesOrderService {
     })};
   }
 
-  preview(input: SalesOrderInput, existingId?: string, pricingDate = input.orderDate, scope: SalesOrderScope = {}) {
+  preview(input: SalesOrderInput, existingId?: string, pricingDate = input.orderDate, scope: SalesOrderScope = {}, requireFullStock = false) {
     const shopId = this.shopId();
     inventoryWriteBranchId(shopId, scope.branchScope);
     const existingOrder = existingId ? this.orders.get(shopId, existingId, scope) : undefined;
@@ -135,7 +135,7 @@ export class SalesOrderService {
         const available = product.trackInventory
           ? inventoryTx.currentSellableStock(shopId, product.id, stockLocationId)
           : 0;
-        if (product.trackInventory && required - available > 1e-6) throw new Error(`Insufficient stock. Available base quantity: ${available}.`);
+        if (requireFullStock && product.trackInventory && required - available > 1e-6) throw new Error(`Insufficient stock. Available base quantity: ${available}.`);
         const resolved = this.pricing.resolvePrice({ shopId, customerId: customer.id, productId: product.id,
           uomId: unit.id, draftDate: pricingDate });
         const pricePaise = Math.round(resolved.sellingPrice * 100);
@@ -248,7 +248,7 @@ export class SalesOrderService {
       if (status === 'CONFIRMED') this.preview(order, id, order.orderDate, scope);
       if (status === 'INVOICED') {
         const date = new Date().toISOString().slice(0, 10);
-        const preview = this.preview(order, id, date, scope);
+        const preview = this.preview(order, id, date, scope, true);
         const draft = sales.createDraftForPOS(preview.shopId, preview.customer.id, undefined, preview.stockLocationId);
         const due = new Date(date);
         due.setUTCDate(due.getUTCDate() + preview.customer.paymentTermsDays);

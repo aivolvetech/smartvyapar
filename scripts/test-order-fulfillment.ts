@@ -12,3 +12,9 @@ assert.equal(deriveLegacyFulfillment(order,[], 'CANCELLED','INVOICED',true).stat
 assert.equal(deriveLegacyFulfillment(order,[],null,'INVOICED',true).state,'REVIEW');
 assert.equal(deriveLegacyFulfillment([...order,{...order[0],position:2}],invoice,'POSTED','INVOICED',true).state,'REVIEW');
 console.log('PASS: read-only fulfillment facts, mixed UOM, cancellation and ambiguous legacy allocation.');
+
+import {allocatePartialPaise,selectAvailableQuantities} from '../shared/models/partial-order-allocation';
+assert.equal([0,1,2].reduce((sum,i)=>sum+allocatePartialPaise(100,3,i,1),0),100);
+assert.throws(()=>allocatePartialPaise(100,3,2,2));
+assert.deepEqual(selectAvailableQuantities([{position:0,productId:'p',pending:3,factor:4,decimalPlaces:0,availableBase:10},{position:1,productId:'p',pending:5,factor:1,decimalPlaces:0,availableBase:10}]),[{position:0,quantity:2},{position:1,quantity:2}]);
+console.log('PASS: cumulative paise allocation and shared base-stock selection.');

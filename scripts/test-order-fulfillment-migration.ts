@@ -28,6 +28,11 @@ try{
  assert.throws(()=>db.exec("INSERT INTO SalesOrderInvoiceLink(orderId,invoiceId,source) VALUES ('new','bad','FULFILLMENT')"));
  assert.throws(()=>db.exec("UPDATE SalesOrder SET invoiceId='i2' WHERE id='new'"));
  assert.equal(db.prepare("SELECT invoiceId FROM SalesOrder WHERE id='new'").pluck().get(),null);
+ db.exec('ALTER TABLE SalesInvoiceLine ADD COLUMN transactionQuantity REAL; UPDATE SalesInvoiceLine SET transactionQuantity=quantity');
+ db.exec("UPDATE SalesInvoiceLine SET quantity=24 WHERE id='l1'");
+ const correction=fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261217000200_order_fulfillment_transaction_uom/migration.sql'),'utf8');
+ db.transaction(()=>db.exec(correction))();
+ db.exec("INSERT INTO SalesInvoice VALUES ('i4','s','c','b','w','POSTED'); INSERT INTO SalesOrderLine VALUES ('new',0,'p','u',3); INSERT INTO SalesInvoiceLine(id,salesInvoiceId,productId,unitId,quantity,transactionQuantity) VALUES ('l4','i4','p','u',12,3); INSERT INTO SalesOrderInvoiceLink(orderId,invoiceId,source) VALUES ('new','i4','FULFILLMENT'); INSERT INTO SalesOrderInvoiceAllocation VALUES ('new',0,'i4','l4',3)");
  assert.deepEqual(db.pragma('foreign_key_check'),[]);
  console.log('PASS: additive order invoice links, legacy issue preservation, scoped allocation, overbilling and rollback.');
 }finally{db.close();}
