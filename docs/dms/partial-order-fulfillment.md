@@ -17,3 +17,6 @@ Sales user collections separate workflow: assigned retailer collection, pending 
 
 ## Current batch
 PF-A source implemented; Windows typecheck/regression/installed UI not executed. No schema migration, full billing behavior unchanged, partial invoicing not enabled.
+
+## PF-B staged database candidate
+PF-A verified on Windows 15/15 RBAC + 24/24 business and typecheck. Added SalesOrderInvoiceLink, SalesOrderInvoiceAllocation and SalesOrderFulfillmentMigrationIssue. Existing valid legacy header links copied; invalid scope/status recorded, no line allocations guessed. Future full conversion mirrors header link. Allocation validation and immutable links are foundations only; legacy orders without complete allocations cannot enter partial posting until reconciled. Confirmed pricing snapshots, aggregate invoice read model, backorder capture, posting and UI remain pending. Native fixture and full upgrade tests required before moving on.

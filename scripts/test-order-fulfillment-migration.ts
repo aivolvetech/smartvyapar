@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import Database from 'better-sqlite3-multiple-ciphers';
+const db=new Database(':memory:');
+try{
+ db.pragma('foreign_keys=ON');
+ db.exec(`CREATE TABLE SalesInvoice(id TEXT PRIMARY KEY,shopId TEXT,customerId TEXT,branchId TEXT,stockLocationId TEXT,status TEXT);
+ CREATE TABLE SalesOrder(id TEXT PRIMARY KEY,shopId TEXT,customerId TEXT,branchId TEXT,stockLocationId TEXT,invoiceId TEXT UNIQUE REFERENCES SalesInvoice(id));
+ CREATE TABLE SalesOrderLine(orderId TEXT REFERENCES SalesOrder(id),position INTEGER,productId TEXT,unitId TEXT,quantity REAL,PRIMARY KEY(orderId,position));
+ CREATE TABLE SalesInvoiceLine(id TEXT PRIMARY KEY,salesInvoiceId TEXT REFERENCES SalesInvoice(id),productId TEXT,unitId TEXT,quantity REAL);
+ INSERT INTO SalesInvoice VALUES ('i1','s','c','b','w','POSTED'),('i2','s','c','b','w','POSTED'),('bad','s','c','b','other','POSTED'),('i3','s','c','b','w','POSTED');
+ INSERT INTO SalesOrder VALUES ('o','s','c','b','w','i1'),('oldbad','s','c','b','w','bad'),('new','s','c','b','w',NULL);
+ INSERT INTO SalesOrderLine VALUES ('o',0,'p','u',10);
+ INSERT INTO SalesInvoiceLine VALUES ('l1','i1','p','u',6),('l2','i2','p','u',4),('l3','i3','p','u',1);
+ `);
+ const before=db.prepare('SELECT * FROM SalesOrder ORDER BY id').all();
+ const sql=fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261217000100_order_fulfillment_links/migration.sql'),'utf8');
+ db.transaction(()=>db.exec(sql))();
+ assert.deepEqual(db.prepare('SELECT * FROM SalesOrder ORDER BY id').all(),before);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM SalesOrderInvoiceLink').pluck().get(),1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM SalesOrderFulfillmentMigrationIssue').pluck().get(),1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM SalesOrderInvoiceAllocation').pluck().get(),0);
+ db.exec("INSERT INTO SalesOrderInvoiceLink(orderId,invoiceId,source) VALUES ('o','i2','FULFILLMENT'),('o','i3','FULFILLMENT')");
+ db.exec("INSERT INTO SalesOrderInvoiceAllocation VALUES ('o',0,'i1','l1',6),('o',0,'i2','l2',4)");
+ assert.throws(()=>db.exec("INSERT INTO SalesOrderInvoiceAllocation VALUES ('o',0,'i3','l3',1)"),/excessive/);
+ assert.throws(()=>db.exec("UPDATE SalesOrderInvoiceAllocation SET quantity=1"));
+ assert.throws(()=>db.exec("INSERT INTO SalesOrderInvoiceLink(orderId,invoiceId,source) VALUES ('new','bad','FULFILLMENT')"));
+ assert.throws(()=>db.exec("UPDATE SalesOrder SET invoiceId='i2' WHERE id='new'"));
+ assert.equal(db.prepare("SELECT invoiceId FROM SalesOrder WHERE id='new'").pluck().get(),null);
+ assert.deepEqual(db.pragma('foreign_key_check'),[]);
+ console.log('PASS: additive order invoice links, legacy issue preservation, scoped allocation, overbilling and rollback.');
+}finally{db.close();}
