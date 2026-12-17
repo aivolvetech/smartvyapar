@@ -1666,14 +1666,38 @@ export default function SalesOrderModule({
               />
             </PageSection>
 
-            {confirmInvoiceOrder && <Modal open title={'Invoice · '+confirmInvoiceOrder.reference}
-              maxWidth={820} onClose={()=>{if(!busy)setConfirmInvoiceOrder(null);}}>
-              <p>Posting deducts warehouse stock and updates the customer ledger.
-                {confirmInvoiceOrder.status==='DRAFT'?' Confirm the order first to split billing.':' Enter zero to leave a line pending.'}</p>
+            {confirmInvoiceOrder && (() => {
+              const order = confirmInvoiceOrder;
+              const draft = order.status==='DRAFT';
+              const rows = order.lines.map((line,i)=>{
+                const fact = order.fulfillment?.lines[i];
+                const pending = fact?.pending ?? 0;
+                const qty = Number(billQty[i]);
+                const invalid = !billQty[i]?.trim() || !Number.isFinite(qty) || qty<0 || qty>pending;
+                const left = Number((pending-qty).toFixed(6));
+                return {line,pending,invalid,left,billed:fact?.invoiced??0,qty,
+                  gross:invalid?0:Math.round((line.pricePaise??0)*qty)};
+              });
+              const selected = rows.filter(r=>!r.invalid && r.qty>0).length;
+              const invalid = rows.some(r=>r.invalid);
+              const gross = rows.reduce((sum,r)=>sum+r.gross,0)/100;
+              const editable = !busy && !draft;
+              return <Modal open title={'Convert to Invoice · '+order.reference}
+                maxWidth={1060} onClose={()=>{if(!busy)setConfirmInvoiceOrder(null);}}>
+              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap',padding:'12px 16px',background:'#eff6ff',borderRadius:8,marginBottom:14}}>
+                <div><strong style={{fontSize:16,color:'#153762'}}>{order.retailerName}</strong>
+                  <div style={{marginTop:4,color:'#475569'}}>{order.retailerCode} · {order.stockLocationName || 'Order warehouse'}</div>
+                </div>
+                {!draft && <div className="sv-page-actions">
+                  <Button type="button" disabled={!editable} onClick={()=>setBillQty(rows.map(r=>String(r.pending)))}>Fill Pending Qty</Button>
+                  <Button type="button" disabled={!editable} onClick={()=>setBillQty(rows.map(()=>'0'))}>Clear All</Button>
+                </div>}
+              </div>
+              <p>{draft?'Confirm this order first to split billing.':'Enter the quantity to invoice now. Use 0 to leave a product pending.'}</p>
               <ErrorState message={error}/>
               <form onSubmit={event=>{
                 event.preventDefault();
-                if (busy) return;
+                if (busy || invalid || !selected) return;
                 void perform(async()=>{
                   const updated = await call<SalesOrderDetail>({
                     action:'advance', id:confirmInvoiceOrder.id, status:'INVOICED',
@@ -1686,24 +1710,46 @@ export default function SalesOrderModule({
                   setToast('Credit invoice '+(invoices[invoices.length-1]?.invoiceNumber??'')+' posted.');
                 });
               }}>
-                <div style={{maxHeight:'50vh',overflow:'auto'}}>
-                  {confirmInvoiceOrder.lines.map((line,i)=>{
-                    const pending=confirmInvoiceOrder.fulfillment?.lines[i]?.pending??0;
-                    return <label key={i} style={{display:'grid',gridTemplateColumns:'1fr 120px',alignItems:'center',gap:12,padding:'10px 0'}}>
-                      <span><strong>{line.productName||line.productCode}</strong><br/>
-                        {currency.format((line.pricePaise??0)/100)} / {line.uom} · Pending {pending}</span>
-                      <Input aria-label={'Invoice quantity '+line.productCode} type="number" required min={0} max={pending}
-                        step="any" disabled={!pending||busy||confirmInvoiceOrder.status==='DRAFT'} value={billQty[i]}
-                        onChange={e=>{const value=e.target.value;setBillQty(prev=>prev.map((q,j)=>i===j?value:q));}}/>
-                    </label>;
-                  })}
+                <div style={{maxHeight:'42vh',overflow:'auto',border:'1px solid #dbe3ee',borderRadius:8}}>
+                  <table style={{borderCollapse:'collapse',width:'100%',minWidth:760,fontSize:14,fontVariantNumeric:'tabular-nums',textAlign:'right'}}>
+                    <thead><tr>{['Product / UOM','Rate','Ordered','Invoiced','Pending','Invoice Qty','Remaining'].map((title,i)=>
+                      <th key={title} scope="col" style={{position:'sticky',top:0,zIndex:1,background:i===5?'#dbeafe':'#f1f5f9',color:'#334155',textAlign:i?'right':'left',padding:'12px 10px',whiteSpace:'nowrap'}}>{title}</th>)}</tr></thead>
+                    <tbody>{rows.map(({line,pending,billed,invalid:leftInvalid,left},i)=>
+                      <tr key={i} style={{borderTop:'1px solid #e2e8f0',background:i%2?'#f8fafc':'white'}}>
+                        <td style={{padding:12,textAlign:'left',minWidth:165,maxWidth:290,overflowWrap:'anywhere'}}>
+                          <strong>{line.productName||line.productCode}</strong>
+                          <div style={{fontSize:12,marginTop:4,color:'#52647b'}}>{line.productCode} · {line.uom}</div>
+                        </td>
+                        {[currency.format((line.pricePaise??0)/100),line.quantity,billed,pending].map((value,j)=>
+                          <td key={j} style={{padding:10,whiteSpace:'nowrap',fontWeight:j===3?700:400}}>{value}</td>)}
+                        <td style={{padding:10,width:130,background:'#eff6ff'}}>
+                          <Input aria-label={'Invoice quantity '+line.productCode} aria-invalid={leftInvalid}
+                            type="number" required min={0} max={pending} step="any" disabled={!pending||!editable}
+                            style={{width:'100%',minWidth:85,textAlign:'right',fontWeight:700}}
+                            value={billQty[i]} onFocus={e=>e.currentTarget.select()}
+                            onChange={e=>{const value=e.target.value;setBillQty(prev=>prev.map((q,j)=>i===j?value:q));}}/>
+                          {leftInvalid && <small role="alert" style={{color:'#b91c1c'}}>Enter 0 to {pending}</small>}
+                        </td>
+                        <td style={{padding:12,fontWeight:700,color:left?'#92400e':'#047857'}}>{leftInvalid?'—':left}</td>
+                      </tr>)}</tbody>
+                  </table>
                 </div>
-                <div className="sv-page-actions">
-                  <Button type="button" disabled={busy} onClick={()=>setConfirmInvoiceOrder(null)}>Cancel</Button>
-                  <Button type="submit" variant="primary" disabled={busy||!billQty.some(q=>Number(q)>0)}>Post Credit Invoice</Button>
+                <div aria-live="polite" style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12,padding:'16px 0',borderBottom:'1px solid #e2e8f0'}}>
+                  <strong>{selected} of {rows.length} lines selected · {invalid?'Check quantities':!selected?'No items selected':rows.some(r=>r.left>0)?'Partial invoice':'Full remaining balance'}</strong>
+                  <div style={{textAlign:'right'}}>Gross amount <strong style={{fontSize:20,color:'#153762',marginLeft:8}}>{invalid?'—':currency.format(gross)}</strong>
+                    <div style={{fontSize:12,color:'#52647b'}}>Before discounts, tax and freight</div>
+                  </div>
+                </div>
+                <div style={{display:'flex',justifyContent:'space-between',gap:12,alignItems:'center',flexWrap:'wrap',paddingTop:14}}>
+                  <span style={{color:'#475569'}}>Posting deducts stock and updates the customer ledger.</span>
+                  <div className="sv-page-actions">
+                    <Button type="button" disabled={busy} onClick={()=>setConfirmInvoiceOrder(null)}>Cancel</Button>
+                    <Button type="submit" variant="primary" disabled={busy||invalid||!selected}>{busy?'Posting…':'Post Credit Invoice'}</Button>
+                  </div>
                 </div>
               </form>
-            </Modal>}
+            </Modal>;
+            })()}
           </PageLayout>
         );
       })()}
