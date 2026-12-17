@@ -15,7 +15,7 @@ const orderColumns = `
 const summary = `
   SELECT ${orderColumns}, c.customerCode AS retailerCode, c.name AS retailerName, i.invoiceNumber,
     CASE WHEN o.status='CONFIRMED' THEN (SELECT COUNT(*) FROM SalesOrderLine l WHERE l.orderId=o.id
-      AND ROUND(l.quantity-COALESCE((SELECT SUM(a.quantity) FROM SalesOrderInvoiceAllocation a
+      AND ROUND(l.quantity-COALESCE((SELECT SUM(a.quantity) FROM SalesOrderInvoiceAllocation a JOIN SalesInvoice h ON h.id=a.invoiceId AND h.status='POSTED'
         WHERE a.orderId=o.id AND a.orderLinePosition=l.position),0),6)>0) END AS pendingLines,
     (SELECT b.name FROM Branch b WHERE b.id=o.branchId AND b.shopId=o.shopId) AS branchName
   FROM SalesOrder o JOIN Customer c ON c.id = o.customerId
@@ -57,7 +57,7 @@ export class SalesOrderRepository {
     const amounts=db.prepare(`SELECT CAST(substr(i.invoiceDate,6,2) AS INTEGER) month,SUM(ROUND(i.grandTotal*100)) amountPaise
       FROM SalesInvoice i WHERE i.shopId=? AND i.status='POSTED' AND i.invoiceDate>=? AND i.invoiceDate<?
       AND i.stockLocationId IN (SELECT value FROM json_each(?))
-      AND EXISTS (SELECT 1 FROM SalesOrder o WHERE o.invoiceId=i.id AND o.shopId=i.shopId AND o.branchId=i.branchId AND ${withinScope}) GROUP BY month`)
+      AND EXISTS (SELECT 1 FROM SalesOrder o JOIN SalesOrderInvoiceLink k ON k.orderId=o.id WHERE k.invoiceId=i.id AND o.stockLocationId=i.stockLocationId AND o.customerId=i.customerId AND o.shopId=i.shopId AND o.branchId=i.branchId AND ${withinScope}) GROUP BY month`)
       .all(shopId,start,end,JSON.stringify(inventoryReadLocationIds(shopId,scope.branchScope)),...scopeBindings(shopId,scope)) as {month:number;amountPaise:number}[];
     for(const row of amounts)if(months[row.month-1])months[row.month-1].amountPaise=row.amountPaise;
     return months;
@@ -123,7 +123,7 @@ export class SalesOrderRepository {
     const billedLines = linked?.status==='POSTED' ? db.prepare('SELECT productId,unitId,transactionQuantity AS quantity FROM SalesInvoiceLine WHERE salesInvoiceId=?').all(linked.id) as FulfillmentInvoiceLine[] : [];
     order.fulfillment=deriveLegacyFulfillment(fulfillmentLines,billedLines,linked?.status??null,order.status,!!order.invoiceId);
     const links = db.prepare(`
-      SELECT i.id,i.invoiceNumber,i.status,i.invoiceDate,i.grandTotal,
+      SELECT i.id,i.invoiceNumber,i.status,i.invoiceDate,i.grandTotal,i.freightAmount,
         (SELECT group_concat(q.label, ' · ') FROM (
           SELECT rtrim(rtrim(printf('%.6f', sum(il.transactionQuantity)), '0'), '.') || ' ' || u.shortName AS label
           FROM SalesInvoiceLine il JOIN UnitOfMeasure u ON u.id=il.unitId
@@ -137,16 +137,20 @@ export class SalesOrderRepository {
     `).all(id) as NonNullable<SalesOrderDetail['linkedInvoices']>;
     order.linkedInvoices = links;
     const allocated = db.prepare(`
-      SELECT a.orderLinePosition AS position,a.invoiceId,a.quantity
-      FROM SalesOrderInvoiceAllocation a WHERE a.orderId=?
-    `).all(id) as {position:number;invoiceId:string;quantity:number}[];
+      SELECT a.orderLinePosition AS position,a.invoiceId,a.quantity,il.extraDiscountAmount
+      FROM SalesOrderInvoiceAllocation a JOIN SalesInvoice i ON i.id=a.invoiceId
+      JOIN SalesInvoiceLine il ON il.id=a.invoiceLineId AND il.salesInvoiceId=i.id
+      WHERE a.orderId=? AND i.status='POSTED'
+    `).all(id) as {position:number;invoiceId:string;quantity:number;extraDiscountAmount:number|null}[];
     if (allocated.length) {
       const totals = new Map<number,number>();
       const active = new Set(links.filter(i=>i.status==='POSTED').map(i=>i.id));
       const billed = new Set(allocated.map(a=>a.invoiceId));
-      let review = links.length!==active.size || active.size!==billed.size;
+      let review = links.some(i=>!['POSTED','CANCELLED'].includes(i.status)) || active.size!==billed.size;
+      order.billedDiscountPaise = order.lines.map(()=>0);
       for (const a of allocated) {
-        if (!active.has(a.invoiceId)) review=true;
+        if (!active.has(a.invoiceId) || !order.lines[a.position]) { review=true; continue; }
+        order.billedDiscountPaise[a.position] += Math.round((a.extraDiscountAmount??0)*100);
         totals.set(a.position,(totals.get(a.position)??0)+a.quantity);
       }
       const lines = fulfillmentLines.map(l=>{
@@ -157,7 +161,7 @@ export class SalesOrderRepository {
       });
       const full = lines.every(l=>l.pending===0);
       if (full ? !['INVOICED','DISPATCHED','CLOSED'].includes(order.status) : order.status!=='CONFIRMED') review=true;
-      order.fulfillment = {invoiceCount:links.length,state:review?'REVIEW':full?'FULL':'PARTIAL',
+      order.fulfillment = {invoiceCount:active.size,state:review?'REVIEW':full?'FULL':'PARTIAL',
         lines:review?lines.map(l=>({...l,invoiced:null,pending:null})):lines};
     }
     return order;

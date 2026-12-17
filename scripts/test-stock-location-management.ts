@@ -282,6 +282,34 @@ async function main() {
       eq(last.fulfillment?.lines[0].pending,0,'No balance left');
       eq(txA.currentStock(shop.id,prod.id,branchAGodown2.id),190,'Only selected quantities deducted');
       check(!salesOrderSvc.list('',1,'BACKORDER',scope).some(o=>o.id===split.id),'Completed order leaves backorders');
+      const splitSales = new SalesService(scope.branchScope);
+      const firstId = first.linkedInvoices![0].id;
+      const original = splitSales.getDraft(firstId).invoice;
+      const cancelFirst = (reason:string) => splitSales.cancelSale(firstId,reason,original.version,admin.username);
+      assert.throws(()=>cancelFirst(' '),/REASON_REQUIRED/);
+      cancelFirst('Incorrect quantity');
+      assert.throws(()=>cancelFirst('Duplicate'),/ALREADY_CANCELLED/);
+      const reopened = salesOrderSvc.get(split.id,scope);
+      eq(reopened.status,'CONFIRMED','Split order reopened');
+      eq(reopened.invoiceId,null,'Final pointer cleared');
+      eq(reopened.fulfillment?.lines[0].pending,4,'Only cancelled units reopened');
+      eq(reopened.fulfillment?.lines[0].invoiced,6,'Other invoice remains billed');
+      eq(reopened.linkedInvoices?.length,2,'Original links retained');
+      eq(txA.currentStock(shop.id,prod.id,branchAGodown2.id),194,'Only four restored');
+      assert.throws(()=>bill(4,1),/Order changed/);
+      const replaced = salesOrderSvc.advance(split.id,'INVOICED',admin.username,undefined,admin.userId,scope,
+        {expectedCount:1,expectedHistoryCount:2,quantities:[4]});
+      eq(replaced.fulfillment?.state,'FULL','Rebilling restores full status');
+      eq(replaced.linkedInvoices?.length,3,'Replacement preserves history');
+      for (const inv of replaced.linkedInvoices!.filter(i=>i.status==='POSTED')) {
+        splitSales.cancelSale(inv.id,'Cancel remaining invoice',splitSales.getDraft(inv.id).invoice.version,admin.username);
+      }
+      const unbilled = salesOrderSvc.get(split.id,scope);
+      eq(unbilled.fulfillment?.state,'UNBILLED','All split invoices cancelled');
+      eq(unbilled.fulfillment?.lines[0].pending,10,'Original demand fully restored');
+      eq(txA.currentStock(shop.id,prod.id,branchAGodown2.id),200,'Stock restored exactly once');
+      eq(salesOrderSvc.advance(split.id,'CANCELLED',admin.username,'No longer required',admin.userId,scope).status,
+        'CANCELLED','Separate order cancellation after all invoices reversed');
     } finally {
       upgradedDb.exec('ROLLBACK TO split_invoice_test; RELEASE split_invoice_test');
     }
@@ -318,6 +346,9 @@ async function main() {
     const postedInv = salesSvc.getDraft(invoicedOrder.invoiceId!).invoice;
     salesSvc.cancelSale(postedInv.id, 'Reconciliation cancellation test', postedInv.version, admin.username);
 
+    const reopenedFull = salesOrderSvc.get(order.id,{branchScope:salesScope});
+    eq(reopenedFull.status,'CONFIRMED','Single invoice cancellation reopens order');
+    eq(reopenedFull.fulfillment?.lines[0].pending,50,'Full billing quantity restored');
     eq(txA.currentStock(shop.id, prod.id, branchAGodown1.id), 500, 'After cancel: Branch A Godown 1 restored to 500');
     eq(txA.currentStock(shop.id, prod.id, branchAGodown2.id), 200, 'After cancel: Branch A Godown 2 untouched at 200');
     branchContextService.selectBranch(1, ALL_BRANCHES_ID);

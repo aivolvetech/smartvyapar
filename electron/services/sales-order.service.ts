@@ -251,7 +251,7 @@ export class SalesOrderService {
       if (status === 'CANCELLED' && (!cancellationReason || cancellationReason.length > 500)) {
         throw new Error('Enter a cancellation reason of up to 500 characters.');
       }
-      if (order.fulfillment?.state==='REVIEW' || (status==='CANCELLED' && order.linkedInvoices?.length))
+      if (order.fulfillment?.state==='REVIEW' || (status==='CANCELLED' && order.linkedInvoices?.some(i=>i.status==='POSTED')))
         throw Error('Reconcile linked invoices before changing this order.');
       let invoiceId = order.invoiceId;
       const sales = new SalesService(scope.branchScope);

@@ -1317,7 +1317,7 @@ export default function SalesOrderModule({
         const savedTotalWeight = formatTotalWeight(details.lines);
         const firstEvent = details.history[0];
         const lastEvent = details.history[details.history.length - 1];
-        const linked = details.linkedInvoices ?? [];
+        const linked = (details.linkedInvoices ?? []).filter(i=>i.status==='POSTED');
         const invoiceLink = (id:string, number:string) => onInvoices
           ? <button type="button" className="sv-link-btn" onClick={()=>onInvoices(id)}>{number}</button>
           : <strong>{number}</strong>;
@@ -1325,7 +1325,7 @@ export default function SalesOrderModule({
           ? <button type="button" className="sv-link-btn" onClick={()=>document.getElementById('sv-linked-invoices')?.scrollIntoView({block:'center'})}>{linked.length} linked invoices</button>
           : linked.length === 1 ? invoiceLink(linked[0].id,linked[0].invoiceNumber)
           : details.invoiceNumber || (details.fulfillment?.state==='REVIEW'?'Review required':'Not Invoiced');
-        const hasInvoiceTotals = (details.linkedInvoices?.length??0)<=1 && details.invoiceGrandTotal !== null && details.invoiceGrandTotal !== undefined;
+        const hasInvoiceTotals = linked.length<=1 && details.invoiceGrandTotal !== null && details.invoiceGrandTotal !== undefined;
         return (
           <PageLayout>
             <PageHeader
@@ -1358,7 +1358,7 @@ export default function SalesOrderModule({
                     </Button>
                   )}
                   {actions[details.status]
-                    ?.filter(([next]) => !(next==='CANCELLED' && details.linkedInvoices?.length) && (!orderEntryOnly || next === 'CONFIRMED') && canAdvance(next))
+                    ?.filter(([next]) => !(next==='CANCELLED' && linked.length) && (!orderEntryOnly || next === 'CONFIRMED') && canAdvance(next))
                     .map(([next, label]) => (
                       <Button
                         key={next}
@@ -1465,7 +1465,7 @@ export default function SalesOrderModule({
                   <div><Package/><div>Ordered<strong>{metric('ordered')}</strong></div></div>
                   <div><FileCheck/><div>Invoiced<strong>{metric('billed')}</strong></div></div>
                   <div><Hourglass/><div>Pending<strong>{metric('pending')}</strong></div></div>
-                  <div><Link2/><div>Linked Invoices<strong>{facts.invoiceCount}</strong></div></div>
+                  <div><Link2/><div>Active Invoices<strong>{facts.invoiceCount}</strong></div></div>
                 </div>
                 {facts.state!=='REVIEW' && facts.state!=='CANCELLED' && totals.map(([unit,g])=>{
                   const percent = g.ordered>0 ? Math.min(100,100*g.billed/g.ordered) : 0;
@@ -1487,7 +1487,7 @@ export default function SalesOrderModule({
                 {key:'pending',header:'Pending',align:'right',render:l=>l.pending??'—'}
               ]}/>
 
-                <p className="sv-fulfill-meta">Rates and discounts use saved order values. Freight is charged once on the first invoice.</p>
+                <p className="sv-fulfill-meta">Rates and discounts use saved order values. Cancelled invoices remain in history and do not count toward fulfillment.</p>
               </PageSection>
               {!!details.linkedInvoices?.length && <PageSection title="Linked Invoices">
                 <div className="sv-table-wrap"><table id="sv-linked-invoices" className="sv-table sv-linked-invoices">
@@ -1692,7 +1692,8 @@ export default function SalesOrderModule({
               <ActivityTimeline
                 items={details.history.map((event, index) => ({
                   id: `${event.status}-${index}`,
-                  action: `Status changed to ${event.status}`,
+                  action: event.reason?.startsWith('Invoice cancelled ') ? 'Invoice cancelled · Order reopened'
+                    : event.reason?.startsWith('Partial invoice ') ? 'Partial invoice posted' : `Status changed to ${event.status}`,
                   status: event.status,
                   timestamp: event.occurredAt,
                   actor: event.actor || 'System',
@@ -1737,7 +1738,7 @@ export default function SalesOrderModule({
                 void perform(async()=>{
                   const updated = await call<SalesOrderDetail>({
                     action:'advance', id:confirmInvoiceOrder.id, status:'INVOICED',
-                    selection:{expectedCount:confirmInvoiceOrder.fulfillment?.invoiceCount??0, quantities:billQty.map(Number)}
+                    selection:{expectedHistoryCount:confirmInvoiceOrder.linkedInvoices?.length, expectedCount:confirmInvoiceOrder.fulfillment?.invoiceCount??0, quantities:billQty.map(Number)}
                   });
                   setDetails(updated);
                   setConfirmInvoiceOrder(null);

@@ -228,7 +228,8 @@ export default function SalesHistoryModule({
 
     // Find the invoice version
     const targetItem = result.items.find(item => item.id === cancelInvoiceId);
-    const version = targetItem ? targetItem.version : 1;
+    const version = selectedInvoice?.id === cancelInvoiceId ? selectedInvoice.version : targetItem?.version;
+    if (version == null) { alert('Reopen the invoice before cancelling.'); return; }
 
     setCancelling(true);
     try {
@@ -869,7 +870,8 @@ export default function SalesHistoryModule({
         maxWidth={440}
       >
         <p style={{ fontSize: 13.5, color: '#475569', margin: '0 0 14px' }}>
-          Cancellation will reverse stock and financial effects. The original invoice will remain in history as CANCELLED.
+          Cancellation will reverse stock and financial effects. The invoice stays in history as CANCELLED.
+          For a linked order, only this invoice’s quantities become pending again. Reverse any receipts first.
         </p>
 
         <form onSubmit={handleCancelInvoice} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -879,7 +881,7 @@ export default function SalesHistoryModule({
               type="text"
               value={cancellationReason}
               onChange={(e) => setCancellationReason(e.target.value)}
-              placeholder="e.g. Returned Goods / Typo / Customer backed out"
+              placeholder="e.g. Incorrect billing quantity"
               required
               disabled={cancelling}
               autoFocus

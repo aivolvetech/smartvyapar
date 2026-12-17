@@ -73,8 +73,9 @@ export interface SalesOrderDetailLine extends SalesOrderLineInput, LineWeight {
 }
 
 export interface SalesOrderDetail extends SalesOrderSummary {
+  billedDiscountPaise?: number[];
   linkedInvoices?: {
-    id:string; invoiceNumber:string; status:string; invoiceDate:string; grandTotal:number;
+    id:string; invoiceNumber:string; status:string; invoiceDate:string; grandTotal:number; freightAmount?:number|null;
     quantities:string|null;
   }[];
   fulfillment?: import('./order-fulfillment').FulfillmentSummary;
@@ -117,7 +118,7 @@ export type SalesOrderRequest =
   | { action: 'save'; input: SalesOrderInput; id?: string }
   | { action: 'advance'; id: string; status: SalesOrderStatus; reason?: string; selection?: InvoiceSelection };
 
-export interface InvoiceSelection { expectedCount:number; quantities:number[] }
+export interface InvoiceSelection { expectedCount:number; expectedHistoryCount?:number; quantities:number[] }
 
 /** Read-only quick entry resolution. No order is persisted by this request. */
 export interface QuickSalesCsvRow {

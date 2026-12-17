@@ -6,6 +6,7 @@ export function planOrderInvoice(order: SalesOrderDetail, selection?: InvoiceSel
   if (!facts || !['UNBILLED','PARTIAL'].includes(facts.state) || facts.lines.length !== order.lines.length)
     throw Error('Review order fulfillment before billing.');
   if (selection !== undefined && (!selection || selection.expectedCount !== facts.invoiceCount ||
+      (selection.expectedHistoryCount ?? selection.expectedCount) !== (order.linkedInvoices?.length ?? facts.invoiceCount) ||
       !Array.isArray(selection.quantities) || selection.quantities.length !== order.lines.length))
     throw Error('Order changed. Reopen the order before billing.');
   const positions: number[] = [];
@@ -19,8 +20,13 @@ export function planOrderInvoice(order: SalesOrderDetail, selection?: InvoiceSel
     if (quantity !== fact.pending) complete = false;
     if (!quantity) return [];
     positions.push(index);
-    const extraDiscountAmount = allocatePartialPaise(Math.round((line.extraDiscountAmount ?? 0)*100),
-      line.quantity, fact.invoiced, quantity)/100;
+    // A cancelled middle split can leave a rounding penny on a surviving invoice.
+    const total = Math.round((line.extraDiscountAmount ?? 0)*100);
+    const used = order.billedDiscountPaise?.[index] ?? 0;
+    const share = allocatePartialPaise(total,line.quantity,fact.invoiced,quantity);
+    const remaining = total-used;
+    if (remaining<0) throw Error('Review the existing invoice discounts.');
+    const extraDiscountAmount = (quantity===fact.pending ? remaining : Math.min(remaining,share))/100;
     // Saved weight is the total for the original line in its original unit.
     const weight = line.weight == null || quantity === line.quantity
       ? line.weight
@@ -29,5 +35,6 @@ export function planOrderInvoice(order: SalesOrderDetail, selection?: InvoiceSel
   });
   if (!lines.length) throw Error('Select at least one quantity.');
   if (!complete && order.status !== 'CONFIRMED') throw Error('Confirm the order before partial billing.');
-  return {positions, complete, lines, freightAmount: facts.invoiceCount ? 0 : order.freightAmount};
+  return {positions, complete, lines, freightAmount: order.linkedInvoices?.some(i=>i.status==='POSTED' && (i.freightAmount??0)>0)
+    ? 0 : order.freightAmount};
 }

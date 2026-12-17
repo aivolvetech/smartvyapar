@@ -2203,17 +2203,28 @@ export class SalesService {
       if (db.prepare("SELECT 1 FROM SalesReturn WHERE salesInvoiceId = ? AND status = 'POSTED'").get(invoiceId)) {
         throw new Error('Cancel the posted sales returns before cancelling this invoice.');
       }
-      if (db.prepare(`SELECT 1 FROM SalesOrderInvoiceLink k JOIN SalesOrder o ON o.id=k.orderId
-        WHERE k.invoiceId=? AND (o.invoiceId IS NULL OR EXISTS
-          (SELECT 1 FROM SalesOrderInvoiceLink other WHERE other.orderId=o.id AND other.invoiceId<>k.invoiceId))`).get(invoiceId))
-        throw Error('Use a sales return for a split invoice.');
-      const order = db.prepare('SELECT id, status FROM SalesOrder WHERE invoiceId = ?')
-        .get(invoiceId) as { id: string; status: string } | undefined;
-      if (order && order.status !== 'INVOICED') throw new Error('A dispatched or closed order requires a sales return.');
+      // The final invoice pointer is only a convenience. Earlier splits belong to the same order.
+      const order = db.prepare(`SELECT o.id,o.status,o.invoiceId FROM SalesOrderInvoiceLink k
+        JOIN SalesOrder o ON o.id=k.orderId JOIN SalesInvoice i ON i.id=k.invoiceId
+        WHERE k.invoiceId=? AND o.shopId=i.shopId AND o.branchId=i.branchId
+          AND o.customerId=i.customerId AND o.stockLocationId=i.stockLocationId`)
+        .get(invoiceId) as {id:string; status:string; invoiceId:string|null}|undefined;
+      if (!order && db.prepare(`SELECT 1 FROM SalesOrderInvoiceLink WHERE invoiceId=?
+          UNION ALL SELECT 1 FROM SalesOrder WHERE invoiceId=?`).get(invoiceId,invoiceId))
+        throw Error('Reconcile the order invoice link before cancellation.');
       if (order) {
-        db.prepare("UPDATE SalesOrder SET status = 'CANCELLED' WHERE id = ?").run(order.id);
-        db.prepare("INSERT INTO SalesOrderEvent (orderId, status, actor, reason) VALUES (?, 'CANCELLED', ?, ?)")
-          .run(order.id, actor, reason.trim());
+        if (!['INVOICED','CONFIRMED'].includes(order.status))
+          throw Error('A dispatched or closed order requires a sales return.');
+        if (invoice.paidAmount > 0 || db.prepare(`SELECT 1 FROM SalesPayment
+          WHERE salesInvoiceId=? AND status='CAPTURED' AND paymentMode<>'CREDIT'`).get(invoiceId))
+          throw Error('Reverse received payments before cancelling this order invoice.');
+        if (db.prepare(`SELECT 1 FROM SalesOrderInvoiceLink k JOIN SalesInvoice i ON i.id=k.invoiceId
+          WHERE k.orderId=? AND k.invoiceId<>? AND i.status='POSTED' AND NOT EXISTS
+          (SELECT 1 FROM SalesOrderInvoiceAllocation a WHERE a.invoiceId=k.invoiceId AND a.orderId=k.orderId)`)
+          .get(order.id,invoiceId)) throw Error('Reconcile unallocated invoices before cancellation.');
+        db.prepare("UPDATE SalesOrder SET status='CONFIRMED', invoiceId=NULL WHERE id=?").run(order.id);
+        db.prepare("INSERT INTO SalesOrderEvent (orderId,status,actor,reason) VALUES (?,'CONFIRMED',?,?)")
+          .run(order.id,actor,'Invoice cancelled '+(invoice.invoiceNumber || invoiceId)+' — '+reason.trim());
       }
 
       // 3. Customer & Shop details
@@ -2347,7 +2358,7 @@ export class SalesService {
       }
 
       return this.getDraft(invoiceId, shop.id);
-    })();
+    }).immediate();
   }
 
   /**
