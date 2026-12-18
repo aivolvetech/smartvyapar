@@ -8,7 +8,7 @@ import {
   PURCHASE_CSV_COLUMNS, PURCHASE_CSV_REQUIRED, TransactionCsvGroup, TransactionCsvRequest, TransactionCsvResult,
 } from '../../../shared/types/transaction-csv';
 import { PurchaseService } from '../purchase.service';
-import { inventoryWriteBranchId, type InventoryBranchScope } from '../../database/repositories/inventory-branch-scope';
+import { inventoryWriteLocationId, inventoryWriteBranchId, type InventoryBranchScope } from '../../database/repositories/inventory-branch-scope';
 import { ShopRepository } from '../../database/repositories/shop.repository';
 
 type CsvLine = Record<typeof PURCHASE_CSV_COLUMNS[number], string>;
@@ -56,6 +56,18 @@ export class PurchaseCsvService {
     const mapped = [...index.values()].filter(position => position >= 0);
     if (new Set(mapped).size !== mapped.length) throw new Error('Map each CSV column to at most one field.');
 
+    // Keep the original invoice grouping stable across supplier and warehouse edits.
+    const targets = new Map<number,NonNullable<TransactionCsvRequest['purchaseTargets']>[number]>();
+    if (request.purchaseTargets !== undefined) {
+      if (!Array.isArray(request.purchaseTargets) || request.purchaseTargets.length>matrix.length)
+        throw Error('Invalid purchase selections.');
+      for (const target of request.purchaseTargets) {
+        if (!target || !Number.isSafeInteger(target.firstRow) || targets.has(target.firstRow) ||
+            [target.supplierId,target.stockLocationId].some(id=>id!==undefined && (typeof id!=='string'||!id.trim()||id.length>128)))
+          throw Error('Invalid invoice selections. Refresh the preview.');
+        targets.set(target.firstRow,target);
+      }
+    }
     const groups = new Map<string, { result: TransactionCsvGroup; header: CsvLine; lines: PurchaseLineInput[] }>();
     matrix.forEach((cells, position) => {
       if (!cells.some(value => String(value).trim())) return;
@@ -64,18 +76,19 @@ export class PurchaseCsvService {
         column, String(cells[index.get(column)!] ?? '').trim(),
       ])) as CsvLine;
       const { SupplierCode: party, SupplierInvoiceNumber: reference, ProductCode: product, Quantity: quantity } = row;
-      const key = party && reference ? JSON.stringify([normalizeSupplierText(party), reference]) : String(rowNumber);
+      const key = reference ? JSON.stringify([normalizeSupplierText(party), reference]) : String(rowNumber);
       let group = groups.get(key);
       if (!group) {
-        group = { result: { reference, party, rows: [], duplicate: false }, header: row, lines: [] };
+        group = { result: { reference, party, rows: [], duplicate: false, invoiceDate:row.InvoiceDate, warehouseCode:row.WarehouseCode, target:{firstRow:rowNumber} }, header: row, lines: [] };
         groups.set(key, group);
       }
       const preview = { rowNumber, reference, party, product, quantity, error: undefined as string | undefined };
       group.result.rows.push(preview);
       try {
-        if (!party || !reference) throw new Error('Supplier code and supplier invoice number are required.');
+        if (!reference) throw new Error('Supplier invoice number is required.');
         if (['InvoiceDate', 'WarehouseCode', 'Remarks'].some(field => {
           const column = field as keyof CsvLine;
+          if (column==='WarehouseCode' && targets.get(group.result.target!.firstRow)?.stockLocationId) return false;
           return row[column] !== group.header[column];
         })) throw new Error('Invoice date, warehouse and remarks must agree across the invoice.');
         group.lines.push(this.resolveLine(row));
@@ -87,13 +100,37 @@ export class PurchaseCsvService {
     const shop = new ShopRepository().getShop();
     if (!shop) throw new Error('Company profile is required.');
     const branchId = inventoryWriteBranchId(shop.id, this.scope);
-    const branch = getDatabaseConnection().prepare('SELECT code FROM Branch WHERE id=? AND shopId=?').get(branchId, shop.id) as {code:string} | undefined;
-    if (!branch) throw new Error('Active branch is unavailable.');
+    const db=getDatabaseConnection();
+    const byCode = db.prepare('SELECT id FROM StockLocation WHERE shopId=? AND branchId=? AND code=? COLLATE NOCASE AND isActive=1 AND allowPurchaseReceipt=1');
     const ready = new Map<TransactionCsvGroup, PurchaseDraftInput>();
+    const seen = new Map<string,TransactionCsvGroup>();
     for (const { result, header, lines } of groups.values()) {
+      const target=result.target!;
+      const choice=targets.get(target.firstRow);
+      targets.delete(target.firstRow);
       try {
-        const supplier = this.suppliers.findByNormalizedCode(normalizeSupplierText(header.SupplierCode));
-        if (!supplier?.isActive) throw new Error('Supplier code must identify an active supplier.');
+        const supplier = choice?.supplierId ? this.suppliers.findById(choice.supplierId)
+          : header.SupplierCode ? this.suppliers.findByNormalizedCode(normalizeSupplierText(header.SupplierCode)) : null;
+        if (supplier?.isActive) {
+          target.supplierId=supplier.id;
+          result.party=supplier.supplierCode;
+          for (const row of result.rows) row.party=result.party;
+        }
+        const matched = header.WarehouseCode
+          ? byCode.get(shop.id,branchId,header.WarehouseCode) as {id:string}|undefined : undefined;
+        const locationId=choice?.stockLocationId ?? matched?.id;
+        if (locationId) target.stockLocationId=inventoryWriteLocationId(shop.id,this.scope,'allowPurchaseReceipt',locationId);
+        if (!supplier?.isActive) throw Error('Select an active supplier.');
+        if (!target.stockLocationId) throw Error('Select a receiving stock location.');
+        const identity=JSON.stringify([supplier.id,header.SupplierInvoiceNumber]);
+        const previous=seen.get(identity);
+        if (previous) {
+          previous.duplicate=result.duplicate=true;
+          previous.error='Duplicate supplier invoice in this CSV.';
+          ready.delete(previous);
+          throw Error(previous.error);
+        }
+        seen.set(identity,result);
         if (this.invoices.duplicateSupplierInvoice(supplier.id, header.SupplierInvoiceNumber)) {
           result.duplicate = true;
           throw new Error('Supplier invoice already exists.');
@@ -101,19 +138,29 @@ export class PurchaseCsvService {
         const date = new Date(header.InvoiceDate);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(header.InvoiceDate) || !Number.isFinite(date.getTime()) ||
             date.toISOString().slice(0, 10) !== header.InvoiceDate) throw new Error('Use a valid invoice date in YYYY-MM-DD format.');
-        if (header.WarehouseCode && header.WarehouseCode.toUpperCase() !== branch.code.toUpperCase()) {
-          throw new Error('WarehouseCode must match the active branch code or be empty.');
-        }
         if (result.rows.some(row => row.error)) throw new Error('Correct the invalid rows before importing this invoice.');
-        const draft = { supplierId: supplier.id, supplierInvoiceNumber: header.SupplierInvoiceNumber,
+        const draft = { supplierId: supplier.id, stockLocationId:target.stockLocationId, supplierInvoiceNumber: header.SupplierInvoiceNumber,
           invoiceDate: header.InvoiceDate, notes: header.Remarks, lines };
         const calculation = this.purchases.calculatePurchase(draft);
         calculation.lines.forEach((line, i) => { result.rows[i].amount = line.lineTotal; });
+        result.gst={cgst:calculation.cgstTotal,sgst:calculation.sgstTotal,igst:calculation.igstTotal,cess:calculation.cessTotal};
         result.total = calculation.grandTotal;
         ready.set(result, draft);
       } catch (error) {
         result.error = error instanceof Error ? error.message : String(error);
       }
+    }
+    if (targets.size) throw Error('Invoice grouping changed. Refresh the preview.');
+    if (request.importDrafts && request.approvedPurchaseRows!==undefined) {
+      if (!Array.isArray(request.approvedPurchaseRows)) throw Error('Refresh invoice preview.');
+      const approved=new Set(request.approvedPurchaseRows);
+      for (const group of ready.keys()) {
+        if (!approved.has(group.target!.firstRow)) {
+          ready.delete(group);
+          group.error='Skipped in preview.';
+        }
+      }
+      if (approved.size!==ready.size) throw Error('Invoice eligibility changed. Refresh the preview.');
     }
     if (request.importDrafts === true && (request.skipBlocked === true || ready.size === groups.size)) {
       for (const [result, draft] of ready) {

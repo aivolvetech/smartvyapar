@@ -1,10 +1,13 @@
 import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
-import { DragEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, DragEvent, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Download, FileSpreadsheet, UploadCloud } from 'lucide-react';
 import {
   PURCHASE_CSV_COLUMNS, PURCHASE_CSV_REQUIRED, SALES_CSV_COLUMNS, SALES_CSV_REQUIRED,
-  TransactionCsvRequest, TransactionCsvResult,
+  TransactionCsvRequest, TransactionCsvResult, PurchaseTarget, TransactionCsvGroup,
 } from '../../../shared/types/transaction-csv';
+import type { SupplierListResult } from '../../../shared/models/supplier-purchase';
+import { SearchableSelect } from '../ui/Controls';
+import { useTransactionLocations } from '../ui/useTransactionLocations';
 import { IPCResponse } from '../../../shared/types/ipc';
 import { saveCsv } from './saveCsv';
 import {
@@ -46,6 +49,8 @@ export default function TransactionCsvWizard({
   const [busy, setBusy] = useState(false);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState('');
+  const [targets,setTargets] = useState<PurchaseTarget[]>([]);
+  const [checking,setChecking] = useState(false);
   const [confirmPost, setConfirmPost] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -71,7 +76,8 @@ export default function TransactionCsvWizard({
   );
 
   async function select(upload: File) {
-    if (busy || confirmPost) return;
+    if (busy || checking || confirmPost) return;
+    setTargets([]);
     setFile(undefined);
     setResult(undefined);
     setFinished(false);
@@ -109,13 +115,15 @@ export default function TransactionCsvWizard({
   }
 
   async function run(importDrafts: boolean, postPurchases = false) {
-    if (!file || busy) return;
+    if (!file || busy || checking) return;
     setBusy(true);
     setError('');
     if (importDrafts) setStep(5);
     try {
       const response = await invoke({
         csv: file.csv,
+        purchaseTargets:purchase && importDrafts ? groups.flatMap(g=>g.target && !g.error ? [g.target] : []) : undefined,
+        approvedPurchaseRows:purchase && importDrafts ? readyGroups.map(g=>g.rows[0].rowNumber) : undefined,
         mapping,
         importDrafts,
         skipBlocked,
@@ -132,6 +140,21 @@ export default function TransactionCsvWizard({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function recheck(next:PurchaseTarget[]) {
+    if (!file || busy || checking || finished) return;
+    setChecking(true);
+    setError('');
+    setSkipBlocked(false);
+    try {
+      const response=await invoke({csv:file.csv,mapping,purchaseTargets:next,importDrafts:false,postPurchases:false});
+      if (!response.success || !response.data) throw Error(response.error || 'Could not refresh preview.');
+      setTargets(next);
+      setResult(response.data);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not refresh preview.');
+    } finally { setChecking(false); }
   }
 
   function downloadErrors() {
@@ -195,8 +218,8 @@ export default function TransactionCsvWizard({
       {purchase && file && result && !busy ? (
         <div className="sv-page-actions" style={{flexWrap:'wrap',gap:10}}>
           <strong>{file.name}</strong>
-          {!finished && <Button onClick={()=>{setResult(undefined);setSkipBlocked(false);setStep(2);}}>Edit Mapping</Button>}
-          <Button onClick={()=>{setFile(undefined);setFinished(false);setResult(undefined);setStep(1);setError('');}}>
+          {!finished && <Button disabled={checking} onClick={()=>{setTargets([]);setResult(undefined);setSkipBlocked(false);setStep(2);}}>Edit Mapping</Button>}
+          <Button disabled={checking} onClick={()=>{setFile(undefined);setFinished(false);setResult(undefined);setStep(1);setError('');}}>
             {finished?'Import Another CSV':'Change File'}
           </Button>
         </div>
@@ -320,6 +343,7 @@ export default function TransactionCsvWizard({
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 600 }}>
                   <input
                     type="checkbox"
+                    disabled={checking}
                     checked={skipBlocked}
                     onChange={(event) => setSkipBlocked(event.target.checked)}
                   />
@@ -332,14 +356,14 @@ export default function TransactionCsvWizard({
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <Button
                   variant="primary"
-                  disabled={!can(purchase ? 'purchase.create' : 'salesOrders.create') || busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
+                  disabled={!can(purchase ? 'purchase.create' : 'salesOrders.create') || busy || checking || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
                   onClick={() => void run(true)}
                 >
                   {purchase ? 'Save as Drafts' : 'Import Valid Orders as Drafts'}
                 </Button>
                 {purchase && can('purchase.post') && (
                   <Button
-                    disabled={!can(purchase ? 'purchase.create' : 'salesOrders.create') || busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
+                    disabled={!can(purchase ? 'purchase.create' : 'salesOrders.create') || busy || checking || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
                     onClick={() => setConfirmPost(true)}
                   >
                     Submit Purchases
@@ -349,7 +373,8 @@ export default function TransactionCsvWizard({
             )}
           </div>
 
-          {step >= 4 && (
+          {purchase && !finished && <PurchasePreview groups={groups} targets={targets} checking={checking} onChange={recheck}/>}
+          {step >= 4 && (!purchase || finished) && (
             <div style={{ marginBottom: 16 }}>
               <h3 className="sv-section-title" style={{ marginBottom: 8 }}>Grouped Document Preview</h3>
               <DataTable
@@ -474,4 +499,92 @@ export default function TransactionCsvWizard({
       />
     </section>
   );
+}
+
+type PickOption = {value:string;label:string;sublabel:string};
+
+function PurchasePreview({groups,targets,checking,onChange}:{
+  groups:TransactionCsvGroup[];targets:PurchaseTarget[];checking:boolean;
+  onChange:(next:PurchaseTarget[])=>Promise<void>;
+}) {
+  const context=useTransactionLocations('allowPurchaseReceipt');
+  const [suppliers,setSuppliers]=useState<PickOption[]>([]);
+  const [supplierError,setSupplierError]=useState('');
+  const [supplier,setSupplier]=useState('');
+  const [location,setLocation]=useState('');
+  useEffect(()=>{
+    let active=true;
+    void (async()=>{
+      const options:PickOption[]=[];
+      for(let page=1;;page++){
+        const response:IPCResponse<SupplierListResult>=await (window as any).smartVyapar.getSuppliers({
+          page,pageSize:200,sortBy:'name',sortDirection:'ASC',isActive:true
+        });
+        if(!active) return;
+        if(!response.success || !response.data) throw Error(response.error || 'Unable to load suppliers.');
+        const {items,pagination}=response.data;
+        for(const item of items) if(item.isActive) options.push({value:item.id,label:item.name,sublabel:item.supplierCode});
+        if(!items.length || page>=pagination.totalPages) break;
+      }
+      if(active) setSuppliers(options);
+    })().catch(e=>{if(active)setSupplierError(String(e.message || e));});
+    return ()=>{active=false;};
+  },[]);
+  const locations=context.locations.map(l=>({value:l.id,label:l.name,sublabel:l.code}));
+  const supplierIds=useMemo(()=>new Set(suppliers.map(o=>o.value)),[suppliers]);
+  const change=(field:'supplierId'|'stockLocationId',id:string,firstRow?:number)=>{
+    const next=new Map(targets.map(t=>[t.firstRow,t] as const));
+    for(const group of groups) {
+      const row=group.rows[0].rowNumber;
+      if(firstRow!==undefined && row!==firstRow) continue;
+      next.set(row,{...next.get(row),firstRow:row,[field]:id});
+    }
+    void onChange([...next.values()]);
+  };
+  const money=(n:number)=>n.toLocaleString('en-IN',{style:'currency',currency:'INR'});
+  return <div style={{marginBottom:18}}>
+    <h3 className="sv-section-title">Purchase Invoice Preview</h3>
+    <ErrorState message={supplierError || context.error}/>
+    {groups.length>1 && <div style={{display:'flex',alignItems:'end',gap:12,flexWrap:'wrap',margin:'12px 0'}}>
+      <FormField label="Supplier">
+        <SearchableSelect options={suppliers} value={supplier} onChange={setSupplier} placeholder="Search supplier" disabled={checking}/>
+      </FormField>
+      <Button disabled={!supplier || checking} onClick={()=>change('supplierId',supplier)}>Apply Supplier to All</Button>
+      <FormField label="Receiving Stock Location">
+        <SearchableSelect options={locations} value={location} onChange={setLocation} placeholder="Search location" disabled={checking || !context.writable}/>
+      </FormField>
+      <Button disabled={!location || checking || !context.writable} onClick={()=>change('stockLocationId',location)}>Apply Location to All</Button>
+    </div>}
+    <p role="status">{checking?'Recalculating tax and totals…':'Check each supplier and receiving location before importing.'}</p>
+    <div className="sv-table-wrap" style={{overflow:'auto',maxHeight:'52vh'}}>
+      <table className="sv-table" style={{minWidth:920}}>
+        <thead><tr><th>Invoice / Date</th><th>Supplier *</th><th>Receiving Stock Location *</th><th>GST / Cess</th><th>Total</th><th>Status</th></tr></thead>
+        <tbody>{groups.map(g=>{
+          const row=g.rows[0].rowNumber;
+          const tax=g.gst;
+          return <tr key={row}>
+            <td><strong>{g.reference || 'Missing reference'}</strong><br/>{g.invoiceDate} · {g.rows.length} lines</td>
+            <td style={{minWidth:190}}>
+              <SearchableSelect options={suppliers} value={g.target?.supplierId && supplierIds.has(g.target.supplierId) ? g.target.supplierId : ''}
+                placeholder={g.target?.supplierId ? g.party : 'Select supplier'} ariaLabel={'Supplier '+g.reference} disabled={checking}
+                onChange={id=>change('supplierId',id,row)}/>
+              {!g.target?.supplierId && g.party && <small>CSV · {g.party}</small>}
+            </td>
+            <td style={{minWidth:205}}>
+              <SearchableSelect options={locations} value={locations.some(o=>o.value===g.target?.stockLocationId)?g.target?.stockLocationId || '':''} placeholder="Select location"
+                ariaLabel={'Receiving location '+g.reference} disabled={checking || !context.writable}
+                onChange={id=>change('stockLocationId',id,row)}/>
+              {!g.target?.stockLocationId && g.warehouseCode && <small>CSV · {g.warehouseCode}</small>}
+            </td>
+            <td>{!tax?'—':<>
+              {tax.igst ? <>IGST {money(tax.igst)}</> : <>CGST {money(tax.cgst)}<br/>SGST {money(tax.sgst)}</>}
+              {tax.cess>0 && <div>Cess {money(tax.cess)}</div>}
+            </>}</td>
+            <td>{g.total==null?'—':money(g.total)}</td>
+            <td style={{whiteSpace:'normal',maxWidth:225}}>{g.error?<span style={{color:'#b91c1c'}}>{g.error}</span>:<StatusBadge status="Ready" tone="success"/>}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+  </div>;
 }

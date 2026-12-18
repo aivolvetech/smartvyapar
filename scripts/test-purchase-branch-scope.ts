@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import './mock-electron';
 import { initializeDatabase } from '../electron/database/database-initializer';
-import { closeDatabaseConnection } from '../electron/database/database-connection';
+import { PurchaseCsvService } from '../electron/services/import/purchase-csv.service';
+import { closeDatabaseConnection, getDatabaseConnection } from '../electron/database/database-connection';
 import { ShopRepository } from '../electron/database/repositories/shop.repository';
 import { BranchRepository } from '../electron/database/repositories/branch.repository';
 import { SupplierRepository } from '../electron/database/repositories/supplier.repository';
@@ -67,6 +68,28 @@ async function main() {
     const makeDraft=(number:string,quantity:number)=>({supplierId:supplier.id,supplierInvoiceNumber:number,invoiceDate:'2026-12-09',lines:[{productId:product.id,quantity,unitPrice:100,mrp:200}]});
     const mainPurchase=mainService.createPurchaseDraft(makeDraft('MAIN-100',100)).invoice;
     const remotePurchase=remoteService.createPurchaseDraft(makeDraft('REMOTE-200',200)).invoice;
+    const dbForImport=getDatabaseConnection();
+    dbForImport.exec('SAVEPOINT purchase_csv_target_test');
+    try {
+      const importer=new PurchaseCsvService(remoteScope);
+      const columns=['SupplierInvoiceNumber','InvoiceDate','ProductCode','UOM','Quantity','PurchaseRate'];
+      const csv=[columns.join(','),'TEST-CSV,2026-12-09,BR-PUR,PCS,2,100','TEST-CSV,2026-12-09,BR-PUR,PCS,3,100'].join('\n');
+      const request={csv,mapping:Object.fromEntries(columns.map(key=>[key,key]))};
+      const blank=importer.run(request);
+      assert.equal(blank.groups.length,1);
+      assert(blank.groups[0].error);
+      const selection={firstRow:2,supplierId:supplier.id,stockLocationId:remotePurchase.stockLocationId!};
+      const wrong=importer.run({...request,purchaseTargets:[{...selection,stockLocationId:mainPurchase.stockLocationId!}],importDrafts:true});
+      assert(wrong.groups[0].error && !wrong.groups[0].draftId);
+      const selected={...request,purchaseTargets:[selection]};
+      assert.equal(importer.run(selected).groups[0].total,500);
+      const imported=importer.run({...selected,approvedPurchaseRows:[2],importDrafts:true});
+      const saved=remoteRepo.findById(imported.groups[0].draftId!)!;
+      assert.equal(saved.stockLocationId,selection.stockLocationId);
+      assert.equal(saved.supplierId,supplier.id);
+      assert.equal(saved.status,'DRAFT');
+      assert.equal(importer.run(selected).groups[0].duplicate,true);
+    } finally { dbForImport.exec('ROLLBACK TO purchase_csv_target_test; RELEASE purchase_csv_target_test'); }
     mainService.postPurchase(mainPurchase.id);
     remoteService.postPurchase(remotePurchase.id);
     assert.equal(new InventoryService().getProductStock(product.id).quantityOnHand,100);

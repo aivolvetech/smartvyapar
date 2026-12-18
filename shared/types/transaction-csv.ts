@@ -1,9 +1,9 @@
 export const PURCHASE_CSV_REQUIRED = [
-  'SupplierCode', 'SupplierInvoiceNumber', 'InvoiceDate', 'ProductCode', 'UOM', 'Quantity', 'PurchaseRate',
+  'SupplierInvoiceNumber', 'InvoiceDate', 'ProductCode', 'UOM', 'Quantity', 'PurchaseRate',
 ] as const;
 
 export const PURCHASE_CSV_COLUMNS = [
-  ...PURCHASE_CSV_REQUIRED, 'WarehouseCode', 'BatchNumber', 'FreeQuantity', 'DiscountPercent', 'GSTPercent', 'Remarks',
+  'SupplierCode', ...PURCHASE_CSV_REQUIRED, 'WarehouseCode', 'BatchNumber', 'FreeQuantity', 'DiscountPercent', 'GSTPercent', 'Remarks',
 ] as const;
 
 export const SALES_CSV_REQUIRED = [
@@ -16,7 +16,14 @@ export const SALES_CSV_COLUMNS = [
   'PreferredDeliveryDate', 'PaymentTerms', 'Remarks',
 ] as const;
 
+export interface PurchaseTarget {
+  firstRow:number;
+  supplierId?:string;
+  stockLocationId?:string;
+}
 export interface TransactionCsvRequest {
+  purchaseTargets?:PurchaseTarget[];
+  approvedPurchaseRows?:number[];
   csv: string;
   mapping?: Record<string, string>;
   importDrafts?: boolean;
@@ -35,6 +42,10 @@ export interface TransactionCsvRow {
 }
 
 export interface TransactionCsvGroup {
+  target?:PurchaseTarget;
+  invoiceDate?:string;
+  warehouseCode?:string;
+  gst?:{cgst:number;sgst:number;igst:number;cess:number};
   reference: string;
   party: string;
   rows: TransactionCsvRow[];
