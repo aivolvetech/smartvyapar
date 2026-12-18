@@ -4,9 +4,10 @@ import { TaxRateData } from '../../../shared/types/ipc';
 import { Button, PageSection, ProductLookup } from '../ui';
 import { useLocationProductStock } from '../ui/useLocationProductStock';
 
-export default function PurchaseLineEditor({ lines, setLines, stockLocationId }: { lines: any[]; setLines: (lines: any[]) => void; stockLocationId?: string }) {
-  const stock = useLocationProductStock(stockLocationId, 'purchase');
+export default function PurchaseLineEditor({ savedLabels = {}, lines, setLines, stockLocationId }: { savedLabels?: Record<string,string>; lines: any[]; setLines: (lines: any[]) => void; stockLocationId?: string }) {
+  const stock = useLocationProductStock(stockLocationId, 'purchase', true, 0, Object.keys(savedLabels));
   const products = stock.products;
+  const byId = new Map(products.map(p => [p.id,p] as const));
   const [taxRates, setTaxRates] = useState<TaxRateData[]>([]);
 
   useEffect(() => {
@@ -23,7 +24,7 @@ export default function PurchaseLineEditor({ lines, setLines, stockLocationId }:
   };
 
   const handleProductSelect = (idx: number, prodId: string) => {
-    const selected = products.find(p => p.id === prodId);
+    const selected = byId.get(prodId);
     const next = [...lines];
     next[idx] = {
       ...next[idx],
@@ -47,10 +48,13 @@ export default function PurchaseLineEditor({ lines, setLines, stockLocationId }:
             {lines.map((line, idx) => (
               <tr key={idx}>
                 <td>
-                  <ProductLookup products={products} value={line.productId} valueBy="id" purpose="purchase" disabled={stock.loading || !stockLocationId} onSelect={id => handleProductSelect(idx, id)} />
+                  <ProductLookup products={products} value={byId.has(line.productId) ? line.productId : ''}
+                    placeholder={line.productId ? savedLabels[line.productId] || (stock.loading ? 'Loading product…' : 'Product unavailable') : undefined}
+                    valueBy="id" purpose="purchase" disabled={stock.loading || !stockLocationId}
+                    onSelect={id => handleProductSelect(idx, id)} />
                 </td>
                 <td className="sv-num">
-                  {(() => { const p = products.find(p => p.id === line.productId); const q = p?.locationStock; return <span style={{ color: q == null ? '#64748b' : q > 0 ? '#15803d' : '#b91c1c', fontWeight: 600 }}>{q == null ? '—' : q.toLocaleString('en-IN') + ' ' + (p?.unitShortName ?? '')}</span>; })()}
+                  {(() => { const p = byId.get(line.productId); const q = p?.locationStock; return <span style={{ color: q == null ? '#64748b' : q > 0 ? '#15803d' : '#b91c1c', fontWeight: 600 }}>{q == null ? '—' : q.toLocaleString('en-IN') + ' ' + (p?.unitShortName ?? '')}</span>; })()}
                 </td>
                 <td>
                   <input 

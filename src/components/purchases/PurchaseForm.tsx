@@ -32,6 +32,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
   const [notes, setNotes] = useState('');
   const [invoiceDiscountType, setInvoiceDiscountType] = useState('NONE');
   const [invoiceDiscountValue, setInvoiceDiscountValue] = useState(0);
+  const [savedLabels,setSavedLabels] = useState<Record<string,string>>({});
   const [lines, setLines] = useState<any[]>([]);
   const [totals, setTotals] = useState<any>(null);
   const [error, setError] = useState('');
@@ -56,6 +57,13 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
           setNotes(p.notes || '');
           setInvoiceDiscountType(p.invoiceDiscountType);
           setInvoiceDiscountValue(p.invoiceDiscountValue);
+          // Display metadata stays outside the purchase payload.
+          const labels:Record<string,string> = {};
+          for (const line of res.data.lines) {
+            labels[line.productId] = [line.productNameSnapshot,line.productCodeSnapshot]
+              .filter(Boolean).join(' · ');
+          }
+          setSavedLabels(labels);
           setLines(res.data.lines.map((l: any) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, mrp: l.mrp, discountType: l.discountType, discountValue: l.discountValue, taxRateId: l.taxRateId })));
           setTotals(p);
         }
@@ -147,7 +155,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
               </FormField>
             </div>
           </FormSection>
-          <PurchaseLineEditor lines={lines} setLines={setLines} stockLocationId={locationValid ? selectedLocationId : undefined} />
+          <PurchaseLineEditor savedLabels={savedLabels} lines={lines} setLines={setLines} stockLocationId={locationValid ? selectedLocationId : undefined} />
           <div className="sv-card">
             <FormActionFooter
               left={<Button variant="outline" onClick={onCancel}>Cancel</Button>}

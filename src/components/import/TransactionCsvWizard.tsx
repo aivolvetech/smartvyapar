@@ -71,6 +71,7 @@ export default function TransactionCsvWizard({
   );
 
   async function select(upload: File) {
+    if (busy || confirmPost) return;
     setFile(undefined);
     setResult(undefined);
     setFinished(false);
@@ -88,15 +89,18 @@ export default function TransactionCsvWizard({
       }
       const { headers } = response.data;
       setFile({ name: upload.name, size: upload.size, csv, headers });
-      setMapping(
-        Object.fromEntries(
-          columns.map((column) => [
-            column,
-            headers.find((header) => header.toLowerCase() === column.toLowerCase()) ?? '',
-          ]),
-        ),
-      );
+      const mapped:Record<string,string> = Object.fromEntries(columns.map(column=>[
+        column,headers.find(header=>header.toLowerCase()===column.toLowerCase()) ?? ''
+      ]));
+      setMapping(mapped);
       setStep(2);
+      // Never silently drop non-template columns or submit on upload.
+      if (purchase && required.every(key=>mapped[key]) && headers.every(h=>Object.values(mapped).includes(h))) {
+        const preview=await invoke({csv,mapping:mapped,importDrafts:false,postPurchases:false});
+        if (!preview.success || !preview.data) throw Error(preview.error || 'Could not validate purchase CSV.');
+        setResult(preview.data);
+        setStep(4);
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -105,7 +109,7 @@ export default function TransactionCsvWizard({
   }
 
   async function run(importDrafts: boolean, postPurchases = false) {
-    if (!file) return;
+    if (!file || busy) return;
     setBusy(true);
     setError('');
     if (importDrafts) setStep(5);
@@ -122,7 +126,7 @@ export default function TransactionCsvWizard({
       }
       setResult(response.data);
       setFinished(importDrafts);
-      setStep(importDrafts ? 6 : 3);
+      setStep(importDrafts ? 6 : purchase ? 4 : 3);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -162,7 +166,8 @@ export default function TransactionCsvWizard({
         <div>
           <h2 className="sv-section-title">{title}</h2>
           <p className="sv-section-sub" style={{ marginBottom: 0 }}>
-            Follow the 6-step wizard to map, validate, preview grouped {documentLabel}s, and import atomically.
+            {purchase ? 'Upload a CSV, review the invoices, then save drafts or submit.' :
+              'Follow the 6-step wizard to map, validate, preview grouped orders, and import.'}
           </p>
         </div>
         <Button onClick={() => saveCsv(`${kind}_import_template.csv`, [[...columns]])}>
@@ -171,7 +176,7 @@ export default function TransactionCsvWizard({
         </Button>
       </div>
 
-      <div className="sv-stepper" aria-label="Import steps">
+      {!purchase && <div className="sv-stepper" aria-label="Import steps">
         {STEPS.map((label, idx) => {
           const num = idx + 1;
           const active = step === num;
@@ -183,11 +188,19 @@ export default function TransactionCsvWizard({
             </div>
           );
         })}
-      </div>
+      </div>}
 
       <ErrorState message={error} />
 
-      {/* Step 1: Upload File */}
+      {purchase && file && result && !busy ? (
+        <div className="sv-page-actions" style={{flexWrap:'wrap',gap:10}}>
+          <strong>{file.name}</strong>
+          {!finished && <Button onClick={()=>{setResult(undefined);setSkipBlocked(false);setStep(2);}}>Edit Mapping</Button>}
+          <Button onClick={()=>{setFile(undefined);setFinished(false);setResult(undefined);setStep(1);setError('');}}>
+            {finished?'Import Another CSV':'Change File'}
+          </Button>
+        </div>
+      ) : (
       <div
         className={`sv-dropzone${dragOver ? ' is-dragover' : ''}`}
         onDragOver={(e) => {
@@ -223,7 +236,7 @@ export default function TransactionCsvWizard({
         <div style={{ fontSize: 13, color: '#64748B', marginTop: 4 }}>
           Supports `.csv` files up to 2 MB. Grouped by {purchase ? 'supplier invoice' : 'order reference'}.
         </div>
-      </div>
+      </div>)}
 
       {busy && (
         <div style={{ marginTop: 16 }}>
@@ -232,7 +245,7 @@ export default function TransactionCsvWizard({
       )}
 
       {/* Step 2: Map Columns */}
-      {file && !busy && (
+      {file && !busy && (!purchase || !result) && (
         <div style={{ marginTop: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <h3 className="sv-section-title" style={{ margin: 0 }}>
@@ -292,7 +305,7 @@ export default function TransactionCsvWizard({
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              {step === 3 && (
+              {!purchase && step === 3 && (
                 <Button variant="primary" onClick={() => setStep(4)}>
                   Continue to Document Preview
                 </Button>
@@ -322,14 +335,14 @@ export default function TransactionCsvWizard({
                   disabled={!can(purchase ? 'purchase.create' : 'salesOrders.create') || busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
                   onClick={() => void run(true)}
                 >
-                  Import Valid {purchase ? 'Invoices' : 'Orders'} as Drafts
+                  {purchase ? 'Save as Drafts' : 'Import Valid Orders as Drafts'}
                 </Button>
                 {purchase && can('purchase.post') && (
                   <Button
                     disabled={!can(purchase ? 'purchase.create' : 'salesOrders.create') || busy || groups.length === blocked.length || (!!blocked.length && !skipBlocked)}
                     onClick={() => setConfirmPost(true)}
                   >
-                    Import and Submit
+                    Submit Purchases
                   </Button>
                 )}
               </div>
@@ -391,7 +404,8 @@ export default function TransactionCsvWizard({
             </div>
           )}
 
-          <h3 className="sv-section-title" style={{ marginBottom: 8 }}>Row Validation Table</h3>
+          <details open={!purchase || !!blocked.length}>
+          <summary style={{cursor:'pointer',fontWeight:600,marginBottom:8}}>Row Validation ({rowCount})</summary>
           <DataTable
             columns={[
               { key: 'rowNumber', header: 'CSV Row #', align: 'right', render: (r) => r.rowNumber },
@@ -442,6 +456,7 @@ export default function TransactionCsvWizard({
             rowKey={(r) => String(r.rowNumber)}
             empty={<EmptyState title="No CSV rows parsed" />}
           />
+          </details>
         </div>
       )}
 
