@@ -189,6 +189,13 @@ export class StockLocationRepository {
     return rows.map(mapRow);
   }
 
+  public branchForLocation(shopId:string, id:string):string {
+    const row=this.db.prepare('SELECT branchId FROM StockLocation WHERE shopId=? AND id=?')
+      .get(shopId,id) as {branchId:string}|undefined;
+    if (!row) throw Error('Stock location was not found.');
+    return row.branchId;
+  }
+
   public findById(shopId: string, id: string): StockLocation | null {
     const rows = this.list(shopId, null, undefined);
     return rows.find((r) => r.id === id) ?? null;
@@ -225,7 +232,7 @@ export class StockLocationRepository {
         MAX(t.occurredAt) AS lastMovementAt
       FROM InventoryTransaction t
       JOIN Product p ON p.id = t.productId
-      LEFT JOIN UnitOfMeasure u ON u.id = p.baseUnitId
+      LEFT JOIN UnitOfMeasure u ON u.id = p.primaryUnitId
       WHERE t.shopId = ? AND t.stockLocationId = ?
       GROUP BY p.id
       HAVING ABS(SUM(t.quantity)) > 0.000001

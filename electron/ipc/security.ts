@@ -170,7 +170,11 @@ export function handleBusinessIpc(
           !featureAccessAllowed(session.user, 'salesOrders.create')) {
         return { success: false, error: 'You do not have permission to create sales drafts.' };
       }
-      if (session.user.assignedBankAccountsOnly &&
+      const locationAdmin = session.user.standardRole==='COMPANY_ADMIN' && [
+        IPC_CHANNELS.STOCK_LOCATION_DETAIL, IPC_CHANNELS.STOCK_LOCATION_UPDATE, IPC_CHANNELS.STOCK_LOCATION_CREATE,
+        IPC_CHANNELS.STOCK_LOCATION_TOGGLE_ACTIVE, IPC_CHANNELS.STOCK_LOCATION_SET_DEFAULT,
+      ].some(c=>c===channel);
+      if (session.user.assignedBankAccountsOnly && !locationAdmin &&
           !orderBranchChannels.has(channel) && channel !== IPC_CHANNELS.BANKING_WORKSPACE && channel !== IPC_CHANNELS.SHOP_GET) {
         return { success: false, error: 'This operation requires company-wide banking access.' };
       }

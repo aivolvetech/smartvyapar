@@ -23,10 +23,16 @@ const branchRepo = new BranchRepository();
 const shopRepo = new ShopRepository();
 const stockLocationService = new StockLocationService();
 
+// Location master scope is independent of the active warehouse for transactions.
+function masterLocationIds(sender:number) {
+  if (getDmsSession(sender).user?.standardRole==='COMPANY_ADMIN') return null;
+  return branchContextService.authorizedLocationIds(sender);
+}
+
 function checkLocationWrite(sender:number, target:{id:string}|{branchId:string}) {
   const allowed = branchContextService.authorizedBranchIds(sender);
-  const branchId = 'id' in target ? stockLocationService.getDetail(
-    branchContextService.authorizedLocationIds(sender),target.id).location.branchId : target.branchId;
+  const branchId = 'id' in target ? stockLocationService.branchForWrite(
+    masterLocationIds(sender),target.id) : target.branchId;
   if (!branchId || (allowed && !allowed.includes(branchId))) throw new Error('Location outside assigned branches.');
 }
 
@@ -190,7 +196,7 @@ export function registerBranchIpc() {
       if (typeof branchIdOrFilter === 'string' || branchIdOrFilter === undefined) {
         return { success: true, data: branchContextService.listLocations(event.sender.id, shop.id, branchIdOrFilter).map(locationProjection(event.sender.id).project) };
       }
-      const allowedLocations = branchContextService.authorizedLocationIds(event.sender.id);
+      const allowedLocations = masterLocationIds(event.sender.id);
       const allowedBranches = branchContextService.authorizedBranchIds(event.sender.id);
       let items = stockLocationService.list(allowedLocations, branchIdOrFilter);
       if (allowedBranches !== null) {
@@ -205,7 +211,7 @@ export function registerBranchIpc() {
 
   handleBusinessIpc(IPC_CHANNELS.STOCK_LOCATION_DETAIL, (event, id: string) => {
     try {
-      const allowedLocations = branchContextService.authorizedLocationIds(event.sender.id);
+      const allowedLocations = masterLocationIds(event.sender.id);
       const detail = stockLocationService.getDetail(allowedLocations, String(id || ''));
       const allowedBranches = branchContextService.authorizedBranchIds(event.sender.id);
       if (allowedBranches !== null && !allowedBranches.includes(detail.location.branchId)) {

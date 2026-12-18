@@ -190,6 +190,21 @@ async function main() {
     invB.postOpeningStock({ productId: prod.id, quantity: 300, unitCost: 100, stockLocationId: branchBGodown1.id });
     invB.postOpeningStock({ productId: prod.id, quantity: 100, unitCost: 100, stockLocationId: branchBGodown2.id });
 
+    // Editing another branch's stocked location must not require inventory valuation.
+    const beforeEdit=slService.getDetail(null,branchBGodown2.id);
+    const productRow=beforeEdit.inventorySummary.find(item=>item.productId===prod.id);
+    eq(productRow?.unitShortName,'PCS','Detail resolves product primary unit');
+    eq(productRow?.onHandQuantity,100,'Detail reports the location stock');
+    eq(slService.branchForWrite(null,branchBGodown2.id),branchB.id,'Company scope allows other branches');
+    assert.throws(()=>slService.branchForWrite([branchAGodown1.id],branchBGodown2.id),/not assigned/);
+    const changed=slService.update(admin.userId,admin.username,branchBGodown2.id,{
+      description:'Updated warehouse',version:beforeEdit.location.version});
+    eq(changed.description,'Updated warehouse','Stocked location description saved');
+    eq(changed.branchId,branchB.id,'Edit preserves location ownership');
+    assert.throws(()=>slService.update(admin.userId,admin.username,changed.id,
+      {version:beforeEdit.location.version,name:'Stale edit'}),/modified elsewhere/);
+    eq(slService.getDetail(null,changed.id).inventorySummary[0].onHandQuantity,100,'Edit preserves stock');
+
     // Check Branch A totals (Physical = 720, Sellable = 700)
     branchContextService.selectBranch(1, mainBranch.id);
     branchContextService.selectLocation(1, ALL_LOCATIONS_ID);

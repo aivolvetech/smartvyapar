@@ -22,6 +22,12 @@ export class StockLocationService {
     return this.repo.list(this.requireShopId(), allowedLocationIds, filter);
   }
 
+  public branchForWrite(allowedLocationIds:string[]|null,id:string):string {
+    if (allowedLocationIds!==null && !allowedLocationIds.includes(id))
+      throw Error('This stock location is not assigned to your account.');
+    return this.repo.branchForLocation(this.requireShopId(),id);
+  }
+
   public getDetail(allowedLocationIds: string[] | null, id: string): StockLocationDetail {
     const shopId = this.requireShopId();
     if (allowedLocationIds !== null && !allowedLocationIds.includes(id)) {

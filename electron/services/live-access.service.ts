@@ -60,6 +60,13 @@ export function liveRights(user:User): Capability[] | undefined {
   const rights = standardOperationalGrants(policy, {role,active:true,mustChangePassword:false,
     assignedStockLocationsOnly:!!user.assignedStockLocationsOnly,assignedBankAccountsOnly:!!user.assignedBankAccountsOnly,
     visibility:user.salesOrderVisibility},disabled,denied,accessRights);
+  // A verified company admin maintains the company location directory even when
+  // transaction locations are restricted. No valuation, export or inventory grants.
+  if (role==='COMPANY_ADMIN' && !disabled.includes('stockLocations') && !denied.includes('stockLocations.view')) {
+    const management:Capability[]=['stockLocations.view','stockLocations.edit','stockLocations.create',
+      'stockLocations.activate','stockLocations.deactivate','stockLocations.setDefault'];
+    for (const right of management) if (!denied.includes(right) && !rights.includes(right)) rights.push(right);
+  }
   // Dashboard entry is safe without financial aggregates. Individual queries enforce their own audience.
   if (policy.grants[role].includes('dashboard.view') && !disabled.includes('dashboard') && !denied.includes('dashboard.view')
       && !user.assignedStockLocationsOnly && !user.assignedBankAccountsOnly && !rights.includes('dashboard.view')) rights.push('dashboard.view');
