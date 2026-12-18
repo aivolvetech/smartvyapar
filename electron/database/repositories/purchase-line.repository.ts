@@ -1,3 +1,4 @@
+import { calculateLineWeight } from '../../../shared/models/weight';
 import crypto from 'crypto';
 import { getDatabaseConnection } from '../database-connection';
 import { RepositoryError } from './repository-errors';
@@ -5,9 +6,17 @@ import { PurchaseInvoiceLine } from '../../../shared/models/supplier-purchase';
 
 export type PurchaseLineRowInput = Omit<PurchaseInvoiceLine, 'id' | 'createdAt' | 'updatedAt'> & { id?: string };
 
+const lineQuery = `SELECT l.*, p.weight AS masterWeight, p.weightUnit AS masterWeightUnit
+  FROM PurchaseInvoiceLine l LEFT JOIN Product p ON p.id=l.productId`;
+
 function mapLine(row: any): PurchaseInvoiceLine {
   return {
     id: row.id,
+    weightFromMaster: row.unitWeightSnapshot == null,
+    ...calculateLineWeight({
+      weight: row.unitWeightSnapshot ?? row.masterWeight,
+      weightUnit: row.unitWeightSnapshot == null ? row.masterWeightUnit : row.weightUnitSnapshot,
+    }, row.baseQuantity ?? row.quantity ?? 0),
     purchaseInvoiceId: row.purchaseInvoiceId,
     productId: row.productId,
     productCodeSnapshot: row.productCodeSnapshot,
@@ -119,16 +128,16 @@ export class PurchaseLineRepository {
 
   public findById(id: string): PurchaseInvoiceLine | null {
     const db = getDatabaseConnection();
-    const row = db.prepare('SELECT * FROM PurchaseInvoiceLine WHERE id=?').get(id);
+    const row = db.prepare(lineQuery+' WHERE l.id=?').get(id);
     return row ? mapLine(row) : null;
   }
 
   public listByInvoice(purchaseInvoiceId: string): PurchaseInvoiceLine[] {
     const db = getDatabaseConnection();
     const rows = db.prepare(`
-      SELECT * FROM PurchaseInvoiceLine
-      WHERE purchaseInvoiceId=?
-      ORDER BY createdAt ASC, id ASC
+      ${lineQuery}
+      WHERE l.purchaseInvoiceId=?
+      ORDER BY l.createdAt ASC, l.id ASC
     `).all(purchaseInvoiceId) as any[];
     return rows.map(mapLine);
   }

@@ -1,3 +1,5 @@
+import { useLocationProductStock } from '../ui/useLocationProductStock';
+import { calculateLineWeight, type LineWeight } from '../../../shared/models/weight';
 import { useEffect, useState } from 'react';
 import { useTransactionLocations } from '../ui/useTransactionLocations';
 import { SupplierListItem } from '../../../shared/models/supplier-purchase';
@@ -34,12 +36,14 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
   const [invoiceDiscountValue, setInvoiceDiscountValue] = useState(0);
   const [savedLabels,setSavedLabels] = useState<Record<string,string>>({});
   const [lines, setLines] = useState<any[]>([]);
+  const stock = useLocationProductStock(locationValid ? selectedLocationId : undefined, 'purchase', true, 0, Object.keys(savedLabels));
+  const productsById = new Map(stock.products.map(p=>[p.id,p] as const));
   const [totals, setTotals] = useState<any>(null);
   const [error, setError] = useState('');
   const [postOpen, setPostOpen] = useState(false);
   const formValid = locationValid && Boolean(supplierId && invoiceDate && lines.length && lines.every(l => l.productId && Number.isFinite(l.quantity) && l.quantity > 0 && Number.isFinite(l.unitPrice) && l.unitPrice >= 0));
 
-  const input = () => ({ supplierId, supplierInvoiceNumber, invoiceDate, dueDate, notes, invoiceDiscountType, invoiceDiscountValue, lines, stockLocationId: selectedLocationId });
+  const input = () => ({ supplierId, supplierInvoiceNumber, invoiceDate, dueDate, notes, invoiceDiscountType, invoiceDiscountValue, lines:lines.map(({unitNameSnapshot,...line})=>line), stockLocationId: selectedLocationId });
 
   useEffect(() => {
     (async () => {
@@ -64,21 +68,42 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
               .filter(Boolean).join(' · ');
           }
           setSavedLabels(labels);
-          setLines(res.data.lines.map((l: any) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, mrp: l.mrp, discountType: l.discountType, discountValue: l.discountValue, taxRateId: l.taxRateId })));
-          setTotals(p);
+          setLines(res.data.lines.map((l: any) => ({ productId: l.productId, unitId:l.unitId, unitNameSnapshot:l.unitNameSnapshot, quantity: l.transactionQuantity ?? l.quantity, unitPrice: l.unitPrice, mrp: l.mrp, discountType: l.discountType, discountValue: l.discountValue, taxRateId: l.taxRateId })));
+
         }
       }
     })();
   }, [purchaseId]);
 
+  const calculationKey=JSON.stringify(input());
+  const [quoteKey,setQuoteKey]=useState('');
+  const [quoteError,setQuoteError]=useState('');
   useEffect(() => {
-    if (!supplierId || !locationValid || lines.length === 0) return;
-    const t = setTimeout(async () => {
-      const res = await (window as any).smartVyapar.calculatePurchase(input());
-      if (res.success) setTotals(res.data);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [supplierId, supplierInvoiceNumber, invoiceDate, dueDate, notes, invoiceDiscountType, invoiceDiscountValue, JSON.stringify(lines), selectedLocationId, locationValid]);
+    setQuoteError('');
+    if (!supplierId || !locationValid || !lines.length) return;
+    let active=true;
+    const timer=setTimeout(async()=>{
+      try {
+        const request=input();
+        // Reference uniqueness is checked on save with the actual draft ID.
+        const res=await (window as any).smartVyapar.calculatePurchase(purchaseId ? {...request,supplierInvoiceNumber:undefined} : request);
+        if(!active) return;
+        if(!res.success) throw Error(res.error || 'Could not calculate purchase.');
+        setTotals(res.data);
+        setQuoteKey(calculationKey);
+      } catch(err) {
+        if(active) setQuoteError(err instanceof Error ? err.message : 'Could not calculate purchase.');
+      }
+    },200);
+    return ()=>{ active=false; clearTimeout(timer); };
+  },[calculationKey,locationValid,purchaseId]);
+  const currentTotals=quoteKey===calculationKey && !quoteError ? totals : null;
+  const weights:LineWeight[]=lines.map((line,index)=>{
+    const calculated=currentTotals?.lines?.[index];
+    if(calculated) return calculated;
+    const product=productsById.get(line.productId);
+    return product && !line.unitId ? calculateLineWeight(product,line.quantity) : {};
+  });
 
   const save = async () => {
     setError('');
@@ -155,7 +180,8 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
               </FormField>
             </div>
           </FormSection>
-          <PurchaseLineEditor savedLabels={savedLabels} lines={lines} setLines={setLines} stockLocationId={locationValid ? selectedLocationId : undefined} />
+          {quoteError && <ErrorState message={quoteError}/>}
+          <PurchaseLineEditor stock={stock} weights={weights} savedLabels={savedLabels} lines={lines} setLines={setLines} stockLocationId={locationValid ? selectedLocationId : undefined} />
           <div className="sv-card">
             <FormActionFooter
               left={<Button variant="outline" onClick={onCancel}>Cancel</Button>}
@@ -167,7 +193,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
           <PurchasePostDialog open={postOpen} onConfirm={post} onCancel={() => setPostOpen(false)} />
         </>
       }
-      summary={<PurchaseSummary totals={totals} />}
+      summary={<PurchaseSummary totals={currentTotals} weights={weights} />}
     />
   );
 }

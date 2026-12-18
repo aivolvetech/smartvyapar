@@ -79,12 +79,6 @@ export default function PurchaseModule({
       )}
       {route.page === 'VIEW' && (
         <>
-          <PageHeader
-            group="Purchase"
-            title="Purchase Details"
-            description="Review supplier purchase lines, tax breakdown, and submission status."
-            actions={<Button onClick={() => setRoute({ page: 'LIST' })}>Back to Purchases</Button>}
-          />
           <PurchaseView purchaseId={route.id} onBack={() => setRoute({ page: 'LIST' })}
             onEdit={can('purchase.editDraft') ? () => setRoute({ page: 'EDIT', id: route.id }) : undefined}
             canPost={can('purchase.post')} canCancel={can('purchase.cancel')} canPrint={can('documents.print')} />

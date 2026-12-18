@@ -1,9 +1,14 @@
+import { formatTotalWeight, type LineWeight } from '../../../shared/models/weight';
 import { FinancialSummary } from '../ui';
 
-export default function PurchaseSummary({ totals }: { totals: any }) {
+export default function PurchaseSummary({ totals, weights=[] }: { totals: any; weights?:LineWeight[] }) {
   return (
     <FinancialSummary
       title="Purchase Summary"
+      footer={<div style={{background:'#edf5ff',borderRadius:8,padding:12,color:'#144c91'}}>
+        <div className="sv-summary-line"><strong>Total Weight</strong><strong>{formatTotalWeight(weights)||'—'}</strong></div>
+        {weights.some(l=>!l.weight) && <small>Missing weights excluded</small>}
+      </div>}
       rows={[
         { label: 'Subtotal', value: totals?.subtotal || 0 },
         { label: 'Line Discount', value: totals?.lineDiscountTotal || 0, muted: true },

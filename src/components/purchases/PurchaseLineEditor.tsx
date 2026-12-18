@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { TaxRateData } from '../../../shared/types/ipc';
 import { Button, PageSection, ProductLookup } from '../ui';
-import { useLocationProductStock } from '../ui/useLocationProductStock';
+import { formatWeight, type LineWeight } from '../../../shared/models/weight';
+import type { useLocationProductStock } from '../ui/useLocationProductStock';
 
-export default function PurchaseLineEditor({ savedLabels = {}, lines, setLines, stockLocationId }: { savedLabels?: Record<string,string>; lines: any[]; setLines: (lines: any[]) => void; stockLocationId?: string }) {
-  const stock = useLocationProductStock(stockLocationId, 'purchase', true, 0, Object.keys(savedLabels));
+export default function PurchaseLineEditor({ stock, weights, savedLabels = {}, lines, setLines, stockLocationId }: { stock:ReturnType<typeof useLocationProductStock>; weights:LineWeight[]; savedLabels?: Record<string,string>; lines: any[]; setLines: (lines: any[]) => void; stockLocationId?: string }) {
   const products = stock.products;
   const byId = new Map(products.map(p => [p.id,p] as const));
   const [taxRates, setTaxRates] = useState<TaxRateData[]>([]);
@@ -29,6 +29,8 @@ export default function PurchaseLineEditor({ savedLabels = {}, lines, setLines, 
     next[idx] = {
       ...next[idx],
       productId: prodId,
+      unitId: undefined,
+      unitNameSnapshot: undefined,
       unitPrice: selected ? (selected.purchasePrice ?? 0) : 0,
       mrp: selected ? (selected.mrp ?? 0) : 0
     };
@@ -42,12 +44,12 @@ export default function PurchaseLineEditor({ savedLabels = {}, lines, setLines, 
     <PageSection title="Purchase Lines">
       {stock.error && <p role="alert">{stock.error}</p>}
       <div className="sv-table-wrap" style={{ maxHeight: 340 }}>
-        <table className="sv-table">
-          <thead><tr><th>Product</th><th>Current Stock</th><th>Qty</th><th>Unit Price</th><th>MRP</th><th>Discount</th><th>Tax</th><th></th></tr></thead>
+        <table className="sv-table" style={{minWidth:1020}}>
+          <thead><tr><th>Product</th><th>Current Stock</th><th>Qty</th><th className="sv-num">Wt.</th><th>Unit Price</th><th>MRP</th><th>Discount</th><th>Tax</th><th></th></tr></thead>
           <tbody>
             {lines.map((line, idx) => (
               <tr key={idx}>
-                <td>
+                <td style={{minWidth:205}}>
                   <ProductLookup products={products} value={byId.has(line.productId) ? line.productId : ''}
                     placeholder={line.productId ? savedLabels[line.productId] || (stock.loading ? 'Loading product…' : 'Product unavailable') : undefined}
                     valueBy="id" purpose="purchase" disabled={stock.loading || !stockLocationId}
@@ -64,9 +66,11 @@ export default function PurchaseLineEditor({ savedLabels = {}, lines, setLines, 
                     min="0.001" 
                     step="0.001" 
                     value={line.quantity} 
-                    onChange={e => update(idx, 'quantity', Number(e.target.value))} 
+                    onChange={e => update(idx, 'quantity', Number(e.target.value))}
                   />
+                  <small style={{display:'block',color:'var(--sv-text-secondary)'}}>{line.unitNameSnapshot || byId.get(line.productId)?.unitShortName}</small>
                 </td>
+                <td className="sv-num" style={{whiteSpace:"nowrap",fontWeight:600}}>{formatWeight(weights[idx]??{})}</td>
                 <td>
                   <input 
                     className="form-input" 
@@ -134,7 +138,7 @@ export default function PurchaseLineEditor({ savedLabels = {}, lines, setLines, 
                 </td>
               </tr>
             ))}
-            {lines.length === 0 && <tr><td colSpan={8}>No lines added.</td></tr>}
+            {lines.length === 0 && <tr><td colSpan={9}>No lines added.</td></tr>}
           </tbody>
         </table>
       </div>

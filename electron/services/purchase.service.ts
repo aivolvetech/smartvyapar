@@ -191,9 +191,9 @@ export class PurchaseService {
         // Update database row snapshot to ensure authoritative correctness
         db.prepare(`
           UPDATE PurchaseInvoiceLine
-          SET conversionFactor = ?, baseQuantity = ?, quantity = ?
+          SET conversionFactor = ?, baseQuantity = ?, quantity = ?, unitWeightSnapshot = ?, weightUnitSnapshot = ?
           WHERE id = ?
-        `).run(conversionFactor, recomputedBaseQty, recomputedBaseQty, line.id);
+        `).run(conversionFactor, recomputedBaseQty, recomputedBaseQty, product.weight ?? 0, product.weightUnit ?? 'KG', line.id);
 
         line.conversionFactor = conversionFactor;
         line.baseQuantity = recomputedBaseQty;

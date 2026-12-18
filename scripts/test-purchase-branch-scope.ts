@@ -62,7 +62,7 @@ async function main() {
     assert.equal(new PurchaseReportRepository(remoteScope).dashboardSummary(shop.id).draftPurchases,0);
     assert.equal(new PurchaseReportRepository(allScope).dashboardSummary(shop.id).supplierOutstanding,500);
     assert.throws(()=>new SupplierLedgerRepository(allScope).create({supplierId:supplier.id,shopId:shop.id,entryType:'ADJUSTMENT',referenceType:'TEST',referenceId:'test',creditAmount:1}));
-    const product=await new ProductService().createProduct({product:{productCode:'BR-PUR',name:'Branch purchase fixture',primaryUnitId:'uom-pcs',productType:'GOODS',trackInventory:true},barcodes:[],defaultPrice:{purchasePrice:100,sellingPrice:150,mrp:200}});
+    const product=await new ProductService().createProduct({product:{productCode:'BR-PUR',name:'Branch purchase fixture',weight:0.25,weightUnit:'KG',primaryUnitId:'uom-pcs',productType:'GOODS',trackInventory:true},barcodes:[],defaultPrice:{purchasePrice:100,sellingPrice:150,mrp:200}});
     const mainService=new PurchaseService();
     const remoteService=new PurchaseService(remoteScope);
     const makeDraft=(number:string,quantity:number)=>({supplierId:supplier.id,supplierInvoiceNumber:number,invoiceDate:'2026-12-09',lines:[{productId:product.id,quantity,unitPrice:100,mrp:200}]});
@@ -88,10 +88,18 @@ async function main() {
       assert.equal(saved.stockLocationId,selection.stockLocationId);
       assert.equal(saved.supplierId,supplier.id);
       assert.equal(saved.status,'DRAFT');
+      const importedLines=remoteService.getPurchaseById(saved.id)!.lines;
+      assert.equal(importedLines.reduce((n,l)=>n+(l.weight??0),0),1.25);
       assert.equal(importer.run(selected).groups[0].duplicate,true);
     } finally { dbForImport.exec('ROLLBACK TO purchase_csv_target_test; RELEASE purchase_csv_target_test'); }
+    assert.equal(mainService.getPurchaseById(mainPurchase.id)!.lines[0].weight,25);
     mainService.postPurchase(mainPurchase.id);
     remoteService.postPurchase(remotePurchase.id);
+    dbForImport.prepare("UPDATE Product SET weight=1 WHERE id=?").run(product.id);
+    const snapshot=remoteService.getPurchaseById(remotePurchase.id)!.lines[0];
+    assert.equal(snapshot.weight,50);
+    assert.equal(snapshot.weightUnit,'KG');
+    assert.equal(snapshot.weightFromMaster,false);
     assert.equal(new InventoryService().getProductStock(product.id).quantityOnHand,100);
     assert.equal(new InventoryService(remoteScope).getProductStock(product.id).quantityOnHand,200);
     assert.equal(new InventoryService(allScope).getProductStock(product.id).quantityOnHand,300);

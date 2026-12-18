@@ -1,3 +1,4 @@
+import { calculateLineWeight } from '../../shared/models/weight';
 import { inventoryWriteBranchId, legacyInventoryBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { BranchRepository } from '../database/repositories/branch.repository';
 import { getDatabaseConnection } from '../database/database-connection';
@@ -173,6 +174,7 @@ export class PurchaseCalculationService {
     const cessRate = taxType === 'GST' ? (taxRate?.cessRate ?? 0) : 0;
     
     return this.recalculateTaxes({
+      ...calculateLineWeight(product, baseQuantity),
       productId: product.id,
       productCodeSnapshot: product.productCode,
       productNameSnapshot: product.name,

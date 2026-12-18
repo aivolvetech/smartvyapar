@@ -1,3 +1,6 @@
+import { formatWeight, formatTotalWeight } from '../../../shared/models/weight';
+import { buildHsnGstSummary } from '../../../shared/models/freight';
+import type { PurchaseInvoiceLine } from '../../../shared/models/supplier-purchase';
 import { useEffect, useRef, useState } from 'react';
 import { Edit2, Printer, Send, XCircle } from 'lucide-react';
 import PurchaseCancelDialog from './PurchaseCancelDialog';
@@ -8,6 +11,7 @@ import {
   Button,
   ErrorState,
   LoadingState,
+  SummaryGrid, SummaryCard, HsnGstSummaryCard,
   PageLayout,
   PageSection,
   RecordDetailsCard,
@@ -82,10 +86,19 @@ export default function PurchaseView({
     }
   };
 
-  if (error) return <ErrorState message={error} onRetry={() => void load()} />;
+  if (error) return <><BackToListButton label="Back to Purchases" onClick={onBack}/>
+    <ErrorState message={error} onRetry={()=>{setError('');void load();}} /></>;
   if (!detail) return <LoadingState message="Loading purchase details…" />;
 
   const p = detail.invoice;
+  const lines:PurchaseInvoiceLine[] = detail.lines;
+  const weight = formatTotalWeight(lines);
+  const missing = lines.filter(l=>!l.weight).length;
+  const fromMaster = p.status!=='DRAFT' && lines.some(l=>l.weightFromMaster);
+  const hsnRows=buildHsnGstSummary({lines:lines.map(l=>({
+    hsnSac:l.hsnSacCodeSnapshot || '',gstRate:l.taxRateSnapshot ?? 0,taxableAmount:l.taxableAmount,
+    cgstAmount:l.cgstAmount,sgstAmount:l.sgstAmount,igstAmount:l.igstAmount,cessAmount:l.cessAmount
+  }))});
   const timeline = [
     ...(p.createdAt
       ? [{
@@ -151,6 +164,14 @@ export default function PurchaseView({
           }
         />
 
+        <div data-print-exclude>
+          <SummaryGrid>
+            <SummaryCard label="Supplier" value={detail.supplier.name} hint={detail.supplier.supplierCode}/>
+            <SummaryCard label="Receiving Stock Location" value={p.stockLocationName || '—'} hint={p.branchName}/>
+            <SummaryCard label="Total Weight" value={weight || '—'} hint={missing ? missing+' lines without weight' : lines.length+' purchase lines'}/>
+            <SummaryCard label="Purchase Total" value={formatINR(p.grandTotal)} hint={p.supplierInvoiceNumber || p.purchaseNumber}/>
+          </SummaryGrid>
+        </div>
         {printError && <ErrorState message={printError} />}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
@@ -191,36 +212,39 @@ export default function PurchaseView({
         <TransactionLayout
           main={
             <PageSection title="Purchase Line Items">
+              {fromMaster && <p className="sv-section-sub">Weight estimated from the current Product Master for this older purchase.</p>}
               <div className="sv-table-wrap">
                 <table className="sv-table">
                   <thead>
                     <tr>
                       <th>Product</th>
                       <th className="sv-num">Qty</th>
+                      <th className="sv-num">Wt.</th>
                       <th className="sv-num">Unit Price</th>
                       <th className="sv-num">Discount</th>
                       <th className="sv-num">Taxable</th>
                       <th className="sv-num">Tax</th>
                       <th className="sv-num">Total</th>
-                      <th data-print-exclude>Inventory Tx</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {detail.lines.map((l: any) => (
+                    {lines.map(l => (
                       <tr key={l.id}>
                         <td>
                           <strong>{l.productNameSnapshot}</strong>
-                          <div style={{ fontSize: 12, color: 'var(--sv-text-secondary)' }}>{l.productCodeSnapshot}</div>
+                          <div style={{ fontSize: 12, color: 'var(--sv-text-secondary)' }}>{l.productCodeSnapshot}{l.hsnSacCodeSnapshot && ' · HSN/SAC '+l.hsnSacCodeSnapshot}</div>
+                          {l.inventoryTransactionId && <details data-print-exclude style={{fontSize:11,color:'var(--sv-text-secondary)'}}>
+                            <summary style={{cursor:'pointer'}}>Inventory reference</summary>
+                            <code style={{overflowWrap:'anywhere'}}>{l.inventoryTransactionId}</code>
+                          </details>}
                         </td>
                         <td className="sv-num">{l.transactionQuantity ?? l.quantity} {l.unitNameSnapshot}</td>
+                        <td className="sv-num" style={{whiteSpace:'nowrap',fontWeight:600,color:'#17509b'}}>{formatWeight(l)}</td>
                         <td className="sv-num">{formatINR(l.unitPrice)}</td>
                         <td className="sv-num">{formatINR(l.discountAmount)}</td>
                         <td className="sv-num">{formatINR(l.taxableAmount)}</td>
                         <td className="sv-num">{formatINR((l.cgstAmount || 0) + (l.sgstAmount || 0) + (l.igstAmount || 0) + (l.cessAmount || 0))}</td>
                         <td className="sv-num" style={{ fontWeight: 600 }}>{formatINR(l.lineTotal)}</td>
-                        <td data-print-exclude style={{ fontSize: 12, color: 'var(--sv-text-secondary)' }}>
-                          {l.inventoryTransactionId || '—'}
-                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -228,9 +252,10 @@ export default function PurchaseView({
               </div>
             </PageSection>
           }
-          summary={<PurchaseSummary totals={p} />}
+          summary={<PurchaseSummary totals={p} weights={lines} />}
         />
 
+        <HsnGstSummaryCard rows={hsnRows} note="Grouped by HSN/SAC and GST rate from purchase lines."/>
         <div data-print-exclude>
           <PageSection title="Purchase Activity Timeline">
             <ActivityTimeline items={timeline} />

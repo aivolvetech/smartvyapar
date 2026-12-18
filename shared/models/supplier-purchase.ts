@@ -1,3 +1,4 @@
+import type { LineWeight } from './weight';
 import { PaginationMeta } from '../types/ipc';
 
 export type SupplierOpeningBalanceType = 'PAYABLE' | 'RECEIVABLE' | 'NONE';
@@ -115,7 +116,8 @@ export interface SupplierLedgerEntry {
   createdAt: string;
 }
 
-export interface PurchaseInvoiceLine {
+export interface PurchaseInvoiceLine extends LineWeight {
+  weightFromMaster?: boolean;
   id: string;
   purchaseInvoiceId: string;
   productId: string;
