@@ -1,5 +1,5 @@
 import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Download, Play, RotateCcw, X } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { ReportCell, ReportColumn, ReportDocument, ReportId, ReportPage, ReportReference, ReportRequest, ReportRow } from '../../../shared/models/report-workspace';
@@ -144,6 +144,7 @@ interface Props { onLastPosted?: (value:string|undefined)=>void; report: ReportI
 export default function ReportLayout({ onLastPosted, report, initialView, productId, fixedView = false }: Props) {
   const can = useWorkspaceAccess();
   const views = REPORT_VIEWS[report];
+  const filterId = useId();
   const [applied, setApplied] = useState<ReportRequest>(() => ({
     report, view: initialView ?? views[0].key, productId, page: 1,
     ...(initialView==='movement'?{sort:'date',direction:'ASC' as const}:{}),
@@ -209,19 +210,19 @@ export default function ReportLayout({ onLastPosted, report, initialView, produc
     {(!view.pending || (!fixedView && views.length > 1)) && <form className="sv-report-filters" onSubmit={(event) => {
       event.preventDefault(); setApplied({ ...draft, sort: applied.sort, direction: applied.direction, page: 1 });
     }}>
-      {!fixedView && views.length > 1 && <FormField label="View" htmlFor="report-view">
-        <Select id="report-view" value={draft.view} onChange={(event) => activate({ ...draft, view: event.target.value })}>
+      {!fixedView && views.length > 1 && <FormField label="View" htmlFor={filterId + '-view'}>
+        <Select id={filterId + '-view'} value={draft.view} onChange={(event) => activate({ ...draft, view: event.target.value })}>
           {views.map((item) => <option key={item.key} value={item.key}>{item.label}{item.pending ? ' · Pending' : ''}</option>)}
         </Select>
       </FormField>}
       {!view.pending && <>
         {view.dates && <>
-          <FormField label="From" htmlFor="report-from"><DatePicker id="report-from" value={draft.dateFrom || ''}
+          <FormField label="From" htmlFor={filterId + '-from'}><DatePicker id={filterId + '-from'} value={draft.dateFrom || ''}
             onChange={(event) => setDraft({ ...draft, dateFrom: event.target.value })} /></FormField>
-          <FormField label="Through" htmlFor="report-through"><DatePicker id="report-through" value={draft.dateTo || ''}
+          <FormField label="Through" htmlFor={filterId + '-through'}><DatePicker id={filterId + '-through'} value={draft.dateTo || ''}
             min={draft.dateFrom || undefined} onChange={(event) => setDraft({ ...draft, dateTo: event.target.value })} /></FormField>
         </>}
-        <FormField label="Search" htmlFor="report-search"><Input id="report-search" type="search" maxLength={250}
+        <FormField label="Search" htmlFor={filterId + '-search'}><Input id={filterId + '-search'} type="search" maxLength={250}
           placeholder="Search within this report" value={draft.search || ''}
           onChange={(event) => setDraft({ ...draft, search: event.target.value })} /></FormField>
         {movementSummary && <>
@@ -229,16 +230,16 @@ export default function ReportLayout({ onLastPosted, report, initialView, produc
           <FormField label="Category"><Input value={draft.category||''} onChange={e=>setDraft({...draft,category:e.target.value})} placeholder="All categories"/></FormField>
           <FormField label="Movement"><Select value={draft.movement||'ALL'} onChange={e=>setDraft({...draft,movement:e.target.value as ReportRequest['movement']})}><option value="ALL">All items</option><option value="WITH">With movement</option><option value="WITHOUT">Without movement</option></Select></FormField>
         </>}
-        {partyFilter && <FormField label={report === 'purchase' ? 'Supplier' : report === 'sales' || report === 'collection' ? 'Customer' : 'Party'} htmlFor="report-party">
-          <Input id="report-party" maxLength={250} value={draft.party || ''} placeholder="Name"
+        {partyFilter && <FormField label={report === 'purchase' ? 'Supplier' : report === 'sales' || report === 'collection' ? 'Customer' : 'Party'} htmlFor={filterId + '-party'}>
+          <Input id={filterId + '-party'} maxLength={250} value={draft.party || ''} placeholder="Name"
             onChange={(event) => setDraft({ ...draft, party: event.target.value })} />
         </FormField>}
-        {salespersonFilter && <FormField label="Salesperson" htmlFor="report-salesperson">
-          <Input id="report-salesperson" maxLength={250} value={draft.salesperson || ''}
+        {salespersonFilter && <FormField label="Salesperson" htmlFor={filterId + '-salesperson'}>
+          <Input id={filterId + '-salesperson'} maxLength={250} value={draft.salesperson || ''}
             onChange={(event) => setDraft({ ...draft, salesperson: event.target.value })} />
         </FormField>}
-        {report === 'collection' && <FormField label="Payment mode" htmlFor="report-payment-mode">
-          <Select id="report-payment-mode" value={draft.paymentMode || ''}
+        {report === 'collection' && <FormField label="Payment mode" htmlFor={filterId + '-payment-mode'}>
+          <Select id={filterId + '-payment-mode'} value={draft.paymentMode || ''}
             onChange={(event) => setDraft({ ...draft, paymentMode: event.target.value })}>
             <option value="">All modes</option>
             {['CASH','UPI','CARD','BANK_TRANSFER','CHEQUE','NEFT','RTGS','IMPS'].map((mode) =>
@@ -283,3 +284,4 @@ export default function ReportLayout({ onLastPosted, report, initialView, produc
     {openDocument && <DocumentDialog reference={openDocument} onClose={() => setOpenDocument(undefined)} />}
   </section>;
 }
+

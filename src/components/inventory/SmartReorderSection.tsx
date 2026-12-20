@@ -1,3 +1,4 @@
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useState, useEffect, useMemo } from 'react';
 import {
   SmartReorderSettings,
@@ -169,6 +170,22 @@ export default function SmartReorderSection() {
     });
   }, [items, search, filterUrgency]);
 
+  const can = useWorkspaceAccess();
+  async function exportOrders() {
+    if (!can('reports.export')) return;
+    try {
+      const XLSX = await import('xlsx');
+      const rows = filteredItems.filter(item => item.suggestedOrderQuantity > 0)
+        .map(item => [item.productName, item.productCode, item.suggestedOrderQuantity, item.primaryUnit]);
+      if (!rows.length) return;
+      const book = XLSX.utils.book_new();
+      const sheet = XLSX.utils.aoa_to_sheet([['Product Name','Product Code','Order Qty','Unit'], ...rows]);
+      sheet['!cols'] = [{wch:48},{wch:24},{wch:14},{wch:12}];
+      XLSX.utils.book_append_sheet(book, sheet, 'Reorder');
+      XLSX.writeFile(book, 'Reorder.xlsx');
+    } catch { setError('Could not export the reorder list.'); }
+  }
+
   // Summary Metrics
   const criticalCount = items.filter(i => i.urgencyStatus === 'CRITICAL').length;
   const reorderNowCount = items.filter(i => i.urgencyStatus === 'REORDER_NOW').length;
@@ -188,6 +205,9 @@ export default function SmartReorderSection() {
             </p>
           </div>
           <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
+            {can('reports.export') && <button type="button" className="app-btn btn-secondary"
+              disabled={loading || !filteredItems.some(item => item.suggestedOrderQuantity > 0)}
+              onClick={() => void exportOrders()}>Export Excel</button>}
             <button
               type="button"
               className="app-btn btn-secondary"
@@ -568,3 +588,4 @@ export default function SmartReorderSection() {
     </div>
   );
 }
+

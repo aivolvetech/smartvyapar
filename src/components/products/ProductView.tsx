@@ -182,6 +182,14 @@ export default function ProductView({ productId, onEdit, onBack, readOnly = fals
     {tab === 'sales' && <ReportLayout key={product.id + ':sales'} report="sales" productId={product.id} fixedView />}
     {tab === 'schemes' && <EmptyState title="Schemes are pending" description="Product-level scheme rules are not available yet." />}
     {tab === 'history' && <>
+      <section aria-label="Sales history">
+        <h3>Sales History</h3>
+        <ReportLayout key={product.id + ':history-sales'} report="sales" productId={product.id} initialView="item-lines" fixedView />
+      </section>
+      <section aria-label="Purchase history">
+        <h3>Purchase History</h3>
+        <ReportLayout key={product.id + ':history-purchases'} report="purchase" productId={product.id} initialView="item-lines" fixedView />
+      </section>
       <Facts title="Record Activity" rows={[
         ['Created', formatDateTimeDisplay(product.createdAt)], ['Last updated', formatDateTimeDisplay(product.updatedAt)],
         ['Version', product.version], ['Last stock movement', lastPosted ? formatDateTimeDisplay(lastPosted) : stock?.lastMovementAt ? formatDateTimeDisplay(stock.lastMovementAt) : '—'],
@@ -191,3 +199,4 @@ export default function ProductView({ productId, onEdit, onBack, readOnly = fals
     </>}
   </section>;
 }
+

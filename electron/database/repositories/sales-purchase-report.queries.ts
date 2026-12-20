@@ -13,8 +13,9 @@ function lineShare(invoiceId: string) {
     CASE WHEN ROW_NUMBER() OVER (${ordered}) = 1 THEN ${difference} ELSE 0 END)) / 100.0`;
 }
 
-export function salesSource(lines: boolean): string {
+export function salesSource(lines: boolean, withCost = false): string {
   const invoicedItems = lines ? `
+    ${withCost ? 'l.inventoryTransactionId AS costId, i.branchId AS costBranch,' : ''}
     l.productId, l.productNameSnapshot AS product, l.productCodeSnapshot AS sku,
     p.brandId, COALESCE(b.name, 'Unassigned') AS brand,
     p.defaultSupplierId AS mappedSupplierId, COALESCE(s.name, 'Unassigned') AS mappedSupplier,
@@ -29,9 +30,10 @@ export function salesSource(lines: boolean): string {
     i.cgstTotal + i.sgstTotal + i.igstTotal AS gst, i.grandTotal AS gross, 0 AS returned
   `;
   const returnedItems = lines ? `
+    ${withCost ? 'il.inventoryTransactionId, i.branchId,' : ''}
     l.productId, l.productNameSnapshot, l.skuSnapshot, p.brandId, COALESCE(b.name, 'Unassigned'),
     p.defaultSupplierId, COALESCE(s.name, 'Unassigned'), -l.returnedQty, l.unitSnapshot,
-    -l.returnedQty * COALESCE(il.baseQuantity / il.quantity, 1),
+    -l.returnedQty * COALESCE(1.0 * il.baseQuantity / il.quantity, 1),
     -l.discountAmount, -l.taxableAmount, -(l.cgstAmount + l.sgstAmount + l.igstAmount), 0, l.lineTotal + l.roundOff
   ` : `NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
     -r.discountTotal, -r.taxableAmount, -(r.cgstTotal + r.sgstTotal + r.igstTotal), 0, r.grandTotal`;
@@ -60,15 +62,32 @@ export function salesSource(lines: boolean): string {
   `;
 }
 
+// Aggregate the filtered result before pagination. Compare taxable values per base unit.
+function productRates(kind: 'sale' | 'purchase') {
+  return `CASE WHEN SUM(baseQty)>0 THEN ROUND(SUM(taxable)*1.0/SUM(baseQty),2) END avgRate,
+    (SELECT ROUND(SUM(taxable)*1.0/NULLIF(SUM(baseQty),0),2) FROM matched
+      WHERE docKind='${kind}' GROUP BY docId, date, document
+      ORDER BY date DESC, document DESC, docId DESC LIMIT 1) lastRate`;
+}
+
 export function salesReport(view: string, product: boolean): ReportQuery {
   const lines = product || ['product', 'supplier', 'brand', 'item-lines'].includes(view);
-  const source = salesSource(lines);
+  const source = salesSource(lines, product);
+  const cost = `CASE WHEN COUNT(*)=COUNT(CASE WHEN unitCost>0 THEN 1 END)
+    THEN ROUND(SUM(taxable)-SUM(baseQty*unitCost),2) END`;
   const metrics = {
-    sql: `SELECT COALESCE(${sum('gross')}, 0) gross, COALESCE(${sum('returned')}, 0) returned,
+    sql: `WITH matched AS (${source})
+      SELECT ${product ? `${productRates('sale')}, ${cost} gp,
+        CASE WHEN SUM(taxable)>0 THEN ROUND(100.0*(${cost})/SUM(taxable),2) END gpPercent,` : ''}
+      COALESCE(${sum('gross')}, 0) gross, COALESCE(${sum('returned')}, 0) returned,
       COALESCE(${sum('gross - returned')}, 0) net, COUNT(DISTINCT CASE WHEN docKind = 'sale' THEN docId END) invoices
-      FROM (${source})`,
+      FROM matched m ${product ? `LEFT JOIN InventoryTransaction tx
+        ON tx.id=m.costId AND tx.productId=m.productId AND tx.shopId=@shop
+        AND tx.branchId=m.costBranch AND tx.transactionType='SALE_OUT'` : ''}`,
     fields: [cashMetric('gross', 'Gross Sales'), cashMetric('returned', 'Returns'),
-      cashMetric('net', 'Net Sales'), countMetric('invoices', 'Invoices')],
+      cashMetric('net', 'Net Sales'), countMetric('invoices', 'Invoices'),
+      ...(product ? [cashMetric('avgRate','Avg Sale / Base Unit'),cashMetric('lastRate','Last Sale / Base Unit'),
+        cashMetric('gp','Est. Gross Profit'),countMetric('gpPercent','Est. GP %')] : [])],
   };
   const moneyColumns = [money('discount', 'Discount'), money('taxable', 'Taxable Amount'), money('gst', 'GST'),
     money('gross', 'Gross'), money('returned', 'Returns'), money('net', 'Net Total')];
@@ -79,7 +98,7 @@ export function salesReport(view: string, product: boolean): ReportQuery {
       column('salesperson', 'Salesperson'), ...(lines ? [column('sku','Item Code'), column('product', 'Product'), qty('quantity', 'Qty'), column('unit', 'Unit')] : []),
       ...moneyColumns],
     defaultSort: 'date', metrics,
-    note: 'Invoices are dated by invoice date and credits by return date. Posted returns reduce net sales. Standalone commercial notes appear in the Credit and Debit Note Report.',
+    note: product ? 'Rates exclude tax. Average includes returns. Last uses the latest invoice date, then document number. Estimated GP uses recorded sale costs and is unavailable for missing or zero cost.' : 'Invoices are dated by invoice date and credits by return date. Posted returns reduce net sales. Standalone commercial notes appear in the Credit and Debit Note Report.',
   };
 
   const group = {
@@ -129,13 +148,14 @@ export function purchaseReport(view: string, product: boolean): ReportQuery {
       SELECT supplierId, ${sum('creditAmount - debitAmount')} amount FROM SupplierLedgerEntry
       WHERE shopId = @shop AND branchId IN (SELECT value FROM json_each(@purchaseBranches)) AND supplierId IN (SELECT partyId FROM matched)
       GROUP BY supplierId HAVING amount > 0
-    ) SELECT COALESCE(${sum('total')}, 0) gross, NULL returned, COALESCE(${sum('total')}, 0) net,
+    ) SELECT ${product ? productRates('purchase') + ',' : ''} COALESCE(${sum('total')}, 0) gross, NULL returned, COALESCE(${sum('total')}, 0) net,
       COALESCE((SELECT ${sum('amount')} FROM balances), 0) payable FROM matched`,
     fields: [cashMetric('gross', 'Purchases'), cashMetric('returned', 'Purchase Returns (Pending)'),
-      cashMetric('net', 'Net Recorded Purchases'), cashMetric('payable', 'Current Supplier Payable')],
+      cashMetric('net', 'Net Recorded Purchases'), cashMetric('payable', 'Current Supplier Payable'),
+      ...(product ? [cashMetric('avgRate','Avg Purchase / Base Unit'), cashMetric('lastRate','Last Purchase / Base Unit')] : [])],
   };
   const amounts = [money('taxable', 'Taxable Amount'), money('gst', 'GST'), money('total', 'Total')];
-  const note = 'Supplier payable is the current branch-level ledger balance (not warehouse allocated) for suppliers in this report. Purchase-return posting is pending.';
+  const note = (product ? 'Rates exclude tax. Last uses invoice date, then document number. ' : '') + 'Supplier payable is the current branch-level ledger balance (not warehouse allocated) for suppliers in this report. Purchase-return posting is pending.';
   if (view === 'invoice' || view === 'item-lines') return {
     sql: source, defaultSort: 'date', note, metrics,
     columns: [document('Purchase No.'), column('original', 'Supplier Invoice'), column('date', 'Date'), column('party', 'Supplier'),
@@ -151,3 +171,4 @@ export function purchaseReport(view: string, product: boolean): ReportQuery {
     defaultSort: 'total', metrics, note,
   };
 }
+

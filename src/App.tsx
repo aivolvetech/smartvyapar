@@ -156,6 +156,7 @@ import BankingModule from './components/banking/BankingModule';
 import LocalShopManager, { ShopAddressFields } from './components/workspace/LocalShopManager';
 import BranchManagementView from './components/workspace/BranchManagementView';
 import type { BranchContextState } from '../shared/models/branch';
+import HistoryShortcut from './components/products/HistoryShortcut';
 import ReportLayout from './components/reports/ReportLayout';
 import { REPORT_IDS } from '../shared/models/report-workspace';
 import DmsDashboard from './components/reports/DmsDashboard';
@@ -1651,6 +1652,12 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
                 active={dmsRoute === 'dashboard'}
                 onClick={() => navigateDms('dashboard')}
               />}
+              {!branchBusy && branchContext && canOpenRoute('masters-products') &&
+                !disabledFeatures.includes(routeFeature('masters-products')) &&
+                <HistoryShortcut key={JSON.stringify([branchContext.activeBranchId, branchContext.activeLocationId, branchContext.isAllBranches])}
+                  collapsed={sidebarCollapsed}
+                  sales={canOpenRoute('reports-sales') && !disabledFeatures.includes(routeFeature('reports-sales'))}
+                  purchase={canOpenRoute('reports-purchase') && !disabledFeatures.includes(routeFeature('reports-purchase'))} />}
               {DMS_NAV_GROUPS.map((group) => {
                 const entries = group.entries.filter(entry => {
                   const entryFeature = routeFeature(entry.id);
