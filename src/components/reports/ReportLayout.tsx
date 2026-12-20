@@ -86,7 +86,7 @@ export function ReportTable({ columns: allColumns, compactLedger, rows, totals, 
   </div>;
 }
 
-function DocumentDialog({ reference, onClose }: { reference: ReportReference; onClose: () => void }) {
+export function DocumentDialog({ reference, onClose }: { reference: ReportReference; onClose: () => void }) {
   const [detail, setDetail] = useState<ReportDocument>();
   const [error, setError] = useState('');
   useEffect(() => {

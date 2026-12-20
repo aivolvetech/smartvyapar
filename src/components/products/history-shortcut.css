@@ -1,0 +1,32 @@
+.sv-modal.ph-modal{width:95vw;max-height:94vh;height:90vh;display:flex;flex-direction:column;overflow:auto;padding:18px;color:#152d48;background:white}
+.ph-root{display:flex;flex-direction:column;gap:12px;flex:1;min-height:340px;font-size:13px}
+.ph-root button,.ph-root input{font:inherit;box-sizing:border-box;border:1px solid #d3dce7;border-radius:6px;color:inherit;background:white;padding:8px}
+.ph-root button{cursor:pointer;font-weight:600}
+.ph-root button:disabled{opacity:.5;cursor:default}
+.ph-root .ph-primary{background:#2059dc;color:white;padding-inline:16px}
+.ph-tools,.ph-foot,.ph-pages,.ph-cards,.ph-grid,.ph-panel header,.ph-panel footer{display:flex;align-items:center;gap:10px}
+.ph-tools,.ph-foot{flex-wrap:wrap}
+.ph-tools label{display:flex;align-items:center;gap:6px}
+.ph-search{position:relative;flex:1;min-width:230px}
+.ph-search [role=listbox],.ph-search p{position:absolute;top:100%;left:0;width:100%;z-index:3;background:white;margin:0;box-shadow:0 6px 18px #16365b26}
+.ph-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr))}
+.ph-cards>div{border:1px solid #dfe6ef;border-radius:9px;padding:10px;color:#53657b;font-size:12px}
+.ph-cards strong{display:block;font-size:clamp(15px,1.15vw,21px);color:#132841;margin-top:5px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.ph-grid{flex:1;align-items:stretch;min-height:200px}
+.ph-panel{--tint:#eaf3ff;--ink:#154eaa;display:flex;flex-direction:column;flex:1;min-width:0;border-radius:10px;border:1px solid #dbe4ef;overflow:hidden}
+.ph-sales{--tint:#e1f8ee;--ink:#07634b}
+.ph-panel header,.ph-panel footer{flex-wrap:wrap;justify-content:space-between;background:var(--tint);color:var(--ink);padding:11px;font-weight:600}
+.ph-panel header strong{font-size:16px}
+.ph-scroll{flex:1;overflow:auto;min-height:80px}
+.ph-scroll p{padding:12px;color:#64748b}
+.ph-scroll table{width:100%;font-size:12px;border-collapse:separate;border-spacing:0;line-height:1.5;font-variant-numeric:tabular-nums}
+.ph-scroll th,.ph-scroll td{padding:9px 6px;border-bottom:1px solid #edf1f6;text-align:left;overflow-wrap:anywhere}
+.ph-scroll th{position:sticky;top:0;background:#f5f8fc;z-index:1}
+.ph-scroll :is(th,td):nth-child(n+4){text-align:right;white-space:nowrap}
+.ph-scroll :is(td,th):nth-child(-n+3){min-width:65px}
+.ph-scroll tr:hover td{background:#f5faff}
+.ph-scroll .ph-doc{padding:0;color:#165adc;border:none;background:transparent;text-align:left;overflow-wrap:anywhere}
+.ph-pages{justify-content:center;padding:4px}
+.ph-pages button{padding:4px 8px}
+.ph-foot{justify-content:space-between;color:#526681}
+@media(max-width:960px){.ph-grid{flex-direction:column;flex:none}.ph-panel{flex:none;max-height:44vh;min-height:190px}.ph-root{min-height:auto;flex:none}}

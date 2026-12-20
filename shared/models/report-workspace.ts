@@ -24,6 +24,7 @@ export interface ReportRequest {
   salesperson?: string;
   paymentMode?: string;
   productId?: string;
+  combinedProductHistory?: boolean;
   brand?: string;
   category?: string;
   movement?: 'ALL' | 'WITH' | 'WITHOUT';

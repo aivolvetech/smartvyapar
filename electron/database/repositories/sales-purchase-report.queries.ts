@@ -95,7 +95,7 @@ export function salesReport(view: string, product: boolean): ReportQuery {
   if (view === 'invoice' || view === 'item-lines') return {
     sql: `SELECT *, ROUND(gross - returned, 2) AS net FROM (${source})`,
     columns: [document('Invoice / Credit Note'), column('date', 'Date'), column('party', 'Customer'),
-      column('salesperson', 'Salesperson'), ...(lines ? [column('sku','Item Code'), column('product', 'Product'), qty('quantity', 'Qty'), column('unit', 'Unit')] : []),
+      column('salesperson', 'Salesperson'), ...(lines ? [column('sku','Item Code'), column('product', 'Product'), qty('quantity', 'Qty'), column('unit', 'Unit'), ...(product && view === 'item-lines' ? [qty('baseQty', 'Qty (Base)', true)] : [])] : []),
       ...moneyColumns],
     defaultSort: 'date', metrics,
     note: product ? 'Rates exclude tax. Average includes returns. Last uses the latest invoice date, then document number. Estimated GP uses recorded sale costs and is unavailable for missing or zero cost.' : 'Invoices are dated by invoice date and credits by return date. Posted returns reduce net sales. Standalone commercial notes appear in the Credit and Debit Note Report.',
@@ -159,7 +159,7 @@ export function purchaseReport(view: string, product: boolean): ReportQuery {
   if (view === 'invoice' || view === 'item-lines') return {
     sql: source, defaultSort: 'date', note, metrics,
     columns: [document('Purchase No.'), column('original', 'Supplier Invoice'), column('date', 'Date'), column('party', 'Supplier'),
-      ...(lines ? [column('sku','Item Code'), column('product', 'Product'), qty('quantity', 'Qty'), column('unit', 'Unit')] : []), ...amounts],
+      ...(lines ? [column('sku','Item Code'), column('product', 'Product'), qty('quantity', 'Qty'), column('unit', 'Unit'), ...(product && view === 'item-lines' ? [qty('baseQty', 'Qty (Base)', true)] : [])] : []), ...amounts],
   };
   const productView = view === 'product';
   return {

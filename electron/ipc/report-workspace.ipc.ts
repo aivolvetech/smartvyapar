@@ -45,11 +45,17 @@ export function registerReportWorkspaceIpc() {
       const date = today();
       const { user, scope } = authorizeFinancialReport(_event.sender.id, 'reports.export');
       const company = shopId();
-      const page = new ReportWorkspaceRepository(scope).read(company, date, input, true);
+      const combined = input.combinedProductHistory === true;
+      if (combined && (format !== 'xlsx' || input.report !== 'purchase' || input.view !== 'item-lines' || !input.productId?.trim())) {
+        throw new Error('Choose a product for the history workbook.');
+      }
+      const reader = new ReportWorkspaceRepository(scope);
+      const page = reader.read(company, date, input, true);
+      const sales = combined ? reader.read(company, date, { ...input, report: 'sales' }, true) : undefined;
       if (page.pending) throw new Error(page.pending);
-      if (!page.rows.length) throw new Error('There are no matching report rows to export.');
+      if (!page.rows.length && !sales?.rows.length) throw new Error('There are no matching report rows to export.');
       const destination = await dialog.showSaveDialog({
-        defaultPath: `SmartVyapar-${input.report}-${input.view}-${date}.${format}`,
+        defaultPath: combined ? `Product-History-${date}.xlsx` : `SmartVyapar-${input.report}-${input.view}-${date}.${format}`,
         filters: [{ name: format === 'csv' ? 'CSV' : 'Excel workbook', extensions: [format] }],
       });
       if (destination.canceled || !destination.filePath) return { success: true, data: { saved: false } };
@@ -57,6 +63,34 @@ export function registerReportWorkspaceIpc() {
       if (!isTrustedSender(_event) || current.user !== user || shopId() !== company ||
           JSON.stringify(scope) !== JSON.stringify(current.scope)) {
         throw new Error('The company or branch changed during export. Retry from the active workspace.');
+      }
+
+      if (sales) {
+        const book = XLSX.utils.book_new();
+        for (const [title, report] of [['Purchases', page], ['Sales', sales]] as const) {
+          const data: ReportCell[][] = [[...report.columns.map(c => c.label), 'Rate excl. GST']];
+          for (const { values } of report.rows) {
+            const { quantity, taxable } = values;
+            const rate = typeof quantity === 'number' && quantity && typeof taxable === 'number'
+              ? Number((taxable / quantity).toFixed(2)) : null;
+            data.push([...report.columns.map(c => values[c.key] ?? null), rate]);
+          }
+          data.push(report.columns.map((c, i) => i === 0 ? 'Filtered total' : report.totals[c.key] ?? null));
+          const sheet = XLSX.utils.aoa_to_sheet(data);
+          sheet['!cols'] = data[0].map(() => ({ wch: 22 }));
+          XLSX.utils.book_append_sheet(book, sheet, title);
+        }
+        const summary: ReportCell[][] = [['From', input.dateFrom || 'All'], ['Through', input.dateTo || 'All']];
+        for (const report of [page, sales]) {
+          for (const metric of report.metrics) {
+            if (/Base Unit|Est[.]/.test(metric.label)) summary.push([metric.label, metric.value]);
+          }
+        }
+        const info = XLSX.utils.aoa_to_sheet(summary);
+        info['!cols'] = [{wch: 34}, {wch: 20}];
+        XLSX.utils.book_append_sheet(book, info, 'Summary');
+        XLSX.writeFile(book, destination.filePath);
+        return { success: true, data: { saved: true } };
       }
 
       const values: ReportCell[][] = [page.columns.map(({ label }) => label),
