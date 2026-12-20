@@ -157,6 +157,7 @@ import LocalShopManager, { ShopAddressFields } from './components/workspace/Loca
 import BranchManagementView from './components/workspace/BranchManagementView';
 import type { BranchContextState } from '../shared/models/branch';
 import HistoryShortcut from './components/products/HistoryShortcut';
+import FinancialWorkspace from './components/accounts/FinancialWorkspace';
 import ReportLayout from './components/reports/ReportLayout';
 import { REPORT_IDS } from '../shared/models/report-workspace';
 import DmsDashboard from './components/reports/DmsDashboard';
@@ -1630,7 +1631,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       'settings-branches',
       'settings-import',
     ];
-    const hasOwnHeader = selfHeaderRoutes.includes(dmsRoute) || dmsRoute === 'masters-customers' || dmsRoute.startsWith('accounts-');
+    const hasOwnHeader = dmsRoute.startsWith('reports-finance-') || selfHeaderRoutes.includes(dmsRoute) || dmsRoute === 'masters-customers' || dmsRoute.startsWith('accounts-');
 
     return (
       <>
@@ -1900,6 +1901,11 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'masters-states' && <EmptyState title="States master is pending" description="State records cannot be managed from this workspace yet." />}
 
           {/* Reports Routes */}
+          {dmsRoute.startsWith('reports-finance-') && <FinancialWorkspace
+            key={JSON.stringify([workspaceShop?.id,branchContext?.activeBranchId,branchContext?.activeLocationId,branchContext?.isAllBranches,username])}
+            initial={dmsRoute==='reports-finance-expenses'?'expenses':dmsRoute==='reports-finance-profit'?'profit':dmsRoute==='reports-finance-balance'?'balance':'overview'}
+            month={shop?.companyProfile?.financialYearStartMonth ?? 4}
+            company={branchContext?.companyName || ''} />}
           {dmsRoute==='reports-item-sales'&&<ReportLayout key={'item-sales:'+branchContext?.activeBranchId+':'+branchContext?.activeLocationId} report="sales" initialView="product"/>}
           {dmsRoute==='reports-item-purchase'&&<ReportLayout key={'item-purchase:'+branchContext?.activeBranchId+':'+branchContext?.activeLocationId} report="purchase" initialView="product"/>}
           {dmsRoute==='reports-item-movement'&&<ReportLayout key={'item-movement:'+branchContext?.activeBranchId+':'+branchContext?.activeLocationId} report="stock" initialView="movement-summary" fixedView/>}

@@ -1,0 +1,229 @@
+import { useEffect, useState } from 'react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
+import { Download, Printer, RefreshCw } from 'lucide-react';
+import type { ReportRow } from '../../../shared/models/report-workspace';
+import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
+import { DocumentDialog } from '../reports/ReportLayout';
+import './financial.css';
+
+type Page = 'expenses'|'overview'|'profit'|'balance';
+type Amount = number|null;
+type Line = [string,Amount];
+type Row = ReportRow['values'];
+const titles = {expenses:'Expenses & Other Income',overview:'Financial Overview',profit:'Profit & Loss',balance:'Balance Sheet'};
+const expenseNames = ['Salary','Warehouse rent','DSR commission','Transport','Other expenses'];
+const extras = [...expenseNames,'Other income'];
+const liabilities = ['Owner capital','Retained earnings','Business loans','GST payable','Outstanding expenses','Other liabilities'];
+const assets = ['Cash','Bank','Furniture','Vehicles','Other assets'];
+const hues = ['#1476ec','#f89b37','#12a979','#90c4fd','#8564db'];
+const fmt = new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:0});
+const money = (n:Amount) => n===null?'—':fmt.format(n);
+const round = (n:number)=>Math.round(n*100)/100;
+function sum(a:Amount[]):Amount {
+  return a.includes(null)?null:round(a.reduce<number>((s,n)=>s+(n??0),0));
+}
+function ratio(n:Amount,d:number){return n===null||d<=0?'—':(n/d*100).toFixed(2)+'%';}
+const localDay=(date:Date)=>[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+const compact=(s:string)=>new Date(s+'-01T12:00:00').toLocaleDateString('en-IN',{month:'short',year:'2-digit'});
+function Card({title,value,color}:{title:string;value:Amount|string;color:string}){
+  return <div className="fin-card" style={{borderLeftColor:color}}><span>{title}</span><strong style={{color:typeof value==='number'&&value<0?'#b91c1c':color}}>{typeof value==='string'?value:money(value)}</strong></div>;
+}
+function Ledger({heading,lines,total,amount,warm=false,onLine}:{heading:string;lines:Line[];total:string;amount:Amount;warm?:boolean;onLine:(s:string)=>void}){
+  return <section className={'fin-box fin-ledger'+(warm?' warm':'')}><h3>{heading}</h3>
+    {lines.map(([name,n])=><button key={name} onClick={()=>onLine(name)}><span>{name}</span><b>{money(n)}</b></button>)}
+    <footer><span>{total}</span><strong>{money(amount)}</strong></footer></section>;
+}
+export default function FinancialWorkspace({initial,company,month}:{initial:Page;company:string;month:number}) {
+  const can=useWorkspaceAccess();
+  const now=new Date();
+  const startMonth=month>=1&&month<=12?month-1:3;
+  const fy=localDay(new Date(now.getFullYear()-(now.getMonth()<startMonth?1:0),startMonth,1));
+  const [from,setFrom]=useState(fy);
+  const [to,setTo]=useState(localDay(now));
+  const [branch,setBranch]=useState('');
+  const [tab,setTab]=useState('Summary');
+  const [refresh,setRefresh]=useState(0);
+  const [loaded,setLoaded]=useState<{key:string;rows:Row[]}>();
+  const [error,setError]=useState('');
+  const [sheet,setSheet]=useState(false);
+  const [documents,setDocuments]=useState<Row[]>();
+  const [detailError,setDetailError]=useState('');
+  const [doc,setDoc]=useState<{kind:'sale'|'return';id:string}>();
+  const [details,setDetails]=useState('');
+  const [entries,setEntries]=useState<Record<string,string>>({});
+  const [exportError,setExportError]=useState('');
+  const key=JSON.stringify([from,to,refresh]);
+  const balance=initial==='balance';
+  useEffect(()=>{setDetails('');setSheet(initial==='expenses');setTab('Summary');},[initial]);
+  useEffect(()=>{
+    let live=true;
+    setError(''); setDetails(''); setExportError('');
+    if (!from||!to||from>to) return;
+    window.smartVyapar.readReportWorkspace({report:'sales',view:'financial-summary',dateFrom:from,dateTo:to})
+      .then(r=>{
+        if(!live)return;
+        if(!r.success||!r.data)throw Error(r.error||'Report unavailable');
+        setLoaded({key,rows:r.data.rows.map(x=>x.values)});
+      }).catch(e=>{if(live)setError(String(e));});
+    return ()=>{live=false;};
+  },[from,to,key]);
+  useEffect(()=>{
+    if (!details || balance) return;
+    let live=true;
+    setDocuments(undefined);setDetailError('');
+    window.smartVyapar.readReportWorkspace({report:'sales',view:'financial-documents',dateFrom:from,dateTo:to})
+      .then(r=>{
+        if (!live) return;
+        if(!r.success||!r.data)throw Error(r.error||'Document details unavailable');
+        setDocuments(r.data.rows.map(row=>row.values).filter(row=>(!branch||row.bid===branch)&&
+          (details==='Sales returns'?row.kind==='return':details==='Gross sales'||details==='Discounts'?row.kind==='sale':true)));
+      }).catch(e=>{if(live)setDetailError(String(e));});
+    return ()=>{live=false;};
+  },[details,branch,from,to,balance]);
+  const rows=loaded?.key===key?loaded.rows:[];
+  const branches=rows.filter(r=>r.branch!=null);
+  const selected=branches.filter(r=>!branch||r.bid===branch);
+  const activity=rows.filter(r=>r.month!=null&&(!branch||r.bid===branch));
+  const scope=branch||branches.length===1?String(selected[0]?.branch||'Select trade name'):'All assigned trade names';
+  const entryKey=(id:string,name:string)=>JSON.stringify([id,extras.includes(name)?from:'',to,name]);
+  function manual(id:string,name:string):Amount {
+    const raw=entries[entryKey(id,name)]?.trim();
+    if(!raw||!(/^-?\d{1,12}(\.\d{1,2})?$/).test(raw))return null;
+    return Number(raw);
+  }
+  function totals(records:Row[]){
+    const field=(name:string)=>round(records.reduce((s,r)=>s+Number(r[name]??0),0));
+    const sales=field('sales'),discount=field('discount'),returns=field('returns');
+    const net=round(sales-returns),cost=sum(records.map(r=>typeof r.cost==='number'?r.cost:null));
+    return {gross:round(sales+discount),returns,discount,net,cost,gp:cost===null?null:round(net-cost)};
+  }
+  const current=totals(activity);
+  const inputTotal=(name:string)=>sum(selected.map(r=>manual(String(r.bid),name)));
+  const pay:Line[]=expenseNames.map(name=>[name,inputTotal(name)]);
+  const expenses=sum(pay.map(x=>x[1])),income=inputTotal('Other income');
+  const profit=sum([current.gp,income,expenses===null?null:-expenses]);
+  const auto=(name:string)=>sum(selected.map(r=>typeof r[name]==='number'?r[name] as number:null));
+  const left:Line[]=[...liabilities.map((name):Line=>[name,inputTotal(name)]),['Supplier payable',auto('payable')],['Customer advances',auto('customerAdv')]];
+  const right:Line[]=[['Inventory',auto('inventory')],['Customer receivables',auto('receivable')],['Supplier advances',auto('supplierAdv')],...assets.map((name):Line=>[name,inputTotal(name)])];
+  const total=(a:Line[])=>sum(a.map(x=>x[1]));
+  const equity=total(left.slice(0,2)),debt=total(left.slice(2)),funds=total(left),owned=total(right);
+  const diff=owned===null||funds===null?null:round(owned-funds);
+  const revenue:Line[]=[['Gross sales',current.gross],['Sales returns',-current.returns],['Discounts',-current.discount],['Net sales',current.net],['Cost of goods sold',current.cost===null?null:-current.cost]];
+  const months=[...new Set(activity.map(r=>String(r.month)))].sort().map(m=>({label:compact(m),...totals(activity.filter(r=>r.month===m))}));
+  const byBranch=selected.map(r=>{
+    const id=String(r.bid),t=totals(activity.filter(x=>x.bid===id));
+    const exp=sum(expenseNames.map(name=>manual(id,name))),other=manual(id,'Other income');
+    return {label:String(r.branch),...t,exp,other,pbt:sum([t.gp,other,exp===null?null:-exp])};
+  });
+  const branchRows=[['Trade name','Net sales','Est. GP','Expenses','Other income','Est. profit before tax'],...byBranch.map(r=>[r.label,r.net,r.gp,r.exp,r.other,r.pbt])];
+  const monthlyRows=[['Month','Gross sales','Returns','Discounts','Net sales','Cost','Est. GP'],...months.map(m=>[m.label,m.gross,m.returns,m.discount,m.net,m.cost,m.gp])];
+  function table(matrix:(string|Amount)[][]){
+    return <div className="fin-table"><table><thead><tr>{matrix[0].map(k=><th key={String(k)}>{k}</th>)}</tr></thead><tbody>
+      {matrix.slice(1).map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{typeof v==='string'?v:money(v)}</td>)}</tr>)}
+    </tbody></table>{matrix.length===1&&<p>No posted sales in this period.</p>}</div>;
+  }
+  const exportable=can('reports.export')&&!!selected.length&&!error;
+  async function excel(){
+    try{
+      const x=await import('xlsx');
+      const wb=x.utils.book_new();
+      const add=(title:string,data:(string|Amount)[][])=>{
+        const ws=x.utils.aoa_to_sheet([[company,scope],[balance?'As of':'Period',balance?to:from+' to '+to],['Management worksheet • amounts in INR • blanks are unavailable'],...data]);
+        ws['!cols']=Array.from({length:7},()=>({wch:28}));x.utils.book_append_sheet(wb,ws,title);
+      };
+      if(balance)add('Balance Sheet',[...left,['Liabilities and equity',funds],...right,['Assets',owned],['Difference',diff]]);
+      else {
+        add('Profit and Loss',[...revenue,['Estimated GP',current.gp],...pay,['Total expenses',expenses],['Other income',income],['Estimated profit before tax',profit]]);
+        add('Monthly',monthlyRows);add('Trade names',branchRows);
+      }
+      x.writeFile(wb,'SmartVyapar-'+initial+'-'+to+'.xlsx');
+    }catch{setExportError('Could not save Excel workbook.');}
+  }
+  function inspect(name:string){
+    if([...extras,...assets,...liabilities].includes(name)){setSheet(true);setDetails('');requestAnimationFrame(()=>document.querySelector('.fin-inputs')?.scrollIntoView({block:'nearest'}));}
+    else {setDocuments(undefined);setDetails(old=>old===name?'':name);requestAnimationFrame(()=>document.querySelector('.fin-detail')?.scrollIntoView({block:'nearest'}));}
+  }
+  const colors=['#1866ce','#087b51','#c26509','#087b51'];
+  const cards:[string,Amount|string][] = balance?
+    [['Total Assets',owned],['Total Liabilities',debt],['Equity',equity],[diff===null?'Check pending':diff===0?'Balanced':'Difference',diff]]:
+    initial==='profit'?[['Net Sales',current.net],['Est. Gross Margin',ratio(current.gp,current.net)],['Est. Pre-tax Margin',ratio(profit,current.net)]]:
+    [['Net Sales',current.net],['Est. Gross Profit',current.gp],['Expenses',expenses],['Est. Profit Before Tax',profit]];
+  return <div className="fin">
+    <div className="fin-head"><h2>{titles[initial]}</h2><span className="fin-badge">Management worksheet</span>
+      <div className="fin-controls">
+        <select aria-label="Trade name" value={branch} onChange={e=>{setBranch(e.target.value);setDetails('');}}>
+          <option value="">All assigned trade names</option>{branches.map(r=><option key={String(r.bid)} value={String(r.bid)}>{r.branch}</option>)}
+        </select>
+        {!balance&&<label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)} /></label>}
+        <label>{balance?'As of':'To'} <input type="date" value={to} onChange={e=>{setTo(e.target.value);if(balance&&(!from||from>e.target.value))setFrom(e.target.value);}} /></label>
+        <button title="Refresh" onClick={()=>setRefresh(r=>r+1)}><RefreshCw size={15}/></button>
+        {exportable&&<><button onClick={()=>void excel()}><Download size={15}/> Excel</button><button onClick={()=>window.print()}><Printer size={15}/> Print / PDF</button></>}
+      </div>
+    </div>
+    {!from||!to||from>to?<p>Choose a valid date range.</p>:error?<p role="alert">{error}</p>:loaded?.key!==key?<p>Loading financial records…</p>:!selected.length?<p>No authorised branch available.</p>:<>
+      <div className="fin-head"><span>{company} · {scope} · {balance?'As of '+to:from+' to '+to} · All warehouses</span>
+        <button className="fin-action" onClick={()=>setSheet(!sheet)}>{sheet?'Close worksheet':balance?'Enter balances':'Expenses & other income'}</button>
+      </div>
+      {exportError&&<p role="alert">{exportError}</p>}
+      {sheet&&<section className="fin-box fin-inputs"><h3>{balance?'Closing balances':'Period amounts'} · INR</h3>
+        <p>Temporary entries for this view. Enter 0 only for confirmed zero balances. Export before leaving these four financial screens or switching workspace. No ledger entries are posted.</p>
+        {balance&&<p>Enter closing retained earnings including current results once. Enter losses as negative amounts.</p>}
+        {selected.map(r=><fieldset key={String(r.bid)}><legend>{r.branch}</legend>{(balance?[...liabilities,...assets]:extras).map(name=>{
+          const id=entryKey(String(r.bid),name);
+          return <label key={name}>{name}<input type="text" inputMode="decimal" placeholder="Required" value={entries[id]??''}
+            aria-invalid={!!entries[id]&&manual(String(r.bid),name)===null}
+            onChange={e=>setEntries({...entries,[id]:e.target.value})}/></label>;
+        })}</fieldset>)}
+      </section>}
+      {initial==='profit'&&<div className="fin-tabs">{['Summary','Detailed','Monthly','By Trade Name'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>}
+      <div className="fin-cards">{cards.map(([name,v],i)=><Card key={name} title={name} value={v} color={balance&&i===3&&diff!==0?'#a75a00':colors[i]}/>)}</div>
+      {initial==='expenses'?<Ledger heading="Operating expenses" lines={pay} total="Total Expenses" amount={expenses} warm onLine={inspect}/>:initial==='overview'?<>
+        <div className="fin-split">
+          <section className="fin-box"><h3>Monthly Sales &amp; Profit</h3>
+            {months.length?<ResponsiveContainer width="100%" height={220}><BarChart data={months}>
+              <CartesianGrid vertical={false} stroke="#e7eef7"/><XAxis dataKey="label" fontSize={11}/>
+              <YAxis width={74} fontSize={11} tickFormatter={n=>new Intl.NumberFormat('en-IN',{notation:'compact'}).format(n)}/>
+              <Tooltip formatter={v=>money(Number(v))}/><Bar dataKey="net" name="Net Sales" fill={hues[0]}/><Bar dataKey="gp" name="Est. GP" fill={hues[2]}/>
+            </BarChart></ResponsiveContainer>:<p>No posted sales in this period.</p>}
+            <p><i style={{background:hues[0]}}/> Net sales　<i style={{background:hues[2]}}/> Est. gross profit</p>
+          </section>
+          <section className="fin-box"><h3>Expense Breakdown</h3><div className="fin-ring">
+            {expenses!==null&&expenses>0&&pay.every(x=>(x[1]??0)>=0)?<ResponsiveContainer width="50%" height={218}><PieChart>
+              <Pie data={pay.map(([name,value])=>({name,value}))} dataKey="value" innerRadius="55%" outerRadius="90%">
+                {pay.map(([name],i)=><Cell key={name} fill={hues[i]}/>)}
+              </Pie><Tooltip formatter={v=>money(Number(v))}/>
+            </PieChart></ResponsiveContainer>:<p>{expenses===null?'Enter expenses to see the breakdown.':'No positive expense breakdown.'}</p>}
+            <div>{pay.map(([name,n],i)=><p key={name}><i style={{background:hues[i]}}/>{name}　<b>{expenses&&expenses>0?ratio(n,expenses):money(n)}</b></p>)}</div>
+          </div></section>
+        </div><section className="fin-box"><h3>Trade Name Performance</h3>{table(branchRows)}</section>
+      </>:balance?<div className="fin-split">
+        <Ledger heading="Liabilities & Equity" lines={left} total="Total Liabilities & Equity" amount={funds} onLine={inspect}/>
+        <Ledger heading="Assets" lines={right} total="Total Assets" amount={owned} onLine={inspect}/>
+      </div>:<>
+        {tab==='Monthly'?table(monthlyRows):tab==='By Trade Name'?table(branchRows):<>
+          <div className="fin-split">
+            <Ledger heading="Revenue and cost" lines={revenue} total="Est. Gross Profit" amount={current.gp} onLine={inspect}/>
+            <Ledger heading="Operating expenses" lines={pay} total="Total Expenses" amount={expenses} warm onLine={inspect}/>
+          </div>
+          {tab==='Detailed'&&<section className="fin-box"><h3>Monthly breakdown</h3>{table(monthlyRows)}<h3>Trade names</h3>{table(branchRows)}</section>}
+        </>}
+        <div className={'fin-formula'+(profit!==null&&profit<0?' negative':'')}>
+          <span>Est. Gross Profit<strong>{money(current.gp)}</strong></span>+
+          <span>Other Income<strong>{money(income)}</strong></span>−
+          <span>Expenses<strong>{money(expenses)}</strong></span>=
+          <span>Est. Profit Before Tax<strong>{money(profit)}</strong></span>
+        </div>
+      </>}
+      {details&&<section className="fin-box fin-detail"><h3>{details} · supporting figures</h3>{balance?
+        table([['Trade name','Inventory','Receivables','Payables','Customer advances','Supplier advances'],...selected.map(r=>[String(r.branch),...['inventory','receivable','payable','customerAdv','supplierAdv'].map(k=>typeof r[k]==='number'?r[k] as number:null)])]):detailError?<p role="alert">{detailError}</p>:!documents?<p>Loading…</p>:
+        <div className="fin-table"><table><thead><tr>{['Document','Date','Trade name','Sales','Returns','Discount','Est. cost'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{documents.map(r=><tr key={String(r.kind)+r.docId}>
+          <td><button onClick={()=>setDoc({kind:r.kind==='sale'?'sale':'return',id:String(r.docId)})}>{r.document}</button></td>
+          <td>{String(r.day).slice(0,10)}</td><td>{branches.find(b=>b.bid===r.bid)?.branch}</td>
+          {['sales','returns','discount','cost'].map(k=><td key={k}>{money(typeof r[k]==='number'?r[k] as number:null)}</td>)}
+        </tr>)}</tbody></table>{!documents.length&&<p>No matching documents.</p>}</div>}</section>}
+      {doc&&<DocumentDialog reference={doc} onClose={()=>setDoc(undefined)}/>}
+      <small>{balance?'Ledger balances use posting dates. Stock uses weighted inbound cost. Negative or uncosted stock requires review. Equal totals only check arithmetic.':'Posted item values exclude GST. Returns reduce sales. Estimated cost uses recorded sale costs. Monthly figures cover active months. Separate adjustments and freight need review.'} A dash means incomplete data. Manual figures apply only to this session and date selection.</small>
+    </>}
+  </div>;
+}

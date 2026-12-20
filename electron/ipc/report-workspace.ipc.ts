@@ -1,4 +1,5 @@
-﻿import { branchContextService } from '../services/branch-context.service';
+import { readFinancialSummary } from '../database/repositories/financial-summary';
+import { branchContextService } from '../services/branch-context.service';
 import { dialog } from 'electron';
 import { writeFileSync } from 'node:fs';
 import * as XLSX from 'xlsx';
@@ -33,7 +34,13 @@ export function registerReportWorkspaceIpc() {
   const repository = new ReportWorkspaceRepository();
   const today = () => new Date().toISOString().slice(0,10);
   handleBusinessIpc(IPC_CHANNELS.REPORT_WORKSPACE_READ, (_event, input: ReportRequest) =>
-    result(() => new ReportWorkspaceRepository(branchContextService.requireInventoryScope(_event.sender.id)).read(shopId(), today(), input)));
+    result(() => {
+      if (input.report === 'sales' && ['financial-summary','financial-documents'].includes(input.view)) {
+        const { scope } = authorizeFinancialReport(_event.sender.id, 'reports.viewFinancialReports');
+        return readFinancialSummary(shopId(), scope, input.dateFrom, input.dateTo, input.view === 'financial-documents');
+      }
+      return new ReportWorkspaceRepository(branchContextService.requireInventoryScope(_event.sender.id)).read(shopId(), today(), input);
+    }));
   handleBusinessIpc(IPC_CHANNELS.REPORT_WORKSPACE_DOCUMENT, (_event, reference: ReportReference) =>
     result(() => new ReportWorkspaceRepository(branchContextService.requireInventoryScope(_event.sender.id)).document(shopId(), today(), reference)));
   handleBusinessIpc(IPC_CHANNELS.REPORT_PRODUCT_RATES, (_event, productId: string) =>

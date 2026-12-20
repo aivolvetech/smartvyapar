@@ -30,6 +30,10 @@ export type DmsRouteId =
   | 'banking-make'
   | 'banking-transactions'
   | 'banking-reconciliation'
+  | 'reports-finance-overview'
+  | 'reports-finance-profit'
+  | 'reports-finance-balance'
+  | 'reports-finance-expenses'
   | 'accounts-customer-ledger'
   | 'accounts-supplier-ledger'
   | 'accounts-credit-notes'
@@ -142,6 +146,10 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
     key: 'Accounts',
     label: 'Accounts',
     entries: [
+      { id: 'reports-finance-overview', label: 'Financial Overview', group: 'Accounts', description: 'Branch and consolidated management reports.' },
+      { id: 'reports-finance-profit', label: 'Profit & Loss', group: 'Accounts', description: 'Branch and consolidated management reports.' },
+      { id: 'reports-finance-balance', label: 'Balance Sheet', group: 'Accounts', description: 'Branch and consolidated management reports.' },
+      { id: 'reports-finance-expenses', label: 'Expenses', group: 'Accounts', description: 'Period expenses and other income worksheet.' },
       { id: 'accounts-customer-ledger', label: 'Customer Ledger', group: 'Accounts', description: 'Customer transaction ledger with running balance.' },
       { id: 'accounts-supplier-ledger', label: 'Supplier Ledger', group: 'Accounts', description: 'Supplier transaction ledger with running balance.' },
       { id: 'accounts-credit-notes', label: 'Credit Notes', group: 'Accounts', description: 'Commercial credit notes for customer adjustments.' },
