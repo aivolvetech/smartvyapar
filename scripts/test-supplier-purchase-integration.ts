@@ -386,22 +386,32 @@ async function runTests() {
     'SUP-A,BLOCKED,2026-12-07,MISSING,PCS,1,100,18',
   ].join('\r\n');
   const mapping = Object.fromEntries(csvService.run({ csv }).headers.map(header => [header, header]));
-  const preview = csvService.run({ csv, mapping });
+  const missingLocation = csvService.run({ csv, mapping, importDrafts: true, skipBlocked: true });
+  assert(missingLocation.groups[0].error === 'Select a receiving stock location.' &&
+    missingLocation.groups.every(group => !group.draftId && !group.postedId),
+    'A missing receiving location blocks import even when skipping invalid invoices');
+  const stockLocationId = postedDetail.invoice.stockLocationId;
+  if (!stockLocationId) throw new Error('Expected a receiving location on the posted purchase');
+  const purchaseTargets = missingLocation.groups.map(group => ({
+    firstRow: group.rows[0].rowNumber, stockLocationId,
+  }));
+  const preview = csvService.run({ csv, mapping, purchaseTargets });
   assert(preview.groups.length === 2 && preview.groups[0].reference === '000123', 'CSV groups invoices and preserves reference zeros');
   assert(preview.groups[0].rows[0].amount === 236, 'CSV preview calculates GST in the backend');
   assert(preview.groups[1].rows[1].rowNumber === 5 && !!preview.groups[1].rows[1].error, 'CSV reports unknown product on the corresponding record');
-  const noSkip = csvService.run({ csv, mapping, importDrafts: true });
+  const noSkip = csvService.run({ csv, mapping, purchaseTargets, importDrafts: true });
   assert(noSkip.groups.every(group => !group.draftId), 'CSV import requires explicit permission to skip blocked invoices');
   const stockBeforeImport = inventoryService.getProductStock(productA.id).quantityOnHand;
   const payableBeforeImport = supplierService.getSupplierById(supplierA.id)!.outstanding;
-  const imported = csvService.run({ csv, mapping, importDrafts: true, skipBlocked: true });
+  const imported = csvService.run({ csv, mapping, purchaseTargets, importDrafts: true, skipBlocked: true });
   const importedId = imported.groups[0].draftId!;
   const importedDraft = purchaseService.getPurchaseById(importedId);
   assert(importedDraft?.invoice.status === 'DRAFT' && importedDraft.lines.length === 2, 'CSV creates a complete draft invoice');
+  assert(importedDraft?.invoice.stockLocationId === stockLocationId, 'CSV draft retains selected warehouse');
   assert(!imported.groups[1].draftId, 'CSV does not partially import blocked invoices');
   assert(inventoryService.getProductStock(productA.id).quantityOnHand === stockBeforeImport, 'CSV draft does not move stock');
   assert(supplierService.getSupplierById(supplierA.id)!.outstanding === payableBeforeImport, 'CSV draft does not move supplier ledger');
-  const replay = csvService.run({ csv, mapping, importDrafts: true, skipBlocked: true });
+  const replay = csvService.run({ csv, mapping, purchaseTargets, importDrafts: true, skipBlocked: true });
   assert(replay.groups[0].duplicate && !replay.groups[0].draftId, 'Repeated CSV cannot create a duplicate invoice');
   purchaseService.postPurchase(importedId);
   assert(inventoryService.getProductStock(productA.id).quantityOnHand === stockBeforeImport + 2, 'Posting the imported draft moves stock');
@@ -409,11 +419,11 @@ async function runTests() {
   assert(new SalesPriceResolutionService().resolvePrice({ shopId: shop.id, productId: productA.id }).sellingPrice === 150,
     'Posting a purchase preserves a single resolvable selling price for the base UOM');
   const postCsv = csv.replaceAll('000123', 'POST-CSV-01');
-  const postedCsv = csvService.run({ csv: postCsv, mapping, importDrafts: true, skipBlocked: true, postPurchases: true });
+  const postedCsv = csvService.run({ csv: postCsv, mapping, purchaseTargets, importDrafts: true, skipBlocked: true, postPurchases: true });
   assert(!!postedCsv.groups[0].postedId && !postedCsv.groups[1].postedId, 'Import and Post commits only valid invoices');
   assert(inventoryService.getProductStock(productA.id).quantityOnHand === stockBeforeImport + 4, 'Import and Post adds stock once');
   assert(supplierService.getSupplierById(supplierA.id)!.outstanding === payableBeforeImport + 590, 'Import and Post records payable once');
-  const repeatedPost = csvService.run({ csv: postCsv, mapping, importDrafts: true, skipBlocked: true, postPurchases: true });
+  const repeatedPost = csvService.run({ csv: postCsv, mapping, purchaseTargets, importDrafts: true, skipBlocked: true, postPurchases: true });
   assert(repeatedPost.groups[0].duplicate && !repeatedPost.groups[0].postedId, 'Repeated Import and Post cannot duplicate the invoice');
 
   await closeDatabaseConnection();
