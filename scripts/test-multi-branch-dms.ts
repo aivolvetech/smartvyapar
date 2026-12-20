@@ -52,9 +52,14 @@ async function main() {
     const branches = new BranchRepository();
     const mainBranch = branches.ensureMainBranchForShop(shop.id);
     const remote = branches.create(shop.id, { code: 'B', name: 'Location B', profile: { gstNumber: '29AAAAA1111A1Z1', stateCode: '29' } });
-    const customer = new CustomerService().createCustomer({
-      name: 'Shared Retailer', customerCode: 'RETAILER', customerType: 'RETAIL', phone: '9000000001', state: 'Maharashtra',
-    });
+    // This fixture intentionally precedes the TDS migration. Use only historical columns.
+    const customer = { id: 'legacy-retailer-01', customerCode: 'RETAILER' };
+    getDatabaseConnection().prepare(`INSERT INTO Customer
+      (id, shopId, customerCode, normalizedCustomerCode, name, normalizedName, customerType,
+       phone, normalizedPhone, state, createdAt, updatedAt)
+      VALUES (?, ?, ?, lower(?), 'Shared Retailer', 'shared retailer', 'RETAIL',
+        '9000000001', '9000000001', 'Maharashtra', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`)
+      .run(customer.id, shop.id, customer.customerCode, customer.customerCode);
     const supplier = new SupplierRepository().create({ supplierCode: 'SUPPLIER', name: 'Shared Supplier', state: 'Maharashtra', gstNumber: '27BBBBB2222B2Z2' });
     const tax = getDatabaseConnection().prepare('SELECT id FROM TaxRate WHERE rate=18 AND isActive=1 LIMIT 1').get() as { id: string };
     assert(tax, 'Fixture requires the seeded 18% GST rate');
@@ -67,6 +72,10 @@ async function main() {
     await closeDatabaseConnection();
     fs.cpSync(source, migrations, { recursive: true });
     assert(await initializeDatabase());
+    const migratedRetailer = getDatabaseConnection().prepare('SELECT tdsRate, customerCode FROM Customer WHERE id = ?')
+      .get(customer.id) as { tdsRate: number; customerCode: string };
+    assert.equal(migratedRetailer.customerCode, customer.customerCode);
+    assert.equal(migratedRetailer.tdsRate, 0, 'Existing retailers start with TDS disabled');
     assert.equal(new SalesOrderService().get('historical-order').branchId, mainBranch.id);
     const owner = setupCompanyAdministrator(1, 'owner', 'Integration-Owner-Password!').user!;
     // Isolated test credentials; confirm reset, forced change, and self-reset session invalidation.

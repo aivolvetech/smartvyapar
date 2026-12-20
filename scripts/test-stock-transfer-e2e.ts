@@ -16,7 +16,6 @@ import { ShopService } from '../electron/services/shop.service';
 import { SupplierRepository } from '../electron/database/repositories/supplier.repository';
 import { WindowsDpapiKeyProvider } from '../electron/security/windows-dpapi-key-provider';
 import { ALL_BRANCHES_ID, ALL_LOCATIONS_ID, branchContextService } from '../electron/services/branch-context.service';
-import { CustomerService } from '../electron/services/customer.service';
 import { loginCompany, manageDmsUsers, createLocalShopAdministrator } from '../electron/services/dms-session.service';
 import { InventoryService } from '../electron/services/inventory.service';
 import { ProductService } from '../electron/services/product.service';
@@ -87,12 +86,14 @@ async function main() {
       barcodes: [],
       defaultPrice: { purchasePrice: 100, sellingPrice: 120, mrp: 150 },
     });
-    const cust = new CustomerService().createCustomer({
-      customerCode: 'CUST-LOC-1',
-      name: 'Shivaji Retail',
-      customerType: 'RETAIL',
-      state: 'Maharashtra',
-    });
+    // This fixture intentionally precedes the TDS migration. Use only historical columns.
+    const cust = { id: 'legacy-retailer-01', customerCode: 'CUST-LOC-1' };
+    getDatabaseConnection().prepare(`INSERT INTO Customer
+      (id, shopId, customerCode, normalizedCustomerCode, name, normalizedName, customerType,
+       phone, normalizedPhone, state, createdAt, updatedAt)
+      VALUES (?, ?, ?, lower(?), 'Shivaji Retail', 'shivaji retail', 'RETAIL',
+        NULL, NULL, 'Maharashtra', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`)
+      .run(cust.id, shopId, cust.customerCode, cust.customerCode);
     const sup = new SupplierRepository().create({
       supplierCode: 'SUP-LOC-1',
       name: 'Maharashtra Oil Mills',
@@ -109,6 +110,10 @@ async function main() {
     await closeDatabaseConnection();
     fs.cpSync(source,migrations,{recursive:true});
     assert.equal(await initializeDatabase(),true);
+    const migratedRetailer = getDatabaseConnection().prepare('SELECT tdsRate, customerCode FROM Customer WHERE id = ?')
+      .get(cust.id) as { tdsRate: number; customerCode: string };
+    assert.equal(migratedRetailer.customerCode, cust.customerCode);
+    assert.equal(migratedRetailer.tdsRate, 0, 'Existing retailers start with TDS disabled');
     const admin = loginCompany(1,'owner','OwnerPassword123!').user!;
     const mainBranch=new BranchRepository().getDefaultBranch(shop.id)!;
     const locations=new StockLocationService();
