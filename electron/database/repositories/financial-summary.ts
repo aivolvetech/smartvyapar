@@ -58,16 +58,16 @@ WITH parties AS (
  FROM InventoryTransaction t WHERE t.shopId=@shop AND t.branchId IN (SELECT value FROM json_each(@branches))
  AND t.stockLocationId IN (SELECT value FROM json_each(@locations)) AND t.occurredAt<date(@end,'+1 day')
 ), balances AS (
- SELECT branchId, SUM(quantity) closing,
+ SELECT branchId, productId, SUM(quantity) closing,
  CASE WHEN SUM(CASE WHEN received>0 AND COALESCE(unitCost,0)<=0 THEN 1 ELSE 0 END)=0
  THEN SUM(unitCost*received)*1.0/NULLIF(SUM(received),0) END rate
  FROM movements GROUP BY branchId,stockLocationId,productId
 ), stock AS (
- SELECT branchId, SUM(CASE WHEN closing<0 OR (closing<>0 AND rate IS NULL) THEN 1 ELSE 0 END) issues,
+ SELECT branchId, GROUP_CONCAT(CASE WHEN closing<0 OR (closing<>0 AND rate IS NULL) THEN (SELECT productCode FROM Product p WHERE p.id=balances.productId) END) issueCodes, SUM(CASE WHEN closing<0 OR (closing<>0 AND rate IS NULL) THEN 1 ELSE 0 END) issues,
  ROUND(SUM(closing*rate),2) valuation FROM balances GROUP BY branchId
 )
 SELECT b.id bid,b.name branch,COALESCE(d.receivable,0) receivable,COALESCE(d.payable,0) payable,
- COALESCE(d.customerAdv,0) customerAdv,COALESCE(d.supplierAdv,0) supplierAdv,
+ s.issueCodes, COALESCE(s.issues,0) issues, COALESCE(d.customerAdv,0) customerAdv,COALESCE(d.supplierAdv,0) supplierAdv,
  CASE WHEN COALESCE(s.issues,0)=0 THEN COALESCE(s.valuation,0) END inventory
  FROM Branch b LEFT JOIN dues d ON d.branchId=b.id LEFT JOIN stock s ON s.branchId=b.id
  WHERE b.shopId=@shop AND b.id IN (SELECT value FROM json_each(@branches)) ORDER BY b.name`;
@@ -79,6 +79,17 @@ export function readFinancialSummary(shop:string,scope:InventoryBranchScope,star
     locations:JSON.stringify(inventoryReadLocationIds(shop,{...scope,writeLocationId:null}))};
   return db.transaction(()=>{
     const values=[...(detail?[]:db.prepare(position).all(params)),...db.prepare(earnings(detail)).all({...params,start})] as ReportRow['values'][];
+    if(!detail){
+      const ledger=db.prepare(`WITH versions AS (
+        SELECT *,MAX(revision) OVER(PARTITION BY branchId,id) latest
+        FROM FinanceRevision WHERE shopId=@shop AND branchId IN (SELECT value FROM json_each(@branches))
+      ), ids AS (SELECT branchId,id FROM versions WHERE revision=latest AND
+        (kind='CATEGORY' OR (kind IN ('BALANCE','OPENING') AND day<=@end) OR day BETWEEN @start AND @end))
+        SELECT v.branchId bid,v.id,v.revision,v.latest,v.kind,v.day,v.category,v.amountPaise,v.mode,v.description,
+        v.cancelled,v.reason,v.actor,v.changedAt FROM versions v JOIN ids i ON i.id=v.id AND i.branchId=v.branchId
+        ORDER BY v.day DESC,v.changedAt DESC`).all({shop,branches:params.branches,start,end}) as ReportRow['values'][];
+      for(const row of ledger)values.push(row);
+    }
     return {columns:[],metrics:[],totals:{},pageSize:values.length||1,totalRows:values.length,
       rows:values.map(values=>({values}))};
   })();

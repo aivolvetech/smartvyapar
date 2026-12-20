@@ -120,6 +120,7 @@ const byChannel: Readonly<Record<string, Capability>> = {
   [channel.REPORT_PRODUCT_RATES]: 'reports.view',
   [channel.REPORT_WORKSPACE_DOCUMENT]: 'reports.view',
   [channel.REPORT_WORKSPACE_EXPORT]: 'reports.export',
+  [channel.FINANCE_SAVE]: 'reports.viewFinancialReports',
   [channel.REPORT_WORKSPACE_READ]: 'reports.view',
   [channel.SALES_CREATE_DRAFT]: 'salesInvoices.create',
   [channel.SALES_DASHBOARD]: 'dashboard.view',

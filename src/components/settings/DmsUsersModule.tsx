@@ -296,7 +296,7 @@ export default function DmsUsersModule({
     setFormAssignedLocationsOnly(false);
     setFormBankAccountIds([]);
     setFormAssignedAccountsOnly(false);
-    setFormOrderVisibility('OWN');
+    setFormOrderVisibility('CUSTOMERS');
     setFormCustomerCodes([]);
     setCustomerSearch('');
     setCustomerPage(1);
@@ -308,7 +308,7 @@ export default function DmsUsersModule({
     setFormOpen(true);
   }
 
-  function openEditModal(target: DmsUserSummary) {
+  function openEditModal(target: DmsUserSummary, mapping=false) {
     setError('');
     const template = getTemplateForUser(target);
     setEditingUser(target);
@@ -324,7 +324,7 @@ export default function DmsUsersModule({
     setFormBankAccountIds(target.bankAccountIds);
     setFormAssignedAccountsOnly(Boolean(target.profile.assignedBankAccountsOnly));
     setFormOrderVisibility(
-      target.profile.salesOrderVisibility ??
+      mapping ? 'CUSTOMERS' : target.profile.salesOrderVisibility ??
         (target.profile.ownSalesOrdersOnly || template === 'SALESPERSON'
           ? 'OWN'
           : template === 'SALES_MANAGER'
@@ -349,6 +349,9 @@ export default function DmsUsersModule({
 
   async function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if(['SALESPERSON','ORDER_CREATION'].includes(formTemplate) && formOrderVisibility==='CUSTOMERS' && formActive && !formBranchIds.length){
+      setError('Select at least one company branch for this DSR.');return;
+    }
     const role = formBaseRole;
     if (formCustomRoleId) {
       const selected = customRoleMap.get(formCustomRoleId);
@@ -717,6 +720,7 @@ export default function DmsUsersModule({
                         const template = value.slice(9) as RoleTemplateId;
                         if (!Object.hasOwn(ROLE_TEMPLATES, template)) return;
                         setFormTemplate(template);
+                        if(template==='SALESPERSON') setFormOrderVisibility('CUSTOMERS');
                         setFormCustomRoleId('');
                       }
                     }}
@@ -764,7 +768,7 @@ export default function DmsUsersModule({
                 : 'Restricted users have default-deny access until explicitly assigned to one or more branches.'}
             >
               <FormGrid columns={2}>
-                <FormField label="Assigned Branches">
+                <FormField label={['SALESPERSON','ORDER_CREATION'].includes(formTemplate)?'DSR • Assigned companies (branches)':'Assigned Branches'}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, border: '1px solid #E2E8F0', borderRadius: 8, background: '#F8FAFC' }}>
                     {branches.length === 0 ? (
                       <span style={{ fontSize: 13, color: '#64748B' }}>No active branches found.</span>
@@ -847,7 +851,12 @@ export default function DmsUsersModule({
             </FormSection>
 
             {((standardRole && formBaseRole !== 'ADMIN') || formBaseRole === 'ORDER_CREATION' || formCustomRoleId) && (
-              <FormSection title="Sales & Customer Visibility">
+              <FormSection title={['SALESPERSON','ORDER_CREATION'].includes(formTemplate)?'DSR • Retailer mapping':'Sales & Customer Visibility'}>
+                {['SALESPERSON','ORDER_CREATION'].includes(formTemplate) && <div style={{padding:10,background:'#eef6ff',borderRadius:8}}>
+                  <strong>{formBranchIds.length} branches · {formCustomerCodes.length} mapped retailers</strong>
+                  <p>One retailer list applies across assigned branches. With mapped access, an empty list gives no retailer access.</p>
+                  {formOrderVisibility!=='CUSTOMERS' && <button type="button" disabled={busy} onClick={()=>setFormOrderVisibility('CUSTOMERS')}>Restrict to mapped retailers</button>}
+                </div>}
                 <FormGrid columns="auto">
                   {((standardRole && formBaseRole !== 'ADMIN') || formBaseRole === 'ORDER_CREATION' || formCustomRoleId) && (
                     <FormField label="Sales Order Visibility Scope" htmlFor="modal-user-order-scope">
@@ -859,13 +868,13 @@ export default function DmsUsersModule({
                       >
                         <option value="COMPANY">All company sales orders on the Main Branch</option>
                         <option value="OWN">Own sales orders only</option>
-                        <option value="CUSTOMERS">Orders for assigned customers only</option>
+                        <option value="CUSTOMERS">Mapped retailers only (DSR)</option>
                         <option value="TEAM">Own and reporting team orders</option>
                       </Select>
                     </FormField>
                   )}
 
-                  <FormField label="Assigned Customers (Searchable Multi-Select)">
+                  <FormField label="Assigned retailers • Search by code or name">
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
                       {formCustomerCodes.length === 0 ? (
                         <span style={{ fontSize: 12.5, color: '#64748B' }}>No customers assigned yet.</span>
@@ -922,6 +931,7 @@ export default function DmsUsersModule({
                               key={c.id}
                               type="button"
                               onClick={() => {
+                                if(['SALESPERSON','ORDER_CREATION'].includes(formTemplate)) setFormOrderVisibility('CUSTOMERS');
                                 setFormCustomerCodes(prev => prev.includes(c.customerCode) ? prev : [...prev, c.customerCode]);
                                 setSelectedCustomers(prev => [...prev.filter(item => item.customerCode !== c.customerCode), c]);
                                 setCustomerSearch('');
@@ -1228,6 +1238,7 @@ export default function DmsUsersModule({
                       <Button size="sm" variant="secondary" onClick={() => setDetailUsername(u.username)} title="View user details">
                         <Eye size={14} /> View
                       </Button>
+                      {['SALESPERSON','ORDER_CREATION'].includes(getTemplateForUser(u)) && <Button size="sm" variant="secondary" onClick={()=>openEditModal(u,true)}>Map DSR</Button>}
                       <Button size="sm" variant="secondary" onClick={() => openEditModal(u)} title="Edit user">
                         <Edit3 size={14} /> Edit
                       </Button>

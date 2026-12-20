@@ -1,3 +1,5 @@
+import { saveFinanceEntry } from '../database/repositories/finance-entry';
+import type { FinanceCommand } from '../../shared/models/finance-entry';
 import { readFinancialSummary } from '../database/repositories/financial-summary';
 import { branchContextService } from '../services/branch-context.service';
 import { dialog } from 'electron';
@@ -33,11 +35,21 @@ function csvValue(value: ReportCell): ReportCell {
 export function registerReportWorkspaceIpc() {
   const repository = new ReportWorkspaceRepository();
   const today = () => new Date().toISOString().slice(0,10);
+  handleBusinessIpc(IPC_CHANNELS.FINANCE_SAVE, (event, input:FinanceCommand) => result(()=>{
+    const {user,scope}=authorizeFinancialReport(event.sender.id,'reports.viewFinancialReports');
+    if(user.standardRole ? !['COMPANY_OWNER','COMPANY_ADMIN'].includes(user.standardRole) : user.role!=='ADMIN')
+      throw Error('Company Owner or Company Admin required.');
+    if(!scope.writeBranchId) throw Error('Select one branch in the top bar to save.');
+    return saveFinanceEntry(shopId(),scope.writeBranchId,user.username,input);
+  }));
   handleBusinessIpc(IPC_CHANNELS.REPORT_WORKSPACE_READ, (_event, input: ReportRequest) =>
     result(() => {
       if (input.report === 'sales' && ['financial-summary','financial-documents'].includes(input.view)) {
-        const { scope } = authorizeFinancialReport(_event.sender.id, 'reports.viewFinancialReports');
-        return readFinancialSummary(shopId(), scope, input.dateFrom, input.dateTo, input.view === 'financial-documents');
+        const { scope, user } = authorizeFinancialReport(_event.sender.id, 'reports.viewFinancialReports');
+        const report=readFinancialSummary(shopId(), scope, input.dateFrom, input.dateTo, input.view === 'financial-documents');
+        const admin=user.standardRole?['COMPANY_OWNER','COMPANY_ADMIN'].includes(user.standardRole):user.role==='ADMIN';
+        for(const {values} of report.rows) if(values.branch)values.editable=admin&&scope.writeBranchId===values.bid?1:0;
+        return report;
       }
       return new ReportWorkspaceRepository(branchContextService.requireInventoryScope(_event.sender.id)).read(shopId(), today(), input);
     }));

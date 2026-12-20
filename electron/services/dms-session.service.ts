@@ -286,6 +286,10 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
       }
       if (action === 'create' || action === 'update') {
         const staged = db.prepare('SELECT userId FROM DmsUser WHERE username = ?').get(username) as {userId:string};
+        if ((template==='SALESPERSON'||template==='ORDER_CREATION') && request.profile?.salesOrderVisibility==='CUSTOMERS' &&
+            !db.prepare('SELECT 1 FROM DmsUserBranch ub JOIN Branch b ON b.id=ub.branchId WHERE ub.userId=? AND b.isActive=1 AND b.shopId=(SELECT id FROM Shop LIMIT 1)').get(staged.userId)
+            && db.prepare('SELECT 1 FROM DmsUser WHERE userId=? AND isActive=1').get(staged.userId))
+          throw new Error('An active mapped DSR requires an assigned company branch.');
         stageUserStandardRole(db, staged.userId);
       }
       const shop = db.prepare('SELECT id FROM Shop LIMIT 1').get() as { id: string } | undefined;

@@ -38,6 +38,7 @@ export class CustomerRepository {
     country?: string;
     paymentTermsDays?: number;
     creditLimit?: number;
+    tdsRate?: number;
     defaultDiscountPercent?: number;
     priceBookId?: string | null;
     notes?: string | null;
@@ -52,9 +53,9 @@ export class CustomerRepository {
           id, shopId, customerCode, normalizedCustomerCode, name, normalizedName, customerType,
           contactPerson, phone, normalizedPhone, alternatePhone, email, gstNumber, panNumber,
           billingAddressLine1, billingAddressLine2, shippingAddressLine1, shippingAddressLine2,
-          city, state, postalCode, country, paymentTermsDays, creditLimit, defaultDiscountPercent, priceBookId,
+          city, state, postalCode, country, paymentTermsDays, creditLimit, tdsRate, defaultDiscountPercent, priceBookId,
           notes, isWalkIn, isActive, createdAt, updatedAt, version
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1)
       `).run(
         id,
         input.shopId,
@@ -80,6 +81,7 @@ export class CustomerRepository {
         input.country ?? 'India',
         input.paymentTermsDays ?? 0,
         input.creditLimit ?? 0,
+        input.tdsRate ?? 0,
         input.defaultDiscountPercent ?? 0,
         input.priceBookId ?? null,
         input.notes ?? null,
@@ -136,7 +138,8 @@ export class CustomerRepository {
       country?: string;
       paymentTermsDays?: number;
       creditLimit?: number;
-      defaultDiscountPercent?: number;
+      tdsRate?: number;
+    defaultDiscountPercent?: number;
       priceBookId?: string | null;
       notes?: string | null;
     }
@@ -170,6 +173,7 @@ export class CustomerRepository {
           country = COALESCE(?, country),
           paymentTermsDays = COALESCE(?, paymentTermsDays),
           creditLimit = COALESCE(?, creditLimit),
+          tdsRate = COALESCE(?, tdsRate),
           defaultDiscountPercent = COALESCE(?, defaultDiscountPercent),
           priceBookId = ?,
           notes = ?,
@@ -197,6 +201,7 @@ export class CustomerRepository {
         input.country ?? null,
         input.paymentTermsDays ?? null,
         input.creditLimit ?? null,
+        input.tdsRate ?? null,
         input.defaultDiscountPercent ?? null,
         input.priceBookId !== undefined ? input.priceBookId : existing.priceBookId,
         input.notes !== undefined ? input.notes : existing.notes,

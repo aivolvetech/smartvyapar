@@ -36,6 +36,8 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
 
   // Terms & Limits
   const [paymentTermsDays, setPaymentTermsDays] = useState(customer?.paymentTermsDays ? String(customer.paymentTermsDays) : '0');
+  const [tdsRate,setTdsRate] = useState(String(customer?.tdsRate || ''));
+  const [tdsEnabled,setTdsEnabled] = useState(!!customer?.tdsRate);
   const [creditLimit, setCreditLimit] = useState(customer?.creditLimit ? String(customer.creditLimit) : '0');
   const [defaultDiscountPercent, setDefaultDiscountPercent] = useState(
     customer?.defaultDiscountPercent ? String(customer.defaultDiscountPercent) : '0',
@@ -103,7 +105,11 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
       return;
     }
 
+    if(tdsEnabled && !(Number(tdsRate)>0 && Number(tdsRate)<=100)){
+      setError('Enter a valid retailer TDS rate or disable TDS.');return;
+    }
     const payload: CreateCustomerInput = {
+      tdsRate: tdsEnabled ? Number(tdsRate) : 0,
       customerCode: customerCode.trim() || undefined,
       name: name.trim(),
       customerType,
@@ -314,6 +320,14 @@ export default function CustomerForm({ customer, onSave, onCancel }: FormProps) 
           />
         </div>
 
+        {!isWalkIn && <div>
+          <label className="form-label"><input type="checkbox" checked={tdsEnabled} disabled={submitting}
+            onChange={e=>setTdsEnabled(e.target.checked)} /> Retailer TDS (%)</label>
+          <Input type="number" aria-label="Retailer TDS rate" min="0.0001" max="100" step="0.0001"
+            placeholder="Off" required={tdsEnabled} disabled={!tdsEnabled||submitting}
+            value={tdsEnabled?tdsRate:''} onChange={e=>setTdsRate(e.target.value)}/>
+          <small>Configuration only. No automatic deduction.</small>
+        </div>}
         <div>
           <label className="form-label" htmlFor="cust-limit">Credit Limit (Rs)</label>
           <Input

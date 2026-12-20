@@ -14,6 +14,13 @@ import {
 } from '../../shared/models/customer';
 import { validateCustomerFields } from './import/domain-rules';
 
+function checkedTds(rate: number | undefined) {
+  if (rate === undefined) return undefined;
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100 || Math.abs(rate * 10000 - Math.round(rate * 10000)) > 1e-7)
+    throw new Error('Enter a TDS percentage from 0 to 100 with up to four decimals.');
+  return rate;
+}
+
 export class CustomerService {
   constructor(private readonly scope?: InventoryBranchScope) {}
   private repo = new CustomerRepository();
@@ -133,6 +140,7 @@ export class CustomerService {
       country: input.country,
       paymentTermsDays: validated.paymentTermsDays,
       creditLimit: validated.creditLimit,
+      tdsRate: checkedTds(input.tdsRate),
       defaultDiscountPercent: Math.min(100, Math.max(0, Number(input.defaultDiscountPercent ?? 0) || 0)),
       priceBookId: input.priceBookId,
       notes: input.notes,
@@ -147,6 +155,7 @@ export class CustomerService {
 
     // Protect Walk-In Customer fields
     if (existing.isWalkIn) {
+      if (input.tdsRate) throw new Error('Walk-in customers cannot have TDS settings.');
       if (input.isActive === false) throw new Error('Walk-In Customer cannot be deactivated.');
       if (input.name && input.name !== existing.name) throw new Error('Walk-In Customer cannot be renamed.');
       if (input.customerType && input.customerType !== existing.customerType) throw new Error('Walk-In Customer type cannot be altered.');
@@ -208,6 +217,7 @@ export class CustomerService {
       country: input.country,
       paymentTermsDays: validated.paymentTermsDays,
       creditLimit: validated.creditLimit,
+      tdsRate: checkedTds(input.tdsRate),
       defaultDiscountPercent: input.defaultDiscountPercent !== undefined ? Math.min(100, Math.max(0, Number(input.defaultDiscountPercent) || 0)) : existing.defaultDiscountPercent,
       priceBookId: input.priceBookId,
       notes: input.notes,

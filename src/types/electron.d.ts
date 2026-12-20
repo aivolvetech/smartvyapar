@@ -15,6 +15,7 @@ import type {
 } from '../../shared/models/branch';
 
 export interface ReportWorkspaceElectronApi {
+  saveFinanceEntry?(input:import('../../shared/models/finance-entry').FinanceCommand): Promise<IPCResponse<number>>;
   readReportWorkspace(input: ReportRequest): Promise<IPCResponse<ReportPage>>;
   exportReportWorkspace(input: ReportRequest, format: 'csv' | 'xlsx'): Promise<IPCResponse<{ saved: boolean }>>;
   getReportDocument(reference: ReportReference): Promise<IPCResponse<ReportDocument>>;

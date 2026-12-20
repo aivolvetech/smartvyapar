@@ -485,6 +485,7 @@ export const IPC_CHANNELS = {
   DMS_CHANGE_PASSWORD: 'dms:changePassword',
   DMS_LOGOUT: 'dms:logout',
   BANKING_WORKSPACE: 'dms:banking',
+  FINANCE_SAVE: 'finance:save',
   REPORT_WORKSPACE_READ: 'reportWorkspace:read',
   REPORT_WORKSPACE_EXPORT: 'reportWorkspace:export',
   REPORT_WORKSPACE_DOCUMENT: 'reportWorkspace:document',

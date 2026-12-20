@@ -43,3 +43,30 @@ body:has(.fin) *:has(.fin){display:block!important;overflow:visible!important;he
 .fin-table{overflow:visible;font-size:10px}
 .fin{print-color-adjust:exact}
 }
+.fin .fin-controls select,.fin .fin-controls input,.fin .fin-controls button,.fin .fin-head button,.fin .fin-tabs button{width:auto;min-width:0;flex:none}
+.fin .fin-controls select{max-width:185px}
+.fin .fin-controls label{display:inline-flex;align-items:center;gap:5px}
+.fin .fin-controls input{max-width:140px}
+.fin .fin-head{gap:8px}
+.fin .fin-controls{gap:6px}
+.fin .fin-head h2{font-size:22px}
+.fin .fin-card svg{float:right}
+.fin .fin-card span{font-weight:600;color:#41556c}
+.fin .fin-card strong{font-size:clamp(19px,1.75vw,28px)}
+.fin .fin-ledger button{font-size:15px}
+.fin .fin-ledger button b{font-variant-numeric:tabular-nums}
+.fin .fin-ledger footer{background:#e0f7eb;color:#06784d}
+.fin .fin-ledger.warm footer{background:#fff2d9;color:#824003}
+.fin .fin-ledger.warm h3{background:#b95d00}
+.fin-warning{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;color:#834802;background:#fff6e3;border:1px solid #efdaae;border-radius:8px;overflow-wrap:anywhere}
+.fin-register fieldset{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0;border:1px solid #dae5ef;border-radius:8px}
+.fin-register label{display:grid;gap:4px;font-size:13px;flex:1;min-width:125px}
+.fin-register :is(input,select){box-sizing:border-box;min-width:0;width:100%}
+.fin-register h3{margin:0}
+.fin-register p{padding:8px 0;color:#536780}
+.fin-register [role=alert]{color:#bd2525}
+.fin-register .fin-cancelled{color:#99532b;background:#fff5eb}
+.fin-register .fin-table button{width:auto;margin:2px;padding:4px 7px}
+.fin-register .fin-table{max-height:320px;overflow:auto}
+.fin-register .fin-table th{position:sticky;top:0}
+@media print{.fin-register form,.fin-register button{display:none!important}.fin-register .fin-table{max-height:none}}

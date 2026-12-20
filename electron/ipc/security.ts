@@ -237,7 +237,7 @@ export function handleBusinessIpc(
     } else if (channel === IPC_CHANNELS.BANKING_WORKSPACE) {
       try { branchContextService.requireInventoryScope(event.sender.id, args[0]?.action !== 'list'); }
       catch (error) { return { success:false,error:error instanceof Error ? error.message : 'Banking branch authorization is unavailable.' }; }
-    } else if (channel === IPC_CHANNELS.DMS_REPORT || channel === IPC_CHANNELS.REPORT_WORKSPACE_READ ||
+    } else if (channel === IPC_CHANNELS.FINANCE_SAVE || channel === IPC_CHANNELS.DMS_REPORT || channel === IPC_CHANNELS.REPORT_WORKSPACE_READ ||
         channel === IPC_CHANNELS.REPORT_WORKSPACE_EXPORT || channel === IPC_CHANNELS.REPORT_WORKSPACE_DOCUMENT) {
       try {
         authorizeFinancialReport(event.sender.id, capability!);

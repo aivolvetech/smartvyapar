@@ -83,7 +83,7 @@ export default function CustomerView({ customerId, onBack, onEdit,relatedKinds=[
           <RecordDetailsCard columns={2} icon={<UserRound size={18}/>} title="Customer Information" items={[{label:'Customer Code',value:customer.customerCode},{label:'Customer Name',value:customer.name},{label:'Customer Type',value:customer.customerType},{label:'Status',value:customer.isActive?'Active':'Inactive'},{label:'Contact Person',value:customer.contactPerson||null}]}/>
           <RecordDetailsCard columns={2} icon={<Contact size={18}/>} title="Contact Details" items={[{label:'Primary Phone',value:customer.phone||null},{label:'Alternate Phone',value:customer.alternatePhone||null},{label:'Email Address',value:customer.email||null}]}/>
           <RecordDetailsCard columns={2} icon={<FileCheck size={18}/>} title="Tax Registration" items={[{label:'GSTIN',value:customer.gstNumber||null},{label:'PAN',value:customer.panNumber||null}]}/>
-          <RecordDetailsCard columns={2} icon={<BriefcaseBusiness size={18}/>} title="Commercial Details" items={[{label:'Price Book',value:priceBookName||(customer.priceBookId?'Assigned price book unavailable':'Default pricing')},{label:'Default Discount',value:customer.defaultDiscountPercent+'%'},{label:'Credit Limit',value:formatINR(customer.creditLimit)},{label:'Credit Terms',value:customer.paymentTermsDays+' days'}]}/>
+          <RecordDetailsCard columns={2} icon={<BriefcaseBusiness size={18}/>} title="Commercial Details" items={[{label:'Price Book',value:priceBookName||(customer.priceBookId?'Assigned price book unavailable':'Default pricing')},{label:'Retailer TDS',value:customer.tdsRate?customer.tdsRate+'%':'Off'},{label:'Default Discount',value:customer.defaultDiscountPercent+'%'},{label:'Credit Limit',value:formatINR(customer.creditLimit)},{label:'Credit Terms',value:customer.paymentTermsDays+' days'}]}/>
         </div>
         <PageSection title="Address Information" className="sv-record-address">
           <div className="sv-record-grid-two">
@@ -97,7 +97,7 @@ export default function CustomerView({ customerId, onBack, onEdit,relatedKinds=[
       </>}
       {tab!=='profile'&&tab!=='ledger'&&tab!=='pricing'&&<CustomerRelatedList key={tab+':'+refreshKey} customerId={customer.id} kind={tab}/>}
       {tab==='ledger'&&<CustomerLedgerList key={refreshKey} customerId={customer.id}/>}
-      {tab==='pricing'&&<RecordDetailsCard title="Assigned Price Book" items={[{label:'Price Book',value:priceBookName||(customer.priceBookId?'Assigned price book unavailable':'Default pricing')},{label:'Default Discount',value:customer.defaultDiscountPercent+'%'}]}/>}
+      {tab==='pricing'&&<RecordDetailsCard title="Assigned Price Book" items={[{label:'Price Book',value:priceBookName||(customer.priceBookId?'Assigned price book unavailable':'Default pricing')},{label:'Retailer TDS',value:customer.tdsRate?customer.tdsRate+'%':'Off'},{label:'Default Discount',value:customer.defaultDiscountPercent+'%'}]}/>}
       {showObDialog && (
         <CustomerOpeningBalanceDialog
           customerId={customer.id}
