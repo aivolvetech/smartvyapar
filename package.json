@@ -12,7 +12,8 @@
     "build:electron": "esbuild electron/main/main.ts --bundle --platform=node --target=node20 --format=cjs --external:electron --external:better-sqlite3 --external:better-sqlite3-multiple-ciphers --external:@primno/dpapi --outfile=dist-electron/main.js --minify && esbuild electron/preload/preload.ts --bundle --platform=node --target=node20 --format=cjs --external:electron --outfile=dist-electron/preload.js --minify",
     "build": "npm run native:rebuild && npm run typecheck && vite build && npm run build:electron && node -e \"require('fs').writeFileSync('dist/package.json', '{}')\"",
     "package": "npm run build && electron-builder --win",
-    "test:rbac": "node scripts/run-rbac-tests.cjs"
+    "test:rbac": "node scripts/run-rbac-tests.cjs",
+    "test:reset-moq": "node scripts/run-reset-moq-tests.cjs"
   },
   "dependencies": {
     "@primno/dpapi": "2.0.1",

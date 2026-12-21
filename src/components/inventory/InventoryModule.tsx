@@ -9,6 +9,7 @@ import InventoryOverview from './InventoryOverview';
 import InventoryStockList from './InventoryStockList';
 import LostStockForm from './LostStockForm';
 import ProductStockView from './ProductStockView';
+import MoqReorderSection from './MoqReorderSection';
 import SmartReorderSection from './SmartReorderSection';
 
 type InventoryRoute =
@@ -39,8 +40,9 @@ export default function InventoryModule({
   onNavigateAdjustment?: () => void;
 }) {
   const [revision,reload]=useState(0);
+  const [advancedReorder,setAdvancedReorder]=useState(false);
   const allowAdjust = canAdjust && !readOnly;
-  const allowReorder = allowLegacyActions && canReorder && !readOnly;
+  const allowReorder = canReorder && !readOnly;
   const safeInitialPage = initialPage === 'ADJUSTMENT' && !allowAdjust ? 'OVERVIEW' : initialPage;
   const [route, setRoute] = useState<InventoryRoute>({ page: safeInitialPage });
   useEffect(() => {
@@ -76,7 +78,7 @@ export default function InventoryModule({
 
       <div className="module-body">
         {route.page === 'OVERVIEW' && <InventoryOverview onAction={(page) => page === 'ADJUSTMENT' ? openAdjustment('ADJUSTMENT') : setRoute({ page })} canAdjust={allowAdjust} canReorder={allowReorder} />}
-        {route.page === 'SMART_REORDER' && allowReorder && <SmartReorderSection />}
+        {route.page === 'SMART_REORDER' && allowReorder && <><MoqReorderSection />{allowLegacyActions && <details className="sv-card" onToggle={e=>setAdvancedReorder(e.currentTarget.open)}><summary>Advanced sales-velocity suggestions</summary>{advancedReorder&&<SmartReorderSection />}</details>}</>}
         {route.page === 'STOCK_LIST' && <InventoryStockList onViewProduct={(productId) => setRoute({ page: 'PRODUCT_STOCK', productId })} onImportOpening={allowLegacyActions && !readOnly ? onNavigateToImport : undefined} />}
         {route.page === 'MOVEMENTS' && <>{!readOnly && canCorrectDates && <OpeningCorrection refresh={()=>reload(v=>v+1)}/>}<InventoryMovementHistory key={revision}/></>}
         {route.page === 'ADJUSTMENT' && allowAdjust && <InventoryAdjustmentForm mode="ADJUSTMENT_IN" onPosted={() => setRoute({ page: 'STOCK_LIST' })} />}

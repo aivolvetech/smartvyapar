@@ -1,3 +1,4 @@
+import TransactionResetSection from './TransactionResetSection';
 import { useState } from 'react';
 
 interface ImportPreviewRow {
@@ -158,6 +159,7 @@ export default function DataManagementModule({purchaseOnly = false}: {purchaseOn
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <TransactionResetSection />
       {/* Section Toggle */}
       <div style={{ display: 'flex', gap: '0.5rem' }}>
         <button

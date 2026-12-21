@@ -61,7 +61,7 @@ const companyContextChannels = new Set<string>([
   IPC_CHANNELS.DMS_USERS, IPC_CHANNELS.DMS_CUSTOM_ROLES, IPC_CHANNELS.DMS_FEATURE_CONTROL, IPC_CHANNELS.LOCAL_SHOPS_CREATE,
   IPC_CHANNELS.APP_GET_INFO, IPC_CHANNELS.DB_STATUS,
   IPC_CHANNELS.SHOP_GET, IPC_CHANNELS.SHOP_CREATE,
-  IPC_CHANNELS.NUMBER_SERIES_GET, IPC_CHANNELS.NUMBER_SERIES_SAVE,
+  IPC_CHANNELS.TRANSACTION_RESET, IPC_CHANNELS.NUMBER_SERIES_GET, IPC_CHANNELS.NUMBER_SERIES_SAVE,
 ]);
 
 const branchPurchaseReads = new Set<string>([
@@ -75,7 +75,7 @@ const branchPurchaseWrites = new Set<string>([
 const purchaseMasterReads = new Set<string>([IPC_CHANNELS.PRODUCT_LIST, IPC_CHANNELS.TAX_RATE_LIST, IPC_CHANNELS.UNIT_LIST]);
 // Only operations whose service and queries have been migrated may bypass the Main-only gate.
 const branchInventoryReads = new Set<string>([
-  IPC_CHANNELS.INVENTORY_SUMMARY, IPC_CHANNELS.INVENTORY_PRODUCT_STOCK,
+  IPC_CHANNELS.MOQ_REORDER, IPC_CHANNELS.INVENTORY_SUMMARY, IPC_CHANNELS.INVENTORY_PRODUCT_STOCK,
   IPC_CHANNELS.INVENTORY_MOVEMENTS, IPC_CHANNELS.INVENTORY_DASHBOARD,
 ]);
 const branchInventoryWrites = new Set<string>([
@@ -187,7 +187,7 @@ export function handleBusinessIpc(
     if (channel === IPC_CHANNELS.DATA_EXPORT) {
       try { authorizeWorkbookExport(event.sender.id, args[0]?.scope); }
       catch (error) { return { success: false, error: error instanceof Error ? error.message : 'Export authorization is unavailable.' }; }
-    } else if (branchInventoryReads.has(channel) || branchInventoryWrites.has(channel)) {
+    } else if (branchInventoryReads.has(channel) || branchInventoryWrites.has(channel) || (channel===IPC_CHANNELS.DISTRIBUTOR_RULES && args[0]?.kind==='moq')) {
       try {
         if (!session.user || !featureAccessAllowed(session.user, 'inventory.view') ||
             (restricted && !featureAccessAllowed(session.user, 'inventory.viewValuation'))) {

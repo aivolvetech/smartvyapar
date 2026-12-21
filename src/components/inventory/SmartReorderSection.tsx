@@ -220,14 +220,14 @@ export default function SmartReorderSection() {
           <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
             {can('reports.export') && <button type="button" className="app-btn btn-secondary"
               disabled={loading || !filteredItems.some(item => item.suggestedOrderQuantity > 0)}
-              onClick={() => void exportOrders()}>Export Excel</button>}
+              onClick={() => void exportOrders()}>Export Velocity Excel</button>}
             <button
               type="button"
               className="app-btn btn-secondary"
               onClick={handleCopyOrderList}
               title="Copy list to clipboard to send to suppliers via WhatsApp/Email"
             >
-              📋 Copy Supplier Order List
+              📋 Copy Sales-Velocity Suggestions
             </button>
             <button
               type="button"

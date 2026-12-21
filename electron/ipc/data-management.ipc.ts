@@ -1,3 +1,5 @@
+import { transactionReset } from '../services/transaction-reset.service';
+import type { ResetRequest } from '../../shared/models/transaction-reset';
 import { parseCenterScope } from '../../shared/models/export-center';
 import { exportCenter } from '../services/export-center.service';
 import { authorizeWorkbookExport } from '../services/workbook-export-access.service';
@@ -20,6 +22,10 @@ function authorizeWorkbookImport(senderId: number) {
 }
 
 export function registerDataManagementIpc(): void {
+  handleBusinessIpc(IPC_CHANNELS.TRANSACTION_RESET,async(event,request:ResetRequest)=>{
+    try{return {success:true,data:await transactionReset(event.sender.id,request)};}
+    catch(e){return {success:false,error:e instanceof Error?e.message:'Transaction reset failed.'};}
+  });
   const importService = new DataImportService();
   const importOwners = new Map<string, ReturnType<typeof authorizeWorkbookImport>>();
   const requireOwnedImport = (senderId: number, jobId: string) => {

@@ -1,3 +1,9 @@
+import { dialog } from 'electron';
+import * as XLSX from 'xlsx';
+import { readMoqReport } from '../database/repositories/moq-reorder.repository';
+import { buildMoqWorkbook } from '../services/moq-export.service';
+import { featureAccessAllowed } from '../services/feature-control.service';
+import type { MoqRequest } from '../../shared/models/moq-reorder';
 import { handleBusinessIpc, isTrustedSender } from './security';
 import {
   CreateInventoryAdjustmentInput,
@@ -47,6 +53,29 @@ function pageSize(value: any): number {
 }
 
 export function registerInventoryIpc() {
+  handleBusinessIpc(IPC_CHANNELS.MOQ_REORDER,async(event,request:MoqRequest)=>{
+    try{
+      const sender=event.sender.id;
+      const access=()=>{
+        const user=getDmsSession(sender).user,shop=new ShopRepository().getShop();
+        if(!user||!shop||!featureAccessAllowed(user,'inventory.view'))throw Error('Inventory access required.');
+        if(request?.action==='export'&&!featureAccessAllowed(user,'reports.export'))throw Error('Export access required.');
+        const scope=branchContextService.requireInventoryScope(sender);
+        return {user,shop,scope};
+      };
+      const initial=access();
+      const read=()=>readMoqReport(initial.shop.id,initial.scope);
+      if(request?.action==='read')return {success:true,data:read()};
+      if(request?.action!=='export'||typeof request.search!=='string'||(request.supplierId!==null&&typeof request.supplierId!=='string'))throw Error('Invalid reorder request.');
+      if(request.branchId!==initial.scope.writeBranchId)throw Error('Branch changed. Refresh the report.');
+      const {filePath}=await dialog.showSaveDialog({title:'Export supplier reorder list',defaultPath:'MOQ-Reorder.xlsx',filters:[{name:'Excel',extensions:['xlsx']}]});
+      if(!filePath)return {success:false,error:'Export cancelled'};
+      const current=access();
+      if(!isTrustedSender(event)||current.user!==initial.user||current.shop.id!==initial.shop.id||JSON.stringify(current.scope)!==JSON.stringify(initial.scope))throw Error('Authorization or branch changed. Refresh the report.');
+      XLSX.writeFile(buildMoqWorkbook(read(),request.supplierId,request.search),filePath);
+      return {success:true,data:true};
+    }catch(e){return {success:false,error:e instanceof Error?e.message:'Smart Reorder failed.'};}
+  });
   handleBusinessIpc(IPC_CHANNELS.STOCK_TRANSFER,(event,request:TransferRequest):IPCResponse<TransferResponse>=>{
     try{
       const user=getDmsSession(event.sender.id).user,shop=new ShopRepository().getShop();

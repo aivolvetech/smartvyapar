@@ -1600,7 +1600,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       readOnly: inventoryReadOnly,
       canAdjust: has('stockAdjustments.post'),
       allowLegacyActions: branchContext?.supportsLegacyOperations === true,
-      canReorder: has('inventory.editDraft'),
+      canReorder: has('inventory.view'),
       scopeLabel: inventoryReadOnly ? 'All Branches' : branchContext?.activeBranch?.name,
       onNavigateAdjustment: canOpenRoute('inventory-adjustment') ? () => navigateDms('inventory-adjustment') : undefined,
       onNavigateToImport: canOpenRoute('settings-import') ? () => navigateDms('settings-import') : undefined,

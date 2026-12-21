@@ -113,6 +113,8 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   postLostStock: (input: PostLossInput) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_POST_LOSS, input),
   reverseInventoryTransaction: (input: ReverseInventoryTransactionInput) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_REVERSE, input),
   getInventoryDashboardSummary: () => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_DASHBOARD),
+  transactionReset: (request: import('../../shared/models/transaction-reset').ResetRequest) => ipcRenderer.invoke(IPC_CHANNELS.TRANSACTION_RESET, request),
+  moqReorder: (request: import('../../shared/models/moq-reorder').MoqRequest) => ipcRenderer.invoke(IPC_CHANNELS.MOQ_REORDER, request),
   getSuggestiveStockReport: (settings: any) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_SUGGESTIVE_STOCK, settings),
   applySuggestedReorder: (productId: string, reorderLevel: number) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_APPLY_SUGGESTED_REORDER, { productId, reorderLevel }),
   applyAllSuggestedReorder: (items: any[]) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_APPLY_ALL_SUGGESTED_REORDER, items),
