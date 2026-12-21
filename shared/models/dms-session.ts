@@ -44,6 +44,7 @@ export interface DmsUserSummary {
 }
 
 export type DmsUserRequest = { action: 'list'; activityFor?: string }
+  | { action: 'mapRetailers'; userIds: string[]; customerIds: string[]; operation: 'add' | 'remove' }
   | { action: 'create'; username: string; role: DmsRole; password: string; isActive?: boolean; profile?: DmsUserProfile; branchIds?: string[]; defaultBranchId?: string | null; customRoleId?: string | null; managerId?: string | null; deniedPermissions?: Capability[]; customerCodes?: string[]; bankAccountIds?: string[]; stockLocationIds?: string[] }
   | { action: 'update'; username: string; role: DmsRole; isActive: boolean; profile?: DmsUserProfile; branchIds?: string[]; defaultBranchId?: string | null; customRoleId?: string | null; managerId?: string | null; deniedPermissions?: Capability[]; customerCodes?: string[]; bankAccountIds?: string[]; stockLocationIds?: string[] }
   | { action: 'reset'; username: string; password: string };

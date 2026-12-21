@@ -151,7 +151,44 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
   if (live && !liveRights(session.user)?.includes('users.manageSettings')) throw new Error('Access denied.');
   const actor = session.user.username;
   const db = getDatabaseConnection();
-  if (request.action !== 'list') {
+  if (request.action === 'mapRetailers') {
+    if (!['COMPANY_OWNER','COMPANY_ADMIN'].includes(session.user.roleTemplate ?? '')) throw new Error('Company administrator required.');
+    const { userIds, customerIds, operation } = request;
+    if (!['add','remove'].includes(operation) || [userIds,customerIds].some(ids =>
+      !Array.isArray(ids) || !ids.length || ids.length > 250 || ids.some(id => typeof id !== 'string' || !id)))
+      throw new Error('Select up to 250 retailers and 250 DSRs.');
+    const changed = new Set<string>();
+    db.transaction(() => {
+      const shop = db.prepare('SELECT id FROM Shop LIMIT 1').get() as {id:string};
+      const retailer = db.prepare('SELECT 1 FROM Customer WHERE shopId=? AND id=? AND isWalkIn=0 AND isActive=1');
+      const selected = [...new Set(customerIds)];
+      for (const id of selected) if (!retailer.get(shop.id,id)) throw new Error('Refresh the retailer list and try again.');
+      const find = db.prepare(`SELECT username,profile FROM DmsUser u WHERE u.userId=? AND u.role='ORDER_CREATION'
+        AND u.customRoleId IS NULL AND u.isActive=1 AND EXISTS
+        (SELECT 1 FROM DmsUserBranch ub JOIN Branch b ON b.id=ub.branchId WHERE ub.userId=u.userId AND b.shopId=? AND b.isActive=1)`);
+      const links = db.prepare('SELECT customerId FROM DmsUserCustomer WHERE userId=?');
+      const write = db.prepare(operation==='add' ? 'INSERT INTO DmsUserCustomer(userId,customerId) VALUES (?,?)'
+        : 'DELETE FROM DmsUserCustomer WHERE userId=? AND customerId=?');
+      for (const id of new Set(userIds)) {
+        const user = find.get(id,shop.id) as {username:string;profile:string|null}|undefined;
+        const profile:DmsUserProfile = JSON.parse(user?.profile || '{}') ?? {};
+        if (!user || !['ORDER_CREATION','SALESPERSON'].includes(profile.roleTemplate ?? 'ORDER_CREATION'))
+          throw new Error('Choose active DSRs with an active branch.');
+        const current = new Set((links.all(id) as {customerId:string}[]).map(r=>r.customerId));
+        const delta = selected.filter(c=>current.has(c)===(operation==='remove'));
+        if (operation==='add' && current.size+delta.length>250) throw new Error(user.username+' exceeds 250 retailers. No changes saved.');
+        if (!delta.length && (operation==='remove'||profile.salesOrderVisibility==='CUSTOMERS')) continue;
+        for (const c of delta) write.run(id,c);
+        if (operation==='add') profile.salesOrderVisibility='CUSTOMERS';
+        db.prepare('UPDATE DmsUser SET profile=?, updatedAt=CURRENT_TIMESTAMP WHERE userId=?').run(JSON.stringify(profile),id);
+        db.prepare("INSERT INTO DmsUserEvent (username,actor,action) VALUES (?,?,'UPDATED')").run(user.username,actor);
+        db.prepare("INSERT INTO DmsSecurityEvent (shopId,actorUserId,action,entity,details,occurredAt) VALUES (?,?,'USER_UPDATE',?,?,?)")
+          .run(shop.id,session.user!.userId,id,JSON.stringify({operation,customerIds:delta,visibility:profile.salesOrderVisibility}),new Date().toISOString());
+        changed.add(user.username.toLowerCase());
+      }
+    }).immediate();
+    for (const [id,entry] of sessions) if (entry.database===db && changed.has(entry.user.username.toLowerCase())) logoutCompany(id);
+  } else if (request.action !== 'list') {
     if (typeof request.username !== 'string' || !/^[a-z0-9][a-z0-9_.-]{1,39}$/i.test(request.username.trim())) {
       throw new Error('Enter a username with 2 to 40 letters, digits, dots, hyphens or underscores.');
     }
