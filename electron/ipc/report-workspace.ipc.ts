@@ -1,3 +1,7 @@
+import { openingDates } from '../database/repositories/opening-dates';
+import type { DateRequest } from '../../shared/models/opening-dates';
+import { getDmsSession } from '../services/dms-session.service';
+import { featureAccessAllowed } from '../services/feature-control.service';
 import { saveFinanceEntry } from '../database/repositories/finance-entry';
 import type { FinanceCommand } from '../../shared/models/finance-entry';
 import { readFinancialSummary } from '../database/repositories/financial-summary';
@@ -35,6 +39,14 @@ function csvValue(value: ReportCell): ReportCell {
 export function registerReportWorkspaceIpc() {
   const repository = new ReportWorkspaceRepository();
   const today = () => new Date().toISOString().slice(0,10);
+  handleBusinessIpc(IPC_CHANNELS.OPENING_DATES,(event,input:DateRequest)=>result(()=>{
+    const user=getDmsSession(event.sender.id).user;
+    if(!user || user.mustChangePassword || !['COMPANY_OWNER','COMPANY_ADMIN'].includes(user.standardRole ?? user.roleTemplate)
+      || !featureAccessAllowed(user,'inventory.post')) throw Error('Company administrator with stock posting access required.');
+    const scope=branchContextService.requireInventoryScope(event.sender.id,true);
+    if(!scope.writeBranchId||!scope.writeLocationId)throw Error('Select a branch and warehouse first.');
+    return openingDates(shopId(),scope.writeBranchId,scope.writeLocationId,user.userId,input);
+  }));
   handleBusinessIpc(IPC_CHANNELS.FINANCE_SAVE, (event, input:FinanceCommand) => result(()=>{
     const {user,scope}=authorizeFinancialReport(event.sender.id,'reports.viewFinancialReports');
     if(user.standardRole ? !['COMPANY_OWNER','COMPANY_ADMIN'].includes(user.standardRole) : user.role!=='ADMIN')
@@ -46,7 +58,7 @@ export function registerReportWorkspaceIpc() {
     result(() => {
       if (input.report === 'sales' && ['financial-summary','financial-documents'].includes(input.view)) {
         const { scope, user } = authorizeFinancialReport(_event.sender.id, 'reports.viewFinancialReports');
-        const report=readFinancialSummary(shopId(), scope, input.dateFrom, input.dateTo, input.view === 'financial-documents');
+        const report=readFinancialSummary(shopId(), scope, input.dateFrom, input.dateTo, input.view === 'financial-documents', !user.assignedBankAccountsOnly && featureAccessAllowed(user,'banking.view') && ['COMPANY_ADMIN','COMPANY_OWNER'].includes(user.standardRole ?? user.roleTemplate));
         const admin=user.standardRole?['COMPANY_OWNER','COMPANY_ADMIN'].includes(user.standardRole):user.role==='ADMIN';
         for(const {values} of report.rows) if(values.branch)values.editable=admin&&scope.writeBranchId===values.bid?1:0;
         return report;

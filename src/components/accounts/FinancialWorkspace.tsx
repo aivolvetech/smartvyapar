@@ -1,3 +1,4 @@
+import { Modal } from '../ui';
 import { useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
 import { FinanceRegister } from './FinanceRegister';
@@ -47,6 +48,7 @@ export default function FinancialWorkspace({initial,company,month}:{initial:Page
   const [refresh,setRefresh]=useState(0);
   const [loaded,setLoaded]=useState<{key:string;rows:Row[]}>();
   const [error,setError]=useState('');
+  const [showIssues,showProducts]=useState(false);
   const [sheet,setSheet]=useState(false);
   const [documents,setDocuments]=useState<Row[]>();
   const [detailError,setDetailError]=useState('');
@@ -115,6 +117,10 @@ export default function FinancialWorkspace({initial,company,month}:{initial:Page
   const right:Line[]=[['Inventory',auto('inventory')],['Customer receivables',auto('receivable')],['Supplier advances',auto('supplierAdv')],...assets.map((name):Line=>[name,inputTotal(name)])];
   const total=(a:Line[])=>sum(a.map(x=>x[1]));
   const equity=total(left.slice(0,2)),debt=total(left.slice(2)),funds=total(left),owned=total(right);
+  type Issue={name:string;code:string;qty:number;cost:number|null;warehouse:string};
+  const issues=balance?selected.flatMap(b=>(JSON.parse(String(b.issueDetails||'[]')) as Issue[]).map(i=>({...i,branch:b.branch}))):[];
+  const missing=balance?selected.flatMap(b=>[...liabilities,...assets].filter(n=>manual(String(b.bid),n)===null)
+    .map(n=>({label:b.branch+' · '+n,estimate:b[n+'Estimate']}))):[];
   const diff=owned===null||funds===null?null:round(owned-funds);
   const revenue:Line[]=[['Gross sales',current.gross],['Sales returns',-current.returns],['Discounts',-current.discount],['Net sales',current.net],['Cost of goods sold',current.cost===null?null:-current.cost]];
   const periods:string[]=[];
@@ -185,10 +191,27 @@ export default function FinancialWorkspace({initial,company,month}:{initial:Page
       {sheet&&<FinanceRegister key={JSON.stringify([branch,key,balance])} rows={scopedRows} branchId={String(selected[0].bid)}
         from={from} to={to} balance={balance} editable={selected.length===1&&selected[0].editable===1}
         refresh={()=>setRefresh(v=>v+1)} />}
-      {balance && (diff===null||diff!==0) && <div className="fin-warning">
-        {diff===null?'Closing figures are incomplete. Enter confirmed amounts for the selected date.':'Assets and liabilities plus equity differ. Review closing figures.'}
-        {selected.filter(r=>Number(r.issues)>0).map(r=><p key={String(r.bid)}>{r.branch} • {r.issues} negative or uncosted warehouse balances. Review Stock Summary for {r.issueCodes||'affected items'}.</p>)}
-        <button onClick={()=>setSheet(true)}>Review balances</button></div>}
+      {balance && diff!==0 && <>
+        <div className="fin-cards">
+          <div className="fin-card"><span>Closing balances</span><strong>{missing.length ? missing.length+' missing':'Complete'}</strong>
+            <button onClick={()=>setSheet(true)}>Review balances</button></div>
+          <div className="fin-card"><span>Inventory valuation</span><strong>{issues.length ? issues.length+' affected balances':'Ready'}</strong>
+            {!!issues.length&&<button onClick={()=>showProducts(true)}>View products</button>}</div>
+          <div className="fin-card"><span>Negative stock</span><strong>{issues.filter(i=>i.qty<0).length}</strong></div>
+          <div className="fin-card"><span>Missing cost</span><strong>{issues.filter(i=>i.cost===null).length}</strong></div>
+        </div>
+        {!!missing.length&&<details className="fin-warning" open={sheet}><summary>Missing closing amounts · {to}</summary>
+          <ul>{missing.map(m=><li key={m.label}>{m.label}{typeof m.estimate==='number'?' · Estimate '+money(m.estimate)+' (opening + recorded movements, verify before entry)':''}</li>)}</ul>
+          Choose + Closing balance for this date. Confirm zero only where applicable.</details>}
+        {diff!==null&&<div className="fin-warning">Assets less liabilities and equity · {money(diff)}</div>}
+        {showIssues&&<Modal open title={'Inventory review · '+to} maxWidth={1040} onClose={()=>showProducts(false)}>
+          <p>Check future openings in Inventory → Stock Transactions. One balance can have both issues.</p>
+          <div style={{maxHeight:'55vh',overflow:'auto'}}><table style={{width:'100%',textAlign:'left',fontSize:13}}>
+            <thead><tr>{['Trade name','Warehouse','Code','Product','Qty','Unit cost','Reason'].map(t=><th key={t}>{t}</th>)}</tr></thead>
+            <tbody>{issues.map((i,k)=><tr key={k}><td>{i.branch}</td><td>{i.warehouse}</td><td>{i.code}</td><td>{i.name}</td>
+              <td>{i.qty}</td><td>{money(i.cost)}</td><td style={{color:'#a34705',padding:8}}>{[i.qty<0&&'Negative stock',i.cost===null&&'Missing cost'].filter(Boolean).join(' · ')}</td></tr>)}</tbody>
+          </table></div></Modal>}
+      </>}
       {!balance && initial!=='expenses' && (current.gp===null||profit===null) && <div className="fin-warning">
         {current.gp===null&&<button onClick={()=>inspect('Missing costs')}>Review missing sale costs</button>}
         {(income===null||expenses===null)&&<button onClick={()=>setSheet(true)}>Record or confirm missing expenses / income</button>}

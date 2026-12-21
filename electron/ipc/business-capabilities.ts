@@ -64,6 +64,7 @@ const byChannel: Readonly<Record<string, Capability>> = {
   [channel.INVENTORY_POST_DAMAGE]: 'stockAdjustments.post',
   [channel.INVENTORY_POST_EXPIRY]: 'stockAdjustments.post',
   [channel.INVENTORY_POST_LOSS]: 'stockAdjustments.post',
+  [channel.OPENING_DATES]: 'inventory.post',
   [channel.INVENTORY_POST_OPENING]: 'inventory.post',
   [channel.INVENTORY_PRODUCT_STOCK]: 'inventory.view',
   [channel.INVENTORY_REVERSE]: 'stockAdjustments.reverse',

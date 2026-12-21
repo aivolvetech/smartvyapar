@@ -58,21 +58,23 @@ WITH parties AS (
  FROM InventoryTransaction t WHERE t.shopId=@shop AND t.branchId IN (SELECT value FROM json_each(@branches))
  AND t.stockLocationId IN (SELECT value FROM json_each(@locations)) AND t.occurredAt<date(@end,'+1 day')
 ), balances AS (
- SELECT branchId, productId, SUM(quantity) closing,
+ SELECT branchId, stockLocationId, productId, SUM(quantity) closing,
  CASE WHEN SUM(CASE WHEN received>0 AND COALESCE(unitCost,0)<=0 THEN 1 ELSE 0 END)=0
  THEN SUM(unitCost*received)*1.0/NULLIF(SUM(received),0) END rate
  FROM movements GROUP BY branchId,stockLocationId,productId
 ), stock AS (
- SELECT branchId, GROUP_CONCAT(CASE WHEN closing<0 OR (closing<>0 AND rate IS NULL) THEN (SELECT productCode FROM Product p WHERE p.id=balances.productId) END) issueCodes, SUM(CASE WHEN closing<0 OR (closing<>0 AND rate IS NULL) THEN 1 ELSE 0 END) issues,
- ROUND(SUM(closing*rate),2) valuation FROM balances GROUP BY branchId
+ SELECT balances.branchId, GROUP_CONCAT(CASE WHEN closing<0 OR (closing<>0 AND rate IS NULL) THEN (SELECT productCode FROM Product p WHERE p.id=balances.productId) END) issueCodes, SUM(CASE WHEN closing<0 OR (closing<>0 AND rate IS NULL) THEN 1 ELSE 0 END) issues,
+ json_group_array(json_object('code',p.productCode,'name',p.name,'warehouse',w.name,
+ 'qty',closing,'cost',rate)) FILTER (WHERE closing<0 OR (closing<>0 AND rate IS NULL)) issueDetails,
+ ROUND(SUM(closing*rate),2) valuation FROM balances LEFT JOIN Product p ON p.id=balances.productId LEFT JOIN StockLocation w ON w.id=balances.stockLocationId GROUP BY balances.branchId
 )
 SELECT b.id bid,b.name branch,COALESCE(d.receivable,0) receivable,COALESCE(d.payable,0) payable,
- s.issueCodes, COALESCE(s.issues,0) issues, COALESCE(d.customerAdv,0) customerAdv,COALESCE(d.supplierAdv,0) supplierAdv,
+ s.issueCodes,s.issueDetails, COALESCE(s.issues,0) issues, COALESCE(d.customerAdv,0) customerAdv,COALESCE(d.supplierAdv,0) supplierAdv,
  CASE WHEN COALESCE(s.issues,0)=0 THEN COALESCE(s.valuation,0) END inventory
  FROM Branch b LEFT JOIN dues d ON d.branchId=b.id LEFT JOIN stock s ON s.branchId=b.id
  WHERE b.shopId=@shop AND b.id IN (SELECT value FROM json_each(@branches)) ORDER BY b.name`;
 
-export function readFinancialSummary(shop:string,scope:InventoryBranchScope,start?:string,end?:string,detail=false):ReportPage {
+export function readFinancialSummary(shop:string,scope:InventoryBranchScope,start?:string,end?:string,detail=false,banking=false):ReportPage {
   if (!valid(start)||!valid(end)||start>end) throw new Error('Select a valid reporting period.');
   const db=getDatabaseConnection();
   const params={shop,end,branches:JSON.stringify(inventoryReadBranchIds(shop,scope)),
@@ -88,6 +90,17 @@ export function readFinancialSummary(shop:string,scope:InventoryBranchScope,star
         SELECT v.branchId bid,v.id,v.revision,v.latest,v.kind,v.day,v.category,v.amountPaise,v.mode,v.description,
         v.cancelled,v.reason,v.actor,v.changedAt FROM versions v JOIN ids i ON i.id=v.id AND i.branchId=v.branchId
         ORDER BY v.day DESC,v.changedAt DESC`).all({shop,branches:params.branches,start,end}) as ReportRow['values'][];
+      if(banking){
+        // Suggest only from a dated opening and recorded movements. Never overwrite confirmed figures.
+        const net=db.prepare(`SELECT SUM(m.amountPaise) amount FROM BankMovement m JOIN BankAccount a ON a.id=m.accountId
+          WHERE a.shopId=? AND m.branchId=? AND a.kind=? AND m.transactionDate>=? AND m.transactionDate<date(?,'+1 day')`);
+        for(const b of values.filter(v=>v.branch)) for(const category of ['Cash','Bank']){
+          const opening=ledger.find(l=>l.bid===b.bid && l.kind==='OPENING' && l.revision===l.latest && !l.cancelled && l.category===category);
+          if(!opening) continue;
+          const movement=net.get(shop,b.bid,category.toUpperCase(),opening.day,end) as {amount:number|null};
+          if(movement.amount!==null) Object.assign(b,{[category+'Estimate']:(Number(opening.amountPaise)+movement.amount)/100});
+        }
+      }
       for(const row of ledger)values.push(row);
     }
     return {columns:[],metrics:[],totals:{},pageSize:values.length||1,totalRows:values.length,

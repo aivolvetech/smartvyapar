@@ -1595,6 +1595,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
       has('inventory.view') && has('inventory.viewValuation') &&
       (!inventoryReadOnly || dmsRoute === 'inventory-summary' || dmsRoute === 'inventory-transactions');
     const inventoryModuleProps = {
+      canCorrectDates: has('inventory.post') && (!standardRole || ['COMPANY_ADMIN','COMPANY_OWNER'].includes(standardRole)),
       readOnly: inventoryReadOnly,
       canAdjust: has('stockAdjustments.post'),
       allowLegacyActions: branchContext?.supportsLegacyOperations === true,

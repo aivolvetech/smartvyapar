@@ -131,6 +131,7 @@ contextBridge.exposeInMainWorld('smartVyapar', {
     ipcRenderer.invoke(IPC_CHANNELS.PURCHASE_CSV, request),
   dmsSession: () => ipcRenderer.invoke(IPC_CHANNELS.DMS_SESSION),
   accounts: (request: import('../../shared/models/accounts').AccountsRequest) => ipcRenderer.invoke(IPC_CHANNELS.DMS_ACCOUNTS, request),
+  openingDates: (input: import('../../shared/models/opening-dates').DateRequest) => ipcRenderer.invoke(IPC_CHANNELS.OPENING_DATES,input),
   saveFinanceEntry: (input: import('../../shared/models/finance-entry').FinanceCommand) =>
     ipcRenderer.invoke(IPC_CHANNELS.FINANCE_SAVE, input),
   readReportWorkspace: (input: import('../../shared/models/report-workspace').ReportRequest) =>
