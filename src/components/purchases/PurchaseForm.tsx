@@ -1,3 +1,5 @@
+import {Rules,useRules} from '../accounts/DistributorRules';
+import {schemeLine} from '../../../shared/models/distributor';
 import { useLocationProductStock } from '../ui/useLocationProductStock';
 import { calculateLineWeight, type LineWeight } from '../../../shared/models/weight';
 import { useEffect, useState } from 'react';
@@ -27,6 +29,7 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
   const selectedLocationId = stockLocationId || (purchaseId ? '' : locationContext.defaultId);
   const locationValid = locationContext.writable && locationContext.locations.some(l => l.id === selectedLocationId);
   const [suppliers, setSuppliers] = useState<SupplierListItem[]>([]);
+  const schemes=useRules('scheme');
   const [supplierId, setSupplierId] = useState('');
   const [supplierInvoiceNumber, setSupplierInvoiceNumber] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
@@ -181,6 +184,13 @@ export default function PurchaseForm({ purchaseId, onSaved, onCancel, canPost = 
             </div>
           </FormSection>
           {quoteError && <ErrorState message={quoteError}/>}
+          <Rules state={schemes} options={suppliers.map(s=>({id:s.id,label:s.supplierCode+' · '+s.name}))}/>
+          {schemes.data?.rules.some(r=>r.target===supplierId)&&<Button type="button" variant="secondary" onClick={()=>{
+            const proposed=lines.map(l=>schemeLine(l,schemes.data?.rules??[],supplierId,invoiceDate));
+            const changed=proposed.flatMap((l,i)=>l===lines[i]?[]:['Line '+(i+1)+' · Qty '+lines[i].quantity+' → '+l.quantity+' · Discount ₹'+l.discountValue]);
+            if(!changed.length){window.alert('No eligible lines. Existing discounts are kept.');return}
+            if(window.confirm(['Apply supplier scheme? Enter paid quantity before applying. Review before posting.',...changed].join('\n')))setLines(proposed);
+          }}>Apply supplier scheme</Button>}
           <PurchaseLineEditor stock={stock} weights={weights} savedLabels={savedLabels} lines={lines} setLines={setLines} stockLocationId={locationValid ? selectedLocationId : undefined} />
           <div className="sv-card">
             <FormActionFooter

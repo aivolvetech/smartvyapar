@@ -4,13 +4,13 @@ export type BankMode = typeof BANK_MODES[number];
 export type BankingRequest =
   | { action: 'list' }
   | { action: 'account'; name: string; kind: 'CASH' | 'BANK' }
-  | { action: 'payment'; invoiceId?: string; supplierId?: string; accountId: string; mode: BankMode; amount: number; date: string; reference?: string }
+  | { action: 'payment'; order?:'newest'|'oldest'; preview?:{id:string;paise:number}[]; invoiceId?: string; supplierId?: string; accountId: string; mode: BankMode; amount: number; date: string; reference?: string }
   | { action: 'reconcile'; id: string }
   | { action: 'reverse'; id: string; reason: string };
 
 export interface BankingWorkspace {
   accounts: { id: string; name: string; kind: 'CASH' | 'BANK'; balancePaise: number }[];
-  invoices: { id: string; invoiceNumber: string; retailer: string; outstandingAmount: number }[];
+  invoices: { id: string; customerId:string; invoiceDate:string; tdsRate:number; invoiceNumber: string; retailer: string; outstandingAmount: number }[];
   suppliers: { id: string; name: string; outstanding: number }[];
   movements: {
     id: string; account: string; source: string; transactionDate: string; mode: BankMode; amountPaise: number;

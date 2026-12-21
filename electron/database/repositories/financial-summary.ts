@@ -10,7 +10,7 @@ function valid(day?: string): day is string {
 // Aggregate posted taxable lines without joining sales orders (an invoice may have several links).
 const earningSource = `
 WITH lines AS (
- SELECT i.id docId,i.invoiceNumber document,i.invoiceDate day,'sale' kind,i.branchId bid, substr(i.invoiceDate,1,7) month,
+ SELECT i.id invoiceKey,i.id docId,i.invoiceNumber document,i.invoiceDate day,'sale' kind,i.branchId bid, substr(i.invoiceDate,1,7) month,
    l.taxableAmount sales, 0 returns, l.discountAmount+l.invoiceDiscountAllocation discount,
    COALESCE(l.baseQuantity,l.quantity) units, l.inventoryTransactionId tx, l.productId pid
  FROM SalesInvoice i JOIN SalesInvoiceLine l ON l.salesInvoiceId=i.id
@@ -18,7 +18,7 @@ WITH lines AS (
    AND i.stockLocationId IN (SELECT value FROM json_each(@locations)) AND i.status='POSTED'
    AND i.invoiceDate>=@start AND i.invoiceDate<date(@end,'+1 day')
  UNION ALL
- SELECT r.id,r.returnNumber,r.returnDate,'return',r.branchId,substr(r.returnDate,1,7),0,l.taxableAmount,0,
+ SELECT r.salesInvoiceId,r.id,r.returnNumber,r.returnDate,'return',r.branchId,substr(r.returnDate,1,7),0,l.taxableAmount,0,
    -l.returnedQty*COALESCE(1.0*il.baseQuantity/NULLIF(il.quantity,0),1),il.inventoryTransactionId,l.productId
  FROM SalesReturn r JOIN SalesReturnLine l ON l.salesReturnId=r.id
  JOIN SalesInvoiceLine il ON il.id=l.salesInvoiceLineId AND il.salesInvoiceId=r.salesInvoiceId
@@ -82,6 +82,22 @@ export function readFinancialSummary(shop:string,scope:InventoryBranchScope,star
   return db.transaction(()=>{
     const values=[...(detail?[]:db.prepare(position).all(params)),...db.prepare(earnings(detail)).all({...params,start})] as ReportRow['values'][];
     if(!detail){
+      const reps=db.prepare(earningSource+`
+        , attributed AS (
+          SELECT bid, sales, returns, units, tx, pid,
+          COALESCE((SELECT NULLIF(TRIM(o.salesperson),'') FROM SalesOrder o
+            WHERE o.shopId=@shop AND o.branchId=bid AND o.id=COALESCE(
+              (SELECT orderId FROM SalesOrderInvoiceLink WHERE invoiceId=invoiceKey),
+              (SELECT MIN(old.id) FROM SalesOrder old WHERE old.invoiceId=invoiceKey AND old.shopId=@shop AND old.branchId=bid HAVING COUNT(*)=1)
+            )), 'Unassigned') rep
+          FROM lines
+        )
+        SELECT bid,rep,ROUND(SUM(sales-returns),2) netSales,
+        CASE WHEN COUNT(*)=COUNT(CASE WHEN t.unitCost>0 AND units IS NOT NULL THEN 1 END)
+          THEN ROUND(SUM(sales-returns-units*t.unitCost),2) END grossProfit
+        FROM attributed LEFT JOIN InventoryTransaction t ON t.id=tx AND t.shopId=@shop AND t.branchId=bid
+          AND t.productId=pid AND t.transactionType='SALE_OUT'
+        GROUP BY bid,rep ORDER BY netSales DESC`).all({...params,start}) as ReportRow['values'][];
       const ledger=db.prepare(`WITH versions AS (
         SELECT *,MAX(revision) OVER(PARTITION BY branchId,id) latest
         FROM FinanceRevision WHERE shopId=@shop AND branchId IN (SELECT value FROM json_each(@branches))
@@ -102,6 +118,7 @@ export function readFinancialSummary(shop:string,scope:InventoryBranchScope,star
         }
       }
       for(const row of ledger)values.push(row);
+      for(const rep of reps)values.push(rep);
     }
     return {columns:[],metrics:[],totals:{},pageSize:values.length||1,totalRows:values.length,
       rows:values.map(values=>({values}))};

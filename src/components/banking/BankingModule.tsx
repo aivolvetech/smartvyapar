@@ -1,3 +1,4 @@
+import {allocate} from '../../../shared/models/distributor';
 import type { Capability } from '../../../shared/models/feature-control';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -50,6 +51,14 @@ export default function BankingModule({
   const [reconcile,setReconcile]=useState<string>();
   const [confirmed,setConfirmed]=useState(false);
   const [audit,setAudit]=useState<string>();
+  const [order,setOrder]=useState<'single'|'newest'|'oldest'>('single');
+  const [anchor,setAnchor]=useState('');
+  const [amount,setAmount]=useState('');
+  const [base,setBase]=useState('');
+  const chosen=data?.invoices.find(i=>i.id===anchor);
+  const split=party==='retailer'&&order!=='single';
+  const plan=order==='single'?[]:allocate(data?.invoices??[],anchor,Number(amount),order);
+  const excess=Math.round(Number(amount)*100)-plan.reduce((s,r)=>s+r.paise,0);
   const requestLock=useRef(false);
   const selectedMovement=data?.movements.find(m=>m.id===(reversal?.id??reconcile??audit));
   const closeAction=()=>{if(requestLock.current)return;setReversal(undefined);setReconcile(undefined);setAudit(undefined);setConfirmed(false);setError('');};
@@ -64,6 +73,7 @@ export default function BankingModule({
       const result = await window.smartVyapar.banking(request);
       if (!result.success || !result.data) throw new Error(result.error || 'Banking action failed.');
       setData(result.data);
+      if(request.action==='payment'){setBase('');setAmount('');setAnchor('');}
       if (request.action === 'reverse') setReversal(undefined);
       if (request.action === 'reconcile') setReconcile(undefined);
       setConfirmed(false);
@@ -86,7 +96,7 @@ export default function BankingModule({
     const form = new FormData(event.currentTarget);
     const selected = String(form.get('party') || '');
     void send({
-      action: 'payment', invoiceId: party === 'retailer' ? selected : undefined,
+      action: 'payment', ...(party==='retailer'&&order!=='single'?{order,preview:plan}:{}), invoiceId: party === 'retailer' ? selected : undefined,
       supplierId: party === 'supplier' ? selected : undefined, accountId: String(form.get('account')),
       mode, date: String(form.get('date')), reference: String(form.get('reference') || ''),
       amount: Number(form.get('amount')),
@@ -117,11 +127,11 @@ export default function BankingModule({
       {tab === 'collections' && canCollect && data && <form onSubmit={payment}>
         <FormSection title="Record Manual Payment" description="Collect retailer invoice payments or pay supplier outstanding balances.">
         <fieldset disabled={busy} className="sv-form-grid" style={{ border: 0, margin: 0, padding: 0 }}>
-          <FormField label="Payment For"><Select value={party} onChange={e => setParty(e.target.value)}>
+          <FormField label="Payment For"><Select value={party} onChange={e => {setParty(e.target.value);setAnchor('');setBase('')}}>
             {canViewCustomers && <option value="retailer">Retailer Invoice</option>}
             {canViewSuppliers && <option value="supplier">Supplier Outstanding</option>}
           </Select></FormField>
-          <FormField label={party === 'retailer' ? 'Invoice' : 'Supplier'} required><Select key={party} name="party" required defaultValue="">
+          <FormField label={party === 'retailer' ? 'Invoice' : 'Supplier'} required><Select key={party} name="party" required value={anchor} onChange={e=>{setAnchor(e.target.value);setBase('')}}>
             <option value="">Select</option>
             {party === 'retailer' ? data.invoices.map(invoice => <option key={invoice.id} value={invoice.id}>
               {invoice.invoiceNumber} · {invoice.retailer} · {money(invoice.outstandingAmount)}
@@ -129,6 +139,18 @@ export default function BankingModule({
               {supplier.name} · {money(supplier.outstanding)}
             </option>)}
           </Select></FormField>
+          {party==='retailer'&&<FormField label="Allocation"><Select value={order} onChange={e=>setOrder(e.target.value as typeof order)}>
+            <option value="single">Selected invoice</option><option value="newest">Retailer · Latest first</option><option value="oldest">Retailer · Oldest first</option>
+          </Select></FormField>}
+          {party==='retailer'&&chosen&&chosen.tdsRate>0&&<FormField label={'TDS preview · '+chosen.tdsRate+'% · confirmed base'}>
+            <Input type="number" min="0" step="0.01" value={base} onChange={e=>setBase(e.target.value)}/>
+            <small>Expected TDS {money(Math.round(Number(base)*chosen.tdsRate)/100)} · Enter actual receipt only. No TDS posted.</small>
+          </FormField>}
+          {split&&<div style={{gridColumn:'1 / -1',background:'#eff6ff',padding:12}}>
+            <strong>{chosen?.retailer} · One movement per invoice. Unique reference required. Reverse each part separately.</strong>
+            {plan.map(p=><div key={p.id}>{data.invoices.find(i=>i.id===p.id)?.invoiceNumber} · {money(p.paise/100)}</div>)}
+            {excess>0&&<p role="alert">Unallocated {money(excess/100)}. Reduce receipt and record advance separately.</p>}
+          </div>}
           <FormField label="Mode"><Select value={mode} onChange={e => setMode(e.target.value as BankMode)}>
             {BANK_MODES.map(value => <option key={value}>{value}</option>)}
           </Select></FormField>
@@ -137,11 +159,11 @@ export default function BankingModule({
             {data.accounts.filter(account => (account.kind === 'CASH') === (mode === 'CASH')).map(account =>
               <option key={account.id} value={account.id}>{account.name}</option>)}
           </Select></FormField>
-          <FormField label="Amount" required><Input name="amount" type="number" step="0.01" min="0.01" required /></FormField>
+          <FormField label="Amount" required><Input name="amount" value={amount} onChange={e=>setAmount(e.target.value)} type="number" step="0.01" min="0.01" required /></FormField>
           <FormField label="Transaction Date" required><Input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></FormField>
           <FormField label="Reference"><Input name="reference" required={mode !== 'CASH'} /></FormField>
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-            <Button type="submit" variant="primary" disabled={busy}>Submit Payment</Button>
+            <Button type="submit" variant="primary" disabled={busy||(split&&(!plan.length||excess!==0))}>Submit Payment</Button>
           </div>
         </fieldset>
         </FormSection>

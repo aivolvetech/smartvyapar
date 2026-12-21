@@ -1,3 +1,5 @@
+import {distributorRules} from '../database/repositories/distributor-rules';
+import type {RuleRequest} from '../../shared/models/distributor';
 import { openingDates } from '../database/repositories/opening-dates';
 import type { DateRequest } from '../../shared/models/opening-dates';
 import { getDmsSession } from '../services/dms-session.service';
@@ -46,6 +48,15 @@ export function registerReportWorkspaceIpc() {
     const scope=branchContextService.requireInventoryScope(event.sender.id,true);
     if(!scope.writeBranchId||!scope.writeLocationId)throw Error('Select a branch and warehouse first.');
     return openingDates(shopId(),scope.writeBranchId,scope.writeLocationId,user.userId,input);
+  }));
+  handleBusinessIpc(IPC_CHANNELS.DISTRIBUTOR_RULES,(event,input:RuleRequest)=>result(()=>{
+    const id=event.sender.id,user=getDmsSession(id).user;
+    if(!user||user.mustChangePassword||!['scheme','moq','commission'].includes(input.kind)||
+      !featureAccessAllowed(user,input.kind==='scheme'?'purchase.view':input.kind==='moq'?'inventory.view':'reports.viewFinancialReports'))throw Error('Access denied.');
+    const scope=input.kind==='commission'?authorizeFinancialReport(id,'reports.viewFinancialReports').scope:branchContextService.requireInventoryScope(id);
+    if(!scope.writeBranchId)throw Error('Choose a single branch in the top bar.');
+    const editable=['COMPANY_ADMIN','COMPANY_OWNER'].includes(user.standardRole??user.roleTemplate);
+    return distributorRules(shopId(),scope.writeBranchId,user.username,editable,input);
   }));
   handleBusinessIpc(IPC_CHANNELS.FINANCE_SAVE, (event, input:FinanceCommand) => result(()=>{
     const {user,scope}=authorizeFinancialReport(event.sender.id,'reports.viewFinancialReports');

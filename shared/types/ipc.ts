@@ -486,6 +486,7 @@ export const IPC_CHANNELS = {
   DMS_LOGOUT: 'dms:logout',
   BANKING_WORKSPACE: 'dms:banking',
   OPENING_DATES: 'inventory:openingDates',
+  DISTRIBUTOR_RULES:'distributor:rules',
   FINANCE_SAVE: 'finance:save',
   REPORT_WORKSPACE_READ: 'reportWorkspace:read',
   REPORT_WORKSPACE_EXPORT: 'reportWorkspace:export',

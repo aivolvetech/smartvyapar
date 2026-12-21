@@ -1,3 +1,4 @@
+import {allocate} from '../../shared/models/distributor';
 import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { randomUUID } from 'crypto';
 import { getDatabaseConnection } from '../database/database-connection';
@@ -95,6 +96,19 @@ export class DmsBankingService {
           const paise = Math.round(request.amount * 100);
           if (!Number.isSafeInteger(paise) || paise <= 0 || Math.abs(request.amount - paise / 100) > 1e-8) {
             throw new Error('Enter a positive amount to two decimal places.');
+          }
+          if(request.order!==undefined){
+            if(!request.invoiceId||!['newest','oldest'].includes(request.order)||!reference||reference.length>70)
+              throw Error('Choose an invoice and enter a unique receipt reference (up to 70 characters).');
+            const dues=this.workspace(shop.id,scope,accountScope,scopeParameters,JSON.stringify([writeBranch]),customers).invoices;
+            const plan=allocate(dues,request.invoiceId,request.amount,request.order);
+            if(!plan.length||JSON.stringify(plan)!==JSON.stringify(request.preview))throw Error('Outstanding changed. Refresh and review allocation.');
+            if(plan.reduce((s,p)=>s+p.paise,0)!==paise)throw Error('Excess payment. Record the advance separately.');
+            for(const [idx,part] of plan.entries()){
+              this.run({action:'payment',accountId:request.accountId,mode:request.mode,date:request.date,
+                reference:idx===0?reference:reference+' / '+(idx+1),invoiceId:part.id,amount:part.paise/100},actor,scope);
+            }
+            break;
           }
           const id = randomUUID();
           let paymentId: string | null = null;
@@ -210,7 +224,7 @@ export class DmsBankingService {
       FROM BankAccount a LEFT JOIN BankMovement m ON m.accountId = a.id AND m.branchId IN (SELECT value FROM json_each(?))
         ${movementFilter} WHERE a.shopId = ? AND ${accountScope}
       GROUP BY a.id ORDER BY a.name`).all(...visibilityParams, branchIds, shopId, ...scopeParameters) as BankingWorkspace['accounts'];
-    const invoices = scope.accountIds !== undefined || scope.customerBalances === false ? [] : db.prepare(`SELECT i.id, i.invoiceNumber, c.name AS retailer, i.outstandingAmount
+    const invoices = scope.accountIds !== undefined || scope.customerBalances === false ? [] : db.prepare(`SELECT i.id, i.customerId,i.invoiceDate,c.tdsRate,i.invoiceNumber, c.name AS retailer, i.outstandingAmount
       FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId
       WHERE i.shopId = ? AND i.branchId IN (SELECT value FROM json_each(?)) AND i.status = 'POSTED' AND i.outstandingAmount > 0 AND c.isWalkIn = 0
       AND (? IS NULL OR i.customerId IN (SELECT value FROM json_each(?)))

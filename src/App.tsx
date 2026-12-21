@@ -1,3 +1,4 @@
+import {SupplierSchemes} from './components/accounts/DistributorRules';
 import type { Capability, FeatureId } from '../shared/models/feature-control';
 import { COMPANY_PROFILE_FIELDS, type CompanyProfileField } from '../shared/models/shop';
 import React, { useState, useEffect } from 'react';
@@ -1760,7 +1761,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
 
           {/* Purchase Routes */}
           {(dmsRoute === 'purchases-all' || dmsRoute === 'purchases-draft' || dmsRoute === 'purchases-posted' || dmsRoute === 'purchases-cancelled') && (
-            <PurchaseModule
+            <PurchaseModule key={branchContext?.activeBranchId}
               readOnly={branchContext?.isAllBranches === true}
               scopeLabel={branchContext?.isAllBranches ? 'All Branches' : branchContext?.activeBranch?.name}
               capabilities={capabilities}
@@ -1844,12 +1845,12 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           )}
 
           {/* Banking Routes */}
-          {dmsRoute === 'banking-accounts' && <BankingModule {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="accounts" />}
-          {dmsRoute === 'banking-cash' && <BankingModule {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="accounts" />}
-          {dmsRoute === 'banking-receive' && <BankingModule {...bankingBranchProps} capabilities={capabilities} initialTab="collections" initialParty="retailer" />}
-          {dmsRoute === 'banking-make' && <BankingModule {...bankingBranchProps} capabilities={capabilities} initialTab="collections" initialParty="supplier" />}
-          {dmsRoute === 'banking-transactions' && <BankingModule {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="ledger" />}
-          {dmsRoute === 'banking-reconciliation' && <BankingModule {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="ledger" />}
+          {dmsRoute === 'banking-accounts' && <BankingModule key={dmsRoute+'-'+branchContext?.activeBranchId} {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="accounts" />}
+          {dmsRoute === 'banking-cash' && <BankingModule key={dmsRoute+'-'+branchContext?.activeBranchId} {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="accounts" />}
+          {dmsRoute === 'banking-receive' && <BankingModule key={dmsRoute+'-'+branchContext?.activeBranchId} {...bankingBranchProps} capabilities={capabilities} initialTab="collections" initialParty="retailer" />}
+          {dmsRoute === 'banking-make' && <BankingModule key={dmsRoute+'-'+branchContext?.activeBranchId} {...bankingBranchProps} capabilities={capabilities} initialTab="collections" initialParty="supplier" />}
+          {dmsRoute === 'banking-transactions' && <BankingModule key={dmsRoute+'-'+branchContext?.activeBranchId} {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="ledger" />}
+          {dmsRoute === 'banking-reconciliation' && <BankingModule key={dmsRoute+'-'+branchContext?.activeBranchId} {...bankingBranchProps} capabilities={capabilities} assignedAccountsOnly={assignedBankAccountsOnly} initialTab="ledger" />}
 
           {/* Accounts Routes */}
           {(dmsRoute === 'accounts-customer-ledger' || dmsRoute === 'accounts-customer-outstanding') && (
@@ -1898,7 +1899,7 @@ export default function App({ onLogout, username = '', roleLabel = 'Administrato
           {dmsRoute === 'masters-categories' && <CategoryManager />}
           {dmsRoute === 'masters-units' && <UnitManager />}
           {dmsRoute === 'masters-tax' && <TaxRateManager />}
-          {dmsRoute === 'masters-schemes' && <EmptyState title="Schemes are pending" description="Scheme setup and application are not available yet." />}
+          {dmsRoute === 'masters-schemes' && <SupplierSchemes key={branchContext?.activeBranchId}/>}
           {dmsRoute === 'masters-states' && <EmptyState title="States master is pending" description="State records cannot be managed from this workspace yet." />}
 
           {/* Reports Routes */}

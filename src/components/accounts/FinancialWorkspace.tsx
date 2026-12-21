@@ -1,3 +1,5 @@
+import {Rules,useRules} from './DistributorRules';
+import {tier} from '../../../shared/models/distributor';
 import { Modal } from '../ui';
 import { useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
@@ -188,6 +190,7 @@ export default function FinancialWorkspace({initial,company,month}:{initial:Page
         <button className="fin-action" onClick={()=>setSheet(!sheet)}>{sheet?'Hide register':balance?'Manage balances':'Expenses & other income'}</button>
       </div>
       {exportError&&<p role="alert">{exportError}</p>}
+      {initial==='profit'&&selected.length===1&&<Performance key={String(selected[0].bid)} bid={String(selected[0].bid)} rows={scopedRows.filter(r=>r.rep!=null)}/>}
       {sheet&&<FinanceRegister key={JSON.stringify([branch,key,balance])} rows={scopedRows} branchId={String(selected[0].bid)}
         from={from} to={to} balance={balance} editable={selected.length===1&&selected[0].editable===1}
         refresh={()=>setRefresh(v=>v+1)} />}
@@ -267,4 +270,26 @@ export default function FinancialWorkspace({initial,company,month}:{initial:Page
       <small>{balance?'Ledger balances use posting dates. Stock uses weighted inbound cost. Negative or uncosted stock requires review. Equal totals only check arithmetic.':'Posted item values exclude GST. Returns reduce sales. Estimated cost uses recorded sale costs. Monthly figures include months without sales. Custom categories roll up under Other expenses. Separate adjustments and freight need review.'} A dash means incomplete data. Saved entries follow branch and transaction date. Management figures do not post to the general ledger.</small>
     </>}
   </div>;
+}
+
+function Performance({bid,rows}:{bid:string;rows:Row[]}){
+  const state=useRules('commission');
+  const rules=state.data?.branch===bid?state.data.rules:[];
+  return <details style={{background:'white',padding:12,borderRadius:8}}>
+    <summary style={{cursor:'pointer',fontWeight:600}}>Salesperson · Targets, commission & gross profit</summary>
+    <Rules state={state} options={rows.filter(r=>r.rep!=='Unassigned').map(r=>({id:String(r.rep),label:String(r.rep)}))}/>
+    <p>Posted sales less returns, excluding GST. Grouped by saved salesperson name. Current slabs estimate commission without posting expenses.</p>
+    <div style={{overflow:'auto'}}><table style={{width:'100%',textAlign:'right'}}>
+      <thead><tr>{['Salesperson','Net sales','Target','Achievement','Rate','Est. commission','Est. GP','GP %'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{rows.map(r=>{
+        const net=Number(r.netSales),name=String(r.rep),gp=typeof r.grossProfit==='number'?r.grossProfit:null;
+        const target=rules.find(s=>s.target===name)?.extra;
+        const rate=tier(rules,name,net)?.rate??(target!==undefined?0:null);
+        return <tr key={name}><td>{name}</td><td>{money(net)}</td><td>{money(target??null)}</td>
+          <td>{target?(100*net/target).toFixed(1)+'%':'—'}</td><td>{rate===null?'—':rate+'%'}</td>
+          <td>{money(rate===null?null:round(Math.max(0,net)*rate/100))}</td><td>{money(gp)}</td>
+          <td>{gp!==null&&net>0?(100*gp/net).toFixed(2)+'%':'—'}</td></tr>
+      })}</tbody>
+    </table></div>
+  </details>
 }

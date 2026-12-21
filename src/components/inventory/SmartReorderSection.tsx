@@ -1,3 +1,5 @@
+import {reorder} from '../../../shared/models/distributor';
+import {Rules,useRules} from '../accounts/DistributorRules';
 import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { useState, useEffect, useMemo } from 'react';
 import {
@@ -10,7 +12,7 @@ const DEFAULT_SETTINGS: SmartReorderSettings = {
   lookbackDays: 30,
   targetCoverDays: 15,
   leadTimeDays: 3,
-  includeZeroSales: false,
+  includeZeroSales: true,
 };
 
 export default function SmartReorderSection() {
@@ -22,7 +24,16 @@ export default function SmartReorderSection() {
     return DEFAULT_SETTINGS;
   });
 
-  const [items, setItems] = useState<SuggestiveStockItem[]>([]);
+  const [rawItems, setItems] = useState<SuggestiveStockItem[]>([]);
+  const rules=useRules('moq');
+  const items=useMemo(()=>{
+    const byId=new Map(rules.data?.rules.map(r=>[r.target,r]));
+    return rawItems.map(item=>{
+      const r=byId.get(item.productId);
+      if(!r)return item;
+      return {...item,suggestedOrderQuantity:reorder(r.threshold,r.extra,item.currentStock,item.suggestedOrderQuantity)};
+    });
+  },[rawItems,rules.data]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -193,6 +204,8 @@ export default function SmartReorderSection() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
+      <Rules state={rules} options={rawItems.map(i=>({id:i.productId,label:i.productCode+' · '+i.productName}))}/>
+      {rules.data&&<small>At or below minimum · {items.filter(i=>rules.data?.rules.some(r=>r.target===i.productId&&i.currentStock<=r.threshold)).length} products in this report</small>}
       {/* Settings Control Card */}
       <div className="card-surface" style={{ borderLeft: '4px solid var(--color-primary)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-md)', flexWrap: 'wrap', gap: 'var(--space-sm)' }}>
