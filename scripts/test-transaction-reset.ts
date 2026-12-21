@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {createVerifiedResetBackup} from '../electron/database/backup/transaction-reset-backup';
 import {resetPreview, executeTransactionReset} from '../electron/database/repositories/transaction-reset.repository';
+import {openingDatesForDatabase} from '../electron/database/repositories/opening-dates';
 import {readMoqReportForScope} from '../electron/database/repositories/moq-reorder.queries';
 import type Database from 'better-sqlite3-multiple-ciphers';
 
@@ -57,6 +58,30 @@ function fixture(file=':memory:',key?:string){
  assert.throws(()=>readMoqReportForScope(db,'shop','b2',['l1']),/scope/);
  raw.close();
  console.log('PASS MOQ actual SQL: branch and warehouse isolation, supplier mapping, branch rule');
+}
+{
+ const {raw,db}=fixture();
+ raw.exec(`
+ INSERT INTO InventoryOpeningBalance(id,productId,shopId,quantity,recordedAt,createdAt,migratedTransactionId) VALUES('ob','p','shop',10,'2026-01-01','2026-01-01','a');
+ INSERT INTO InventoryTransaction(id,shopId,productId,transactionType,quantity,occurredAt,postedAt,createdAt,updatedAt,branchId,stockLocationId)
+ VALUES('reversed-opening','shop','p','OPENING',1,'2026-01-02','2026-01-02','2026-01-02','2026-01-02','b1','l1');
+ INSERT INTO InventoryTransaction(id,shopId,productId,transactionType,quantity,occurredAt,postedAt,createdAt,updatedAt,branchId,stockLocationId,reversalOfTransactionId)
+ VALUES('reverse','shop','p','REVERSAL',-1,'2026-01-03','2026-01-03','2026-01-03','2026-01-03','b1','l1','reversed-opening');
+ `);
+ const correct=(entries:{id:string;occurredAt:string}[])=>openingDatesForDatabase(db,'shop','b1','l1','u1',{action:'correct',day:'2025-12-31',reason:'Opening date correction test',entries});
+ const rows=openingDatesForDatabase(db,'shop','b1','l1','u1',{action:'list'});
+ assert.deepEqual(rows.map(r=>r.id),['a']);
+ assert.throws(()=>correct([{id:'a',occurredAt:'2026-01-01'},{id:'b',occurredAt:'2026-01-01'}]),/unavailable/);
+ assert.equal(raw.prepare("SELECT occurredAt FROM InventoryTransaction WHERE id='a'").get()?.occurredAt,'2026-01-01');
+ assert.throws(()=>correct([{id:'reversed-opening',occurredAt:'2026-01-02'}]),/unavailable/);
+ const updated=correct([{id:'a',occurredAt:'2026-01-01'}]);
+ assert.equal(updated[0].occurredAt,'2025-12-31');
+ assert.equal(raw.prepare("SELECT recordedAt FROM InventoryOpeningBalance WHERE id='ob'").get()?.recordedAt,'2025-12-31');
+ assert.equal(raw.prepare("SELECT occurredAt FROM InventoryTransaction WHERE id='b'").get()?.occurredAt,'2026-01-01');
+ assert.equal(raw.prepare("SELECT COUNT(*) n FROM DmsSecurityEvent WHERE action='OPENING_DATE_CORRECTED'").get()?.n,1);
+ assert.throws(()=>correct([{id:'a',occurredAt:'2026-01-01'}]),/changed/);
+ raw.close();
+ console.log('PASS historical opening date correction: branch scope, reversed exclusion, stale rejection, atomic rollback and audit');
 }
 const options={mode:'KEEP_OPENING_STOCK' as const,resetInvoice:false,resetPurchase:false};
 const backup={path:'test-only',checksum:'test'};

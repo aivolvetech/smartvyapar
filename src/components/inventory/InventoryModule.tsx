@@ -95,6 +95,7 @@ export default function InventoryModule({
 function OpeningCorrection({refresh}:{refresh:()=>void}){
   const [rows,setRows]=useState<OpeningRow[]|null>(null);
   const [ids,select]=useState<string[]>([]);
+  const [search,setSearch]=useState('');
   const [day,date]=useState('');
   const [reason,note]=useState('');
   const [busy,wait]=useState(false);
@@ -113,17 +114,22 @@ function OpeningCorrection({refresh}:{refresh:()=>void}){
   }
   const today=new Date();
   const max=new Date(today.getTime()-today.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  const q=search.trim().toLowerCase();
+  const visible=(rows||[]).filter(r=>!q||r.code.toLowerCase().includes(q)||r.name.toLowerCase().includes(q));
+  const firstVisible=visible.slice(0,500);
   return <div style={{padding:'8px 0'}}>
     <Button disabled={busy} onClick={()=>void run(false)}>Correct opening dates</Button>
     {!rows&&message&&<p role="alert">{message}</p>}
-    {rows&&<Modal open title="Future opening stock · Selected warehouse" maxWidth={960} onClose={()=>{if(!busy){setRows(null);notify('')}}}>
+    {rows&&<Modal open title="Opening stock dates · Selected warehouse" maxWidth={960} onClose={()=>{if(!busy){setRows(null);setSearch('');select([]);notify('')}}}>
       {message&&<p role="status">{message}</p>}
-      {!rows.length?<p>No future opening entries available for correction.</p>:<>
+      {!rows.length?<p>No opening stock entries found for the selected warehouse.</p>:<>
         <p>Only unreversed openings are listed. Select up to 500 with the same correct date.</p>
+        <div style={{marginBottom:8}}><Input aria-label="Search opening stock" placeholder="Search product code or name..." value={search} disabled={busy} onChange={e=>setSearch(e.target.value)}/></div>
+        {!visible.length&&<p>No products match the search.</p>}
         <div style={{maxHeight:'42vh',overflow:'auto'}}><table style={{width:'100%',textAlign:'left',fontSize:13}}>
-          <thead><tr><th><input type="checkbox" aria-label="Select first 500" disabled={busy} checked={ids.length===Math.min(rows.length,500)}
-            onChange={e=>select(e.target.checked?rows.slice(0,500).map(r=>r.id):[])}/></th><th>Warehouse</th><th>Code</th><th>Product</th><th>Qty</th><th>Opening date</th></tr></thead>
-          <tbody>{rows.map(r=><tr key={r.id}><td style={{padding:6}}><input type="checkbox" aria-label={r.code} checked={ids.includes(r.id)}
+          <thead><tr><th><input type="checkbox" aria-label="Select visible up to 500" disabled={busy||!firstVisible.length} checked={firstVisible.length>0&&firstVisible.every(r=>ids.includes(r.id))}
+            onChange={e=>select(e.target.checked?firstVisible.map(r=>r.id):[])}/></th><th>Warehouse</th><th>Code</th><th>Product</th><th>Qty</th><th>Opening date</th></tr></thead>
+          <tbody>{visible.map(r=><tr key={r.id}><td style={{padding:6}}><input type="checkbox" aria-label={r.code} checked={ids.includes(r.id)}
             disabled={busy||(!ids.includes(r.id)&&ids.length>=500)} onChange={e=>select(e.target.checked?[...ids,r.id]:ids.filter(id=>id!==r.id))}/></td>
             <td>{r.warehouse}</td><td>{r.code}</td><td>{r.name}</td><td>{r.quantity}</td><td>{r.occurredAt.slice(0,10)}</td></tr>)}</tbody>
         </table></div>

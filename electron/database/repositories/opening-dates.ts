@@ -1,17 +1,21 @@
+import type Database from 'better-sqlite3-multiple-ciphers';
 import { getDatabaseConnection } from '../database-connection';
 import type { OpeningRow,DateRequest } from '../../../shared/models/opening-dates';
 
 export function openingDates(shop:string,branch:string,location:string,actor:string,input:DateRequest):OpeningRow[]{
-  const db=getDatabaseConnection();
+  return openingDatesForDatabase(getDatabaseConnection(),shop,branch,location,actor,input);
+}
+
+export function openingDatesForDatabase(db:Database.Database,shop:string,branch:string,location:string,actor:string,input:DateRequest):OpeningRow[]{
   const now=new Date();
   const today=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
   const list=db.prepare(`SELECT t.id,p.productCode code,p.name,w.name warehouse,t.quantity,t.occurredAt
     FROM InventoryTransaction t JOIN Product p ON p.id=t.productId JOIN StockLocation w ON w.id=t.stockLocationId
     WHERE t.shopId=? AND t.branchId=? AND t.stockLocationId=? AND w.branchId=t.branchId AND w.shopId=t.shopId
-    AND t.transactionType='OPENING' AND substr(t.occurredAt,1,10)>? AND t.reversalOfTransactionId IS NULL
+    AND t.transactionType='OPENING' AND t.reversalOfTransactionId IS NULL
     AND NOT EXISTS(SELECT 1 FROM InventoryTransaction r WHERE r.reversalOfTransactionId=t.id)
-    ORDER BY t.occurredAt,p.productCode`);
-  const rows=()=>list.all(shop,branch,location,today) as OpeningRow[];
+    ORDER BY t.occurredAt DESC,p.productCode,t.id`);
+  const rows=()=>list.all(shop,branch,location) as OpeningRow[];
   if(input.action==='list')return rows();
   if(input.action!=='correct'||!Array.isArray(input.entries)||!input.entries.length||input.entries.length>500||
     typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>300||
