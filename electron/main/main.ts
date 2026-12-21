@@ -1,3 +1,4 @@
+import { isResetMaintenanceActive } from '../ipc/reset-maintenance-gate';
 import { app, BrowserWindow, dialog, screen } from 'electron';
 import path from 'path';
 import fs from 'fs';
@@ -265,12 +266,14 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  mainWindow.on('close',event=>{if(isResetMaintenanceActive())event.preventDefault();});
   mainWindow.on('closed', () => {
     logInfo('Main window closed.');
     mainWindow = null;
   });
 }
 
+app.on('before-quit',event=>{if(isResetMaintenanceActive())event.preventDefault();});
 app.on('will-quit', () => { void closeDatabaseConnection(); });
 
 // Manage lifecycle hooks

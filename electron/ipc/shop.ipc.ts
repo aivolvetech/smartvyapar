@@ -1,4 +1,6 @@
+import { guardedOperation } from './reset-maintenance-gate';
 import { ipcMain } from 'electron';
+const guardedHandle:typeof ipcMain.handle=(channel,listener)=>ipcMain.handle(channel,(event,...args)=>guardedOperation(()=>listener(event,...args)));
 import type { LocalShopCreateInput } from '../../shared/models/shop-workspace';
 import { featureAccessAllowed } from '../services/feature-control.service';
 import { getDmsSession } from '../services/dms-session.service';
@@ -19,7 +21,7 @@ export function registerShopIpc() {
     const { user } = getDmsSession(event.sender.id);
     return !user || (!user.mustChangePassword && (user.standardRole ? featureAccessAllowed(user,'companyWorkspace.create') : user.role === 'ADMIN'));
   };
-  ipcMain.handle(IPC_CHANNELS.LOCAL_SHOPS_LIST, (event) => {
+  guardedHandle(IPC_CHANNELS.LOCAL_SHOPS_LIST, (event) => {
     if (!canSelectShop(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: listLocalShops() };
@@ -27,7 +29,7 @@ export function registerShopIpc() {
       return { success: false, error: error instanceof Error ? error.message : 'Could not load local shops.' };
     }
   });
-  ipcMain.handle(IPC_CHANNELS.LOCAL_SHOPS_SWITCH, (event, id: string) => {
+  guardedHandle(IPC_CHANNELS.LOCAL_SHOPS_SWITCH, (event, id: string) => {
     if (!canSelectShop(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: switchLocalShop(id) };

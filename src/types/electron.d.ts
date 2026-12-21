@@ -17,6 +17,7 @@ import type {
 export interface ReportWorkspaceElectronApi {
   inventoryIntelligence?(request:import('../../shared/models/inventory-intelligence').IntelligenceRequest):Promise<IPCResponse<import('../../shared/models/inventory-intelligence').IntelligenceDashboard|boolean>>;
   openingDates?(input:import('../../shared/models/opening-dates').DateRequest): Promise<IPCResponse<import('../../shared/models/opening-dates').OpeningRow[]>>;
+  onTransactionResetProgress?(callback:(stage:import('../../shared/models/transaction-reset').ResetProgress)=>void):()=>void;
   transactionReset?(request:import('../../shared/models/transaction-reset').ResetRequest):Promise<IPCResponse<import('../../shared/models/transaction-reset').ResetPreview|import('../../shared/models/transaction-reset').ResetResult|import('../../shared/models/transaction-reset').ResetHistory[]|boolean>>;
   moqReorder?(request: import('../../shared/models/moq-reorder').MoqRequest): Promise<IPCResponse<import('../../shared/models/moq-reorder').MoqReport | boolean>>;
   distributorRules?(input:import('../../shared/models/distributor').RuleRequest): Promise<IPCResponse<import('../../shared/models/distributor').RuleSet>>;

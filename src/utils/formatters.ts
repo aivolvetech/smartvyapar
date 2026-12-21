@@ -105,3 +105,12 @@ export function formatDateTimeDisplay(value: string | null | undefined, timeZone
   if (!day || !month || !year || !hour || !minute) return trimmed;
   return `${day} ${month} ${year}, ${hour}:${minute}:${second || '00'} ${dayPeriod}`.trim();
 }
+
+/** Compact INR for dashboard tiles/axes; retain exact formatINR for details and exports. */
+export function formatCompactINR(amount:number):string {
+  const n=Math.abs(amount);
+  if(n>=1e7)return (amount/1e7).toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2})+' Cr';
+  if(n>=1e5)return (amount/1e5).toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2})+' L';
+  if(n>=1e3)return (amount/1e3).toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2})+' K';
+  return formatINR(amount);
+}

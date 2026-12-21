@@ -114,6 +114,11 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   reverseInventoryTransaction: (input: ReverseInventoryTransactionInput) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_REVERSE, input),
   inventoryIntelligence: (request: import('../../shared/models/inventory-intelligence').IntelligenceRequest) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_INTELLIGENCE, request),
   getInventoryDashboardSummary: () => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_DASHBOARD),
+  onTransactionResetProgress: (callback:(stage:import('../../shared/models/transaction-reset').ResetProgress)=>void) => {
+    const listener=(_event:unknown,stage:import('../../shared/models/transaction-reset').ResetProgress)=>callback(stage);
+    ipcRenderer.on(IPC_CHANNELS.TRANSACTION_RESET_PROGRESS,listener);
+    return ()=>ipcRenderer.removeListener(IPC_CHANNELS.TRANSACTION_RESET_PROGRESS,listener);
+  },
   transactionReset: (request: import('../../shared/models/transaction-reset').ResetRequest) => ipcRenderer.invoke(IPC_CHANNELS.TRANSACTION_RESET, request),
   moqReorder: (request: import('../../shared/models/moq-reorder').MoqRequest) => ipcRenderer.invoke(IPC_CHANNELS.MOQ_REORDER, request),
   getSuggestiveStockReport: (settings: any) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_SUGGESTIVE_STOCK, settings),

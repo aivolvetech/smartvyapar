@@ -1,3 +1,4 @@
+import { guardedOperation } from './reset-maintenance-gate';
 import { SalesOrderRepository } from '../database/repositories/sales-order.repository';
 import { verifiedRestrictionBackup } from '../services/restriction-backup.service';
 import { recoverDemoOwner } from '../services/demo-owner-recovery.service';
@@ -11,6 +12,7 @@ import { manageFeaturePolicy, manageCustomRoles, featureAccessAllowed, resolveBa
 import { DELEGATABLE_CAPABILITIES, templateCapabilities, type FeatureControlRequest, type CustomRoleRequest } from '../../shared/models/feature-control';
 import {getDatabaseStatus} from '../database/database-initializer';
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+const guardedHandle:typeof ipcMain.handle=(channel,listener)=>ipcMain.handle(channel,(event,...args)=>guardedOperation(()=>listener(event,...args)));
 import { IPC_CHANNELS } from '../../shared/types/ipc';
 import { getDmsSession, loginCompany, logoutCompany, manageDmsUsers, needsCompanyAdministrator, setupCompanyAdministrator, changeCompanyPassword } from '../services/dms-session.service';
 import { DmsSession, DmsUserRequest } from '../../shared/models/dms-session';
@@ -193,11 +195,11 @@ export function registerDmsSessionIpc() {
       return { success: false, error: error instanceof Error ? error.message : 'Banking action failed.' };
     }
   });
-  ipcMain.handle(IPC_CHANNELS.DMS_SESSION, event => {
+  guardedHandle(IPC_CHANNELS.DMS_SESSION, event => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     return { success: true, data: sessionResponse(getDmsSession(event.sender.id)) };
   });
-  ipcMain.handle(IPC_CHANNELS.DMS_LOGIN, (event, request) => {
+  guardedHandle(IPC_CHANNELS.DMS_LOGIN, (event, request) => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       const id = event.sender.id;
@@ -209,7 +211,7 @@ export function registerDmsSessionIpc() {
       return { success: false, error: error instanceof Error ? error.message : 'Login failed.' };
     }
   });
-  ipcMain.handle(IPC_CHANNELS.DMS_SETUP_ADMIN, async (event, request) => {
+  guardedHandle(IPC_CHANNELS.DMS_SETUP_ADMIN, async (event, request) => {
     if (!isTrustedSender(event) || !needsCompanyAdministrator()) return { success: false, error: 'Access denied.' };
     try {
       const window = BrowserWindow.fromWebContents(event.sender);
@@ -234,7 +236,7 @@ export function registerDmsSessionIpc() {
       return { success: false, error: error instanceof Error ? error.message : 'Administrator setup failed.' };
     }
   });
-  ipcMain.handle(IPC_CHANNELS.DMS_CHANGE_PASSWORD, (event, request) => {
+  guardedHandle(IPC_CHANNELS.DMS_CHANGE_PASSWORD, (event, request) => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     try {
       return { success: true, data: sessionResponse(changeCompanyPassword(event.sender.id, request?.password, request?.newPassword)) };
@@ -242,7 +244,7 @@ export function registerDmsSessionIpc() {
       return { success: false, error: error instanceof Error ? error.message : 'Password change failed.' };
     }
   });
-  ipcMain.handle(IPC_CHANNELS.DMS_LOGOUT, event => {
+  guardedHandle(IPC_CHANNELS.DMS_LOGOUT, event => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     logoutCompany(event.sender.id);
     return { success: true };

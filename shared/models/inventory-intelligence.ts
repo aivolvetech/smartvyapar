@@ -1,14 +1,14 @@
-export type IntelligenceFilter = 'ALL'|'HEALTHY'|'LOW'|'ZERO'|'NEGATIVE'|'OVER'|'DEAD'|'FAST'|'SLOW'|'UNCOSTED';
+export type IntelligenceFilter = 'ALL'|'HEALTHY'|'LOW'|'ZERO'|'NEGATIVE'|'OVER'|'DEAD'|'FAST'|'SLOW'|'UNCOSTED'|'UNCONFIGURED'|'FUTURE'|'UNKNOWN_DATE';
 export interface IntelligenceRequest {
   action:'read'|'export'; days:30|60|90; filter:IntelligenceFilter; search:string; brand:string|null; page:number;
 }
 export interface IntelligenceRow {
   productId:string; code:string; name:string; brand:string; unit:string; stock:number; minimum:number|null;
-  value:number|null; incompleteCost:boolean; lastMovement:string|null; sold:number; lastSale:string|null;
-  status:'HEALTHY'|'LOW'|'ZERO'|'NEGATIVE'|'OVER'; dead:boolean; velocity:'FAST'|'SLOW'|'NONE';
+  value:number|null; incompleteCost:boolean; lastMovement:string|null; nextMovement:string|null; sold:number; lastSale:string|null;
+  status:'HEALTHY'|'LOW'|'ZERO'|'NEGATIVE'|'OVER'|'UNCONFIGURED'; dead:boolean; velocity:'FAST'|'SLOW'|'NONE';
 }
 export interface IntelligenceDashboard {
-  scope:string; periodDays:number; totalProducts:number; totalStock:number; stockValue:number; uncosted:number;
+  scope:string; periodDays:number; totalProducts:number; totalStock:number; stockValue:number; uncosted:number; futureOnly:number; unknownDate:number;
   health:{label:IntelligenceRow['status']; count:number}[]; dead:number; fast:number; slow:number;
   brands:{name:string; stock:number; value:number; products:number}[];
   aging:{label:string; count:number}[];

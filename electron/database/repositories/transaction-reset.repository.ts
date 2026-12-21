@@ -70,7 +70,7 @@ export function resetPreview(db:Database.Database,shopId:string,options:ResetOpt
   const counts=transactionTables.map(name=>({name,count:(db.prepare('SELECT COUNT(*) count FROM '+quoted(name)+where(name,options)).get() as {count:number}).count}));
   return {company,counts,total:counts.reduce((sum,r)=>sum+r.count,0),fingerprint:digest(db,tables),options:{...options}};
 }
-export function executeTransactionReset(db:Database.Database,shopId:string,actor:string,options:ResetOptions,fingerprint:string,backup:{path:string;checksum:string}):ResetResult{
+export function executeTransactionReset(db:Database.Database,shopId:string,actor:string,options:ResetOptions,fingerprint:string,backup:{path:string;checksum:string},onVerification?:()=>void):ResetResult{
   return db.transaction(()=>{
     const preview=resetPreview(db,shopId,options);
     if(preview.fingerprint!==fingerprint)throw Error('Data changed since preview. Preview again.');
@@ -89,6 +89,7 @@ export function executeTransactionReset(db:Database.Database,shopId:string,actor
     db.prepare("UPDATE Supplier SET openingBalance=0,openingBalanceType='NONE' WHERE openingBalance<>0 OR openingBalanceType<>'NONE'").run();
     if(options.resetInvoice)db.prepare("UPDATE NumberSeriesConfig SET nextNumber=1 WHERE shopId=? AND documentType='SALES_INVOICE'").run(shopId);
     if(options.resetPurchase)db.prepare("UPDATE DocumentSequence SET nextNumber=1 WHERE documentType='PURCHASE'").run();
+    onVerification?.();
     if(deleted!==preview.total||digest(db,stable,true)!==masterBefore||(db.pragma('foreign_key_check') as unknown[]).length)throw Error('Reset integrity validation failed.');
     if(resetPreview(db,shopId,options).total!==0)throw Error('Transaction data remains after reset.');
     const retainedAfter=db.prepare('SELECT id,quantity FROM InventoryTransaction ORDER BY id').all();

@@ -9,6 +9,10 @@ import * as XLSX from 'xlsx';
 import {inventoryIntelligenceWorkbook} from '../electron/services/inventory-intelligence.service';
 import {readInventoryIntelligence} from '../electron/database/repositories/inventory-intelligence.queries';
 import {readMoqReportForScope,saveBranchSupplierMapping} from '../electron/database/repositories/moq-reorder.queries';
+import {runResetWorker} from '../electron/services/transaction-reset-worker-client';
+import {beginResetMaintenance,guardedOperation,isResetMaintenanceActive} from '../electron/ipc/reset-maintenance-gate';
+import type {ResetPreview,ResetResult,ResetProgress} from '../shared/models/transaction-reset';
+import {formatCompactINR} from '../src/utils/formatters';
 import type Database from 'better-sqlite3-multiple-ciphers';
 
 // Node's built-in SQLite provides a real SQL-engine fallback for Linux development
@@ -95,7 +99,19 @@ function fixture(file=':memory:',key?:string){
  assert.equal(scoped.totalStock,11);assert.equal(scoped.stockValue,110);assert.equal(scoped.alerts.damage,0);
  assert.equal(scoped.reorder?.total,1);assert.equal(scoped.reorder?.suppliers[0].orderQty,25);
 
- raw.close();console.log('PASS inventory intelligence: scoped quantities, official valuation, sales and damage, trend, filters, aging, consolidated scope and invalid input');
+ raw.exec(`INSERT INTO Product(id,productCode,normalizedProductCode,name,normalizedName,primaryUnitId,createdAt,updatedAt)
+ VALUES('future','FUT','fut','Future product','future product','uom-pcs','2026-01-01','2026-01-01');
+ INSERT INTO InventoryTransaction(id,shopId,productId,transactionType,quantity,unitCost,occurredAt,postedAt,createdAt,updatedAt,branchId,stockLocationId)
+ VALUES('future-in','shop','future','OPENING',2,30,'2026-02-01','2026-01-01','2026-01-01','2026-01-01','b1','l1');`);
+ const future=get('b1','l1').dashboard;
+ assert.equal(future.totalStock,13);assert.equal(future.stockValue,170);assert.equal(future.futureOnly,1);
+ assert.equal(future.health.find(h=>h.label==='UNCONFIGURED')?.count,1);
+ assert.equal(get('b1','l1',{filter:'FUTURE'}).filtered[0].productId,'future');
+ assert.equal(get('b1','l1',{filter:'UNCONFIGURED'}).filtered.length,1);
+ assert.equal(future.aging.find(a=>a.label==='Future-dated only')?.count,1);
+ assert.match(formatCompactINR(543046714.37),/54.30.*Cr/);
+ assert.match(formatCompactINR(125000),/1.25.*L/);
+ raw.close();console.log('PASS inventory intelligence: scoped quantities, official valuation, sales and damage, trend, filters, aging, consolidated scope, future-dated data, unconfigured minimum and compact currency');
 }
 {
  const {raw,db}=fixture();
@@ -235,3 +251,55 @@ if(native){
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 }else console.log('SKIP SQLCipher backup verification: native driver unavailable');
 console.log('PASS transaction reset: both modes, stale preview, rollback, master preservation, branch stock, category retention, audit, unknown-table rejection');
+
+// Native bundled worker test: use a temporary encrypted database, never a workspace.
+async function verifyWorkerAndGate(){
+  let finish!:()=>void;
+  const pending=guardedOperation(()=>new Promise<void>(resolve=>{finish=resolve;}));
+  await guardedOperation(()=>assert.throws(()=>beginResetMaintenance(),/Another operation/));
+  finish();await pending;
+  await guardedOperation(async()=>{
+    const release=beginResetMaintenance();
+    try{assert(isResetMaintenanceActive());let invoked=false;
+      const denied=await guardedOperation(()=>{invoked=true;});
+      assert(!invoked);assert.equal((denied as {success:boolean}).success,false);
+    }finally{release();}
+  });
+  assert(!isResetMaintenanceActive());
+  console.log('PASS reset maintenance gate: existing operation refusal, duplicate and new operation blocking, release');
+  if(!native||process.argv.includes('--sqlite-fallback'))return;
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sv-reset-worker-')),databasePath=path.join(dir,'worker.db'),key='b'.repeat(64);
+  const {raw,db}=fixture(databasePath,key);
+  try{
+    raw.pragma('journal_mode = WAL');
+    raw.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<15569)
+      INSERT INTO Product(id,productCode,normalizedProductCode,name,normalizedName,primaryUnitId,createdAt,updatedAt)
+      SELECT 'worker-'||i,'WK-'||printf('%05d',i),'wk-'||printf('%05d',i),'Worker sample '||i,'worker sample '||i,'uom-pcs','2026-01-01','2026-01-01' FROM n;
+      INSERT INTO InventoryTransaction(id,shopId,productId,transactionType,quantity,unitCost,occurredAt,postedAt,createdAt,updatedAt,branchId,stockLocationId)
+      SELECT 'open-'||id,'shop',id,'OPENING',10,20,'2026-01-01','2026-01-01','2026-01-01','2026-01-01','b1','l1' FROM Product WHERE id LIKE 'worker-%';
+      INSERT INTO InventoryTransaction(id,shopId,productId,transactionType,quantity,unitCost,occurredAt,postedAt,createdAt,updatedAt,branchId,stockLocationId)
+      SELECT 'adjust-'||id,'shop',id,'ADJUSTMENT_IN',1,20,'2026-01-02','2026-01-02','2026-01-02','2026-01-02','b1','l1' FROM Product WHERE id LIKE 'worker-%';`);
+    const opts={mode:'FULL' as const,resetInvoice:false,resetPurchase:false};
+    const workerPath=path.resolve('dist-electron/transaction-reset.worker.js');
+    const input={operation:'preview' as const,databasePath,key,shopId:'shop',options:opts};
+    let beats=0;const pulse=setInterval(()=>beats++,10);const start=Date.now();
+    let preview:ResetPreview;
+    try{preview=await runResetWorker(input,()=>{},workerPath) as ResetPreview;}finally{clearInterval(pulse);}
+    assert(beats>0,'Main event loop must continue during background preview');assert.equal(preview.fingerprint,resetPreview(db,'shop',opts).fingerprint);
+    console.log('PASS background preview: '+preview.total+' affected rows, '+(Date.now()-start)+' ms incl. fingerprint comparison, '+beats+' timer ticks');
+    const execute={...input,operation:'execute' as const,actor:'u1',fingerprint:preview.fingerprint,backupDir:dir};
+    await assert.rejects(runResetWorker({...execute,fingerprint:'stale'},()=>{},workerPath),/Data changed/);
+    const invalidDir=path.join(dir,'blocked');fs.writeFileSync(invalidDir,'not a directory');
+    await assert.rejects(runResetWorker({...execute,backupDir:invalidDir},()=>{},workerPath));
+    assert.equal(resetPreview(db,'shop',opts).fingerprint,preview.fingerprint);
+    const stageList:ResetProgress[]=[];beats=0;const resetPulse=setInterval(()=>beats++,10);
+    let result:ResetResult;
+    try{result=await runResetWorker(execute,s=>stageList.push(s),workerPath) as ResetResult;}finally{clearInterval(resetPulse);}
+    assert(beats>0);assert.deepEqual(stageList,['CHECKING','BACKUP','VERIFYING_BACKUP','RESETTING','VERIFYING_RESET']);
+    assert.equal(result.deleted,preview.total);assert.equal(resetPreview(db,'shop',opts).total,0);
+    assert.equal(raw.prepare('SELECT COUNT(*) n FROM Product').get().n,15570);
+    assert(fs.existsSync(result.backupPath));assert(fs.existsSync(result.backupPath+'.json'));
+    console.log('PASS background reset: verified encrypted backup, stale preview and backup failure protection, actual stage events, master preservation, '+beats+' timer ticks');
+  }finally{raw.close();fs.rmSync(dir,{recursive:true,force:true});}
+}
+verifyWorkerAndGate().catch(e=>{console.error(e);process.exitCode=1;});

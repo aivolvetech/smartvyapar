@@ -1,3 +1,4 @@
+import { guardedOperation } from './reset-maintenance-gate';
 import { getDatabaseConnection } from '../database/database-connection';
 import { ROLE_TEMPLATES, overviewPermissions } from '../../shared/models/feature-control';
 import type { Capability } from '../../shared/models/feature-control';
@@ -141,7 +142,7 @@ export function handleBusinessIpc(
   channel: string,
   listener: Parameters<typeof ipcMain.handle>[1],
 ): void {
-  ipcMain.handle(channel, (event, ...args) => {
+  ipcMain.handle(channel, (event, ...args) => guardedOperation(() => {
     if (!isTrustedSender(event)) return { success: false, error: 'Access denied.' };
     const session = getDmsSession(event.sender.id);
     const role = session.user?.role;
@@ -323,7 +324,7 @@ export function handleBusinessIpc(
       }
     }
     return { success: false, error: 'Your role does not have access to this action.' };
-  });
+  }));
 }
 
 function limitOrderLookup(channel: string, value: { success?: boolean; data?: Record<string, unknown> }) {

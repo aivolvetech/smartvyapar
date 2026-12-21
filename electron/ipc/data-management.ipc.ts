@@ -23,7 +23,7 @@ function authorizeWorkbookImport(senderId: number) {
 
 export function registerDataManagementIpc(): void {
   handleBusinessIpc(IPC_CHANNELS.TRANSACTION_RESET,async(event,request:ResetRequest)=>{
-    try{return {success:true,data:await transactionReset(event.sender.id,request)};}
+    try{return {success:true,data:await transactionReset(event.sender.id,request,stage=>{if(!event.sender.isDestroyed())event.sender.send(IPC_CHANNELS.TRANSACTION_RESET_PROGRESS,stage);})};}
     catch(e){return {success:false,error:e instanceof Error?e.message:'Transaction reset failed.'};}
   });
   const importService = new DataImportService();
