@@ -112,6 +112,7 @@ contextBridge.exposeInMainWorld('smartVyapar', {
   postExpiredStock: (input: PostExpiryInput) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_POST_EXPIRY, input),
   postLostStock: (input: PostLossInput) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_POST_LOSS, input),
   reverseInventoryTransaction: (input: ReverseInventoryTransactionInput) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_REVERSE, input),
+  inventoryIntelligence: (request: import('../../shared/models/inventory-intelligence').IntelligenceRequest) => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_INTELLIGENCE, request),
   getInventoryDashboardSummary: () => ipcRenderer.invoke(IPC_CHANNELS.INVENTORY_DASHBOARD),
   transactionReset: (request: import('../../shared/models/transaction-reset').ResetRequest) => ipcRenderer.invoke(IPC_CHANNELS.TRANSACTION_RESET, request),
   moqReorder: (request: import('../../shared/models/moq-reorder').MoqRequest) => ipcRenderer.invoke(IPC_CHANNELS.MOQ_REORDER, request),

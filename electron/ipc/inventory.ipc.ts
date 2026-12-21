@@ -1,4 +1,7 @@
 import { dialog } from 'electron';
+import {inventoryIntelligence,inventoryIntelligenceWorkbook} from '../services/inventory-intelligence.service';
+import {validateIntelligenceRequest} from '../database/repositories/inventory-intelligence.queries';
+import type {IntelligenceRequest} from '../../shared/models/inventory-intelligence';
 import * as XLSX from 'xlsx';
 import { getDatabaseConnection } from '../database/database-connection';
 import { saveBranchSupplierMapping } from '../database/repositories/moq-reorder.queries';
@@ -260,6 +263,28 @@ export function registerInventoryIpc() {
       logError('IPC inventory:reverse failed', err);
       return { success: false, error: err.message || 'Failed to reverse inventory transaction.' };
     }
+  });
+
+  handleBusinessIpc(IPC_CHANNELS.INVENTORY_INTELLIGENCE,async(event,request:IntelligenceRequest)=>{
+    try{
+      validateIntelligenceRequest(request);
+      const access=()=>{
+        const user=getDmsSession(event.sender.id).user,shop=new ShopRepository().getShop();
+        if(!isTrustedSender(event)||!user||!shop||!featureAccessAllowed(user,'inventory.view')||!featureAccessAllowed(user,'inventory.viewValuation'))throw Error('Inventory and stock valuation access required.');
+        if(request.action==='export'&&!featureAccessAllowed(user,'reports.export'))throw Error('Export access required.');
+        const scope=branchContextService.requireInventoryScope(event.sender.id);
+        return {user,shop,scope};
+      };
+      const initial=access();
+      if(request.action==='read')return {success:true,data:inventoryIntelligence(initial.shop.id,initial.scope,request).dashboard};
+      const {filePath}=await dialog.showSaveDialog({title:'Export filtered inventory',defaultPath:'Inventory-Intelligence.xlsx',filters:[{name:'Excel',extensions:['xlsx']}]});
+      if(!filePath)return {success:false,error:'Export cancelled.'};
+      const current=access();
+      if(current.user!==initial.user||current.shop.id!==initial.shop.id||JSON.stringify(current.scope)!==JSON.stringify(initial.scope))throw Error('Authorization or branch changed. Refresh the dashboard.');
+      const {dashboard,filtered}=inventoryIntelligence(current.shop.id,current.scope,request);
+      XLSX.writeFile(inventoryIntelligenceWorkbook(dashboard,filtered,request),filePath);
+      return {success:true,data:true};
+    }catch(error){logError('Inventory intelligence operation failed',error);return {success:false,error:'Could not complete inventory dashboard request. Verify your access and selected scope.'};}
   });
 
   handleBusinessIpc(IPC_CHANNELS.INVENTORY_DASHBOARD, async (event): Promise<IPCResponse<any>> => {

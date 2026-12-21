@@ -60,6 +60,7 @@ const byChannel: Readonly<Record<string, Capability>> = {
   [channel.INVENTORY_APPLY_ALL_SUGGESTED_REORDER]: 'inventory.editDraft',
   [channel.INVENTORY_APPLY_SUGGESTED_REORDER]: 'inventory.editDraft',
   [channel.INVENTORY_DASHBOARD]: 'inventory.view',
+  [channel.INVENTORY_INTELLIGENCE]: 'inventory.view',
   [channel.INVENTORY_MOVEMENTS]: 'inventory.view',
   [channel.INVENTORY_POST_ADJUSTMENT]: 'stockAdjustments.post',
   [channel.INVENTORY_POST_DAMAGE]: 'stockAdjustments.post',

@@ -547,6 +547,7 @@ export const IPC_CHANNELS = {
   INVENTORY_POST_LOSS: 'inventory:postLoss',
   INVENTORY_REVERSE: 'inventory:reverse',
   INVENTORY_DASHBOARD: 'inventory:dashboard',
+  INVENTORY_INTELLIGENCE: 'inventory:intelligence',
   TRANSACTION_RESET: 'data:transactionReset',
   MOQ_REORDER: 'inventory:moqReorder',
   INVENTORY_SUGGESTIVE_STOCK: 'inventory:suggestiveStock',

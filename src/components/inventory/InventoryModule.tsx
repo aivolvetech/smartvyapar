@@ -14,7 +14,7 @@ import SmartReorderSection from './SmartReorderSection';
 
 type InventoryRoute =
   | { page: 'OVERVIEW' }
-  | { page: 'SMART_REORDER' }
+  | { page: 'SMART_REORDER'; supplier?:string|null }
   | { page: 'STOCK_LIST' }
   | { page: 'MOVEMENTS' }
   | { page: 'ADJUSTMENT' }
@@ -77,8 +77,8 @@ export default function InventoryModule({
       </div>
 
       <div className="module-body">
-        {route.page === 'OVERVIEW' && <InventoryOverview onAction={(page) => page === 'ADJUSTMENT' ? openAdjustment('ADJUSTMENT') : setRoute({ page })} canAdjust={allowAdjust} canReorder={allowReorder} />}
-        {route.page === 'SMART_REORDER' && allowReorder && <><MoqReorderSection />{allowLegacyActions && <details className="sv-card" onToggle={e=>setAdvancedReorder(e.currentTarget.open)}><summary>Advanced sales-velocity suggestions</summary>{advancedReorder&&<SmartReorderSection />}</details>}</>}
+        {route.page === 'OVERVIEW' && <InventoryOverview onAction={(page,supplier) => page === 'ADJUSTMENT' ? openAdjustment('ADJUSTMENT') : page==='SMART_REORDER'?setRoute({page,supplier}):setRoute({ page })} onProduct={productId=>setRoute({page:'PRODUCT_STOCK',productId})} canAdjust={allowAdjust} canReorder={allowReorder} />}
+        {route.page === 'SMART_REORDER' && allowReorder && <><MoqReorderSection initialSupplier={route.supplier} />{allowLegacyActions && <details className="sv-card" onToggle={e=>setAdvancedReorder(e.currentTarget.open)}><summary>Advanced sales-velocity suggestions</summary>{advancedReorder&&<SmartReorderSection />}</details>}</>}
         {route.page === 'STOCK_LIST' && <InventoryStockList onViewProduct={(productId) => setRoute({ page: 'PRODUCT_STOCK', productId })} onImportOpening={allowLegacyActions && !readOnly ? onNavigateToImport : undefined} />}
         {route.page === 'MOVEMENTS' && <>{!readOnly && canCorrectDates && <OpeningCorrection refresh={()=>reload(v=>v+1)}/>}<InventoryMovementHistory key={revision}/></>}
         {route.page === 'ADJUSTMENT' && allowAdjust && <InventoryAdjustmentForm mode="ADJUSTMENT_IN" onPosted={() => setRoute({ page: 'STOCK_LIST' })} />}

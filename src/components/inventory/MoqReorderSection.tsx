@@ -3,14 +3,14 @@ import { matchingMoq, type MoqReport } from '../../../shared/models/moq-reorder'
 import { useWorkspaceAccess } from '../../navigation/workspaceAccess';
 import { Rules, useRules } from '../accounts/DistributorRules';
 
-export default function MoqReorderSection(){
-  const [report,setReport]=useState<MoqReport|null>(null),[supplier,setSupplier]=useState<string|null>(null);
+export default function MoqReorderSection({initialSupplier=null}:{initialSupplier?:string|null}={}){
+  const [report,setReport]=useState<MoqReport|null>(null),[supplier,setSupplier]=useState<string|null>(initialSupplier);
   const [search,setSearch]=useState(''),[productSearch,setProductSearch]=useState(''),[page,setPage]=useState(1);
   const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
   const [mappingSearch,setMappingSearch]=useState(''),[selected,setSelected]=useState<string[]>([]),[mappingTarget,setMappingTarget]=useState('DEFAULT');
   const rules=useRules('moq'), can=useWorkspaceAccess();
   async function load(){
-    setReport(null);setSelected([]);setSupplier(null);setBusy(true);setMessage('');
+    setReport(null);setSelected([]);setSupplier(initialSupplier);setBusy(true);setMessage('');
     try{const res=await window.smartVyapar.moqReorder?.({action:'read'});
       if(!res?.success||!res.data||typeof res.data==='boolean')throw Error(res?.error||'Report unavailable.');
       setReport(res.data);setPage(1);

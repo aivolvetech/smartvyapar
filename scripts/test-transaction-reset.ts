@@ -5,6 +5,9 @@ import os from 'node:os';
 import {createVerifiedResetBackup} from '../electron/database/backup/transaction-reset-backup';
 import {resetPreview, executeTransactionReset} from '../electron/database/repositories/transaction-reset.repository';
 import {openingDatesForDatabase} from '../electron/database/repositories/opening-dates';
+import * as XLSX from 'xlsx';
+import {inventoryIntelligenceWorkbook} from '../electron/services/inventory-intelligence.service';
+import {readInventoryIntelligence} from '../electron/database/repositories/inventory-intelligence.queries';
 import {readMoqReportForScope,saveBranchSupplierMapping} from '../electron/database/repositories/moq-reorder.queries';
 import type Database from 'better-sqlite3-multiple-ciphers';
 
@@ -46,6 +49,65 @@ function fixture(file=':memory:',key?:string){
     transaction:(fn:()=>unknown)=>({immediate:()=>{raw.exec('BEGIN IMMEDIATE');try{const result=fn();raw.exec('COMMIT');return result;}catch(e){raw.exec('ROLLBACK');throw e;}}}),
   } as unknown as Database.Database;
   return {raw,db:adapter};
+}
+{
+ const {raw,db}=fixture();
+ const req={action:'read' as const,days:30 as const,filter:'ALL' as const,search:'',brand:null,page:1};
+ raw.exec(`UPDATE InventoryTransaction SET unitCost=10 WHERE id='a';
+ UPDATE InventoryTransaction SET unitCost=20 WHERE id='b';
+ UPDATE InventoryTransaction SET unitCost=10 WHERE id='c';
+ INSERT INTO Customer(id,shopId,customerCode,normalizedCustomerCode,name,normalizedName,createdAt,updatedAt) VALUES('cust','shop','C','c','Customer','customer','2026-01-01','2026-01-01');
+ INSERT INTO SalesInvoice(id,shopId,customerId,draftReference,invoiceDate,status,invoiceNumber,createdAt,updatedAt,branchId,stockLocationId) VALUES('inv','shop','cust','D','2026-01-15','POSTED','INV001','2026-01-15','2026-01-15','b1','l1');
+ INSERT INTO SalesInvoiceLine(id,salesInvoiceId,productId,productCodeSnapshot,productNameSnapshot,productTypeSnapshot,taxCategorySnapshot,quantity,transactionQuantity,unitId,createdAt,updatedAt) VALUES('line','inv','p','P','Product','GOODS','GST',2,2,'uom-pcs','2026-01-15','2026-01-15');
+ INSERT INTO InventoryTransaction(id,shopId,productId,transactionType,quantity,unitCost,occurredAt,postedAt,createdAt,updatedAt,branchId,stockLocationId,referenceType,referenceId)
+ VALUES('sale','shop','p','SALE_OUT',-2,10,'2026-01-15','2026-01-15','2026-01-15','2026-01-15','b1','l1','SALES_INVOICE','inv'),
+ ('damage','shop','p','DAMAGE_OUT',-1,10,'2026-01-16','2026-01-16','2026-01-16','2026-01-16','b1','l1',NULL,NULL);`);
+ const get=(branch:string,loc:string,extra={})=>readInventoryIntelligence(db,'shop',[branch],[loc],[loc],{...req,...extra},'2026-01-31');
+ const one=get('b1','l1').dashboard,two=get('b2','l2').dashboard;
+ assert.equal(one.totalStock,10);assert.equal(one.stockValue,100);
+ assert.equal(two.totalStock,20);assert.equal(two.stockValue,400);
+ assert.equal(one.fast,1);assert.equal(two.fast,0);assert.equal(one.alerts.damage,1);assert.equal(one.alerts.damageValue,10);
+ assert.equal(one.trend.reduce((n,r)=>n+r.sales,0),2);assert.equal(one.trend.length,30);
+ assert.equal(one.health.reduce((n,r)=>n+r.count,0),one.totalProducts);
+ assert.equal(get('b1','l1',{filter:'LOW'}).filtered.length,1);
+ assert.equal(get('b1','l1',{search:'notfound'}).filtered.length,0);
+ assert.equal(get('b1','l1',{filter:'FAST'}).filtered.length,1);
+ assert.equal(get('b2','l2',{filter:'SLOW'}).filtered.length,1);
+ assert.throws(()=>get('b2','l1'),/scope/);
+ assert.throws(()=>get('b1','l1',{days:999}),/filters/);
+ const combined=readInventoryIntelligence(db,'shop',['b1','b2'],['l1','l2'],null,req,'2026-01-31').dashboard;
+ assert.equal(combined.totalStock,30);assert.equal(combined.stockValue,500);assert.equal(combined.reorder,null);
+ assert.equal(readInventoryIntelligence(db,'shop',['b2'],['l2'],['l2'],req,'2026-05-01').dashboard.dead,1);
+ const filtered=get('b1','l1',{filter:'LOW'});
+ const wb=inventoryIntelligenceWorkbook(filtered.dashboard,filtered.filtered,{...req,filter:'LOW'});
+ const reopened=XLSX.read(XLSX.write(wb,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
+ assert.deepEqual(reopened.SheetNames,['Scope','Filtered Inventory']);
+ const exportRows=XLSX.utils.sheet_to_json(reopened.Sheets['Filtered Inventory']) as Record<string,unknown>[];
+ assert.equal(exportRows.length,1);assert.equal(exportRows[0]['Product Code'],'P');assert.equal(exportRows[0]['Recorded Value INR'],100);
+ raw.exec(`INSERT INTO StockLocation(id,shopId,branchId,code,name,createdAt,updatedAt) VALUES('l3','shop','b1','L3','Other warehouse','2026-01-01','2026-01-01');
+ INSERT INTO InventoryTransaction(id,shopId,productId,transactionType,quantity,unitCost,occurredAt,postedAt,createdAt,updatedAt,branchId,stockLocationId)
+ VALUES('extra-stock','shop','p','OPENING',5,10,'2026-01-01','2026-01-01','2026-01-01','2026-01-01','b1','l3');
+ INSERT INTO DistributorRuleVersion(shopId,branchId,kind,version,payload,actor,changedAt)
+ VALUES('shop','b1','moq',1,'[{"kind":"moq","target":"p","threshold":20,"extra":25,"rate":0,"start":"","end":""}]','owner','2026-01-01');
+ INSERT INTO InventoryTransaction(id,shopId,productId,transactionType,quantity,unitCost,occurredAt,postedAt,createdAt,updatedAt,branchId,stockLocationId,reversalOfTransactionId)
+ VALUES('reverse-damage','shop','p','REVERSAL',1,10,'2026-01-17','2026-01-17','2026-01-17','2026-01-17','b1','l1','damage');`);
+ const scoped=readInventoryIntelligence(db,'shop',['b1'],['l1'],['l1','l3'],req,'2026-01-31').dashboard;
+ assert.equal(scoped.totalStock,11);assert.equal(scoped.stockValue,110);assert.equal(scoped.alerts.damage,0);
+ assert.equal(scoped.reorder?.total,1);assert.equal(scoped.reorder?.suppliers[0].orderQty,25);
+
+ raw.close();console.log('PASS inventory intelligence: scoped quantities, official valuation, sales and damage, trend, filters, aging, consolidated scope and invalid input');
+}
+{
+ const {raw,db}=fixture();
+ raw.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<15569)
+ INSERT INTO Product(id,productCode,normalizedProductCode,name,normalizedName,primaryUnitId,createdAt,updatedAt)
+ SELECT 'synthetic-'||i,'SYN-'||printf('%05d',i),'syn-'||printf('%05d',i),'Synthetic '||i,'synthetic '||i,'uom-pcs','2026-01-01','2026-01-01' FROM n`);
+ const started=Date.now();
+ const big=readInventoryIntelligence(db,'shop',['b1'],['l1'],['l1'],{action:'read',days:30,filter:'ALL',brand:null,search:'',page:2},'2026-01-31');
+ assert.equal(big.dashboard.totalProducts,15570);assert.equal(big.dashboard.rows.length,25);assert.equal(big.dashboard.filteredCount,15570);assert.equal(big.dashboard.totalStock,13);
+ assert.equal(big.dashboard.health.reduce((n,r)=>n+r.count,0),15570);
+ console.log('PASS inventory intelligence 15,570-product synthetic catalog, scoped pagination, '+(Date.now()-started)+' ms');
+ raw.close();
 }
 {
  const {raw,db}=fixture();
