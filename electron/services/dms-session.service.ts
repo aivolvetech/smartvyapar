@@ -352,17 +352,21 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
     (Pick<DmsUserSummary, 'username' | 'userId' | 'role' | 'defaultBranchId' | 'customRoleId' | 'managerId' | 'createdAt' | 'updatedAt'> & { isActive: number; profile: string | null; deniedPermissions: string | null })[];
   const branches = db.prepare('SELECT branchId FROM DmsUserBranch WHERE userId = ?');
   const customers = db.prepare(`
-    SELECT c.customerCode FROM DmsUserCustomer a JOIN Customer c ON c.id = a.customerId
+    SELECT c.id,c.customerCode,c.name,c.city FROM DmsUserCustomer a JOIN Customer c ON c.id = a.customerId
     WHERE a.userId = ? ORDER BY c.customerCode
   `);
   const accounts = db.prepare('SELECT accountId FROM DmsUserBankAccount WHERE userId = ?');
   const locations = db.prepare('SELECT locationId FROM DmsUserStockLocation WHERE userId = ?');
-  return users.map(user => ({
+  const showRetailers = !live || liveRights(session.user)?.includes('customers.view');
+  return users.map(user => {
+    const assigned = customers.all(user.userId) as NonNullable<DmsUserSummary['assignedRetailers']>;
+    return ({
     ...user, deniedPermissions: user.deniedPermissions ? JSON.parse(user.deniedPermissions) as Capability[] : [],
     isActive: Boolean(user.isActive), profile: user.profile ? JSON.parse(user.profile) : {},
     bankAccountIds: (accounts.all(user.userId) as { accountId: string }[]).map(row => row.accountId),
     stockLocationIds: (locations.all(user.userId) as { locationId: string }[]).map(row => row.locationId),
-    customerCodes: (customers.all(user.userId) as { customerCode: string }[]).map(row => row.customerCode),
+    assignedRetailers: showRetailers ? assigned : undefined,
+    customerCodes: assigned.map(row => row.customerCode),
     branchIds: (branches.all(user.userId) as { branchId: string }[]).map(({ branchId }) => branchId),
     activity: request.action === 'list' && request.activityFor === user.userId
       ? db.prepare(`
@@ -370,7 +374,8 @@ export function manageDmsUsers(senderId: number, request: DmsUserRequest): DmsUs
           WHERE username = ? ORDER BY id DESC LIMIT 20
         `).all(user.username) as DmsUserActivity[]
       : undefined,
-  }));
+  });
+  });
 }
 
 function readUserProfile(input?: DmsUserProfile): string | undefined {

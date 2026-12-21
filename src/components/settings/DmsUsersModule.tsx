@@ -158,6 +158,7 @@ export default function DmsUsersModule({
 
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [review,setReview]=useState<'add'|'remove'|null>(null);
   const [mapping,setMapping]=useState(false);
   const [picked,pick]=useState<string[]>([]);
   const [retailers,selectRetailers]=useState<string[]>([]);
@@ -339,7 +340,7 @@ export default function DmsUsersModule({
     setCustomerSearch('');
     setCustomerPage(1);
     setCustomerResult(null);
-    setSelectedCustomers([]);
+    setSelectedCustomers(target.assignedRetailers ?? []);
     setFormDeniedPermissions(target.deniedPermissions);
     setFormActive(target.isActive);
     setFormProfile({
@@ -483,9 +484,7 @@ export default function DmsUsersModule({
   const toggle=(list:string[],id:string)=>list.includes(id)?list.filter(x=>x!==id):[...list,id];
   const blocked=busy || !picked.length || !retailers.length || retailers.length>250 || picked.length>250;
   async function applyMapping(operation:'add'|'remove'){
-    const names=dsrs.filter(u=>picked.includes(u.userId)).map(u=>u.username).join(', ');
-    const note=operation==='add'?'Add retailers and switch these DSRs to mapped retailers only':'Remove selected links only. An empty mapped list gives no retailer access';
-    if(!window.confirm(note+' across all assigned branches?\\n'+retailers.length+' retailers · '+names+'\\nChanged users will need to sign in again.')) return;
+    if(blocked || review!==operation || busy)return;
     if(await runUserRequest({action:'mapRetailers',operation,userIds:picked,customerIds:retailers},'DSR mapping saved.')) setMapping(false);
   }
   const filteredCustomerOptions = (currentCustomerResult?.options ?? [])
@@ -576,7 +575,7 @@ export default function DmsUsersModule({
               { label: 'Base Role', value: ROLE_LABELS[detailUser.role] },
               { label: 'Role Template', value: templateLabel },
               { label: 'Custom Role', value: assignedCustomRole ? assignedCustomRole.name : 'Standard template permissions' },
-              { label: 'Sales Order Scope', value: detailUser.role === 'ORDER_CREATION' ? (detailUser.profile.salesOrderVisibility ?? 'COMPANY') : '—' },
+              { label: 'Sales Order Scope', value: detailUser.role === 'ORDER_CREATION' ? (detailUser.profile.salesOrderVisibility==='CUSTOMERS'?'Mapped retailers only':detailUser.profile.salesOrderVisibility ?? 'COMPANY') : '—' },
               { label: 'Account Scope', value: detailUser.profile.assignedBankAccountsOnly ? 'Assigned accounts only' : 'All authorized accounts' },
               { label: 'Location Scope', value: detailUser.profile.assignedStockLocationsOnly ? 'Assigned locations only' : 'All authorized locations' },
             ]}
@@ -609,9 +608,7 @@ export default function DmsUsersModule({
             items={[
               {
                 label: 'Assigned Customers',
-                value: detailUser.customerCodes.length
-                  ? detailUser.customerCodes.map((code) => `${customerMap.get(code)?.name ?? code} (${code})`).join(', ')
-                  : 'None assigned',
+                value: detailUser.customerCodes.length ? detailUser.customerCodes.length+' retailers' : 'None assigned',
               },
               {
                 label: 'Assigned Bank / Cash Accounts',
@@ -629,6 +626,7 @@ export default function DmsUsersModule({
           />
         </div>
 
+        {!!detailUser.customerCodes.length && <AssignedRetailers key={detailUser.userId} user={detailUser}/>}
         <PageSection title="Account Activity & Audit">
           <div style={{ display: 'flex', gap: 24, marginBottom: 14, fontSize: 13, color: '#64748B', flexWrap: 'wrap' }}>
             <span>Created: <strong style={{ color: '#0F172A' }}>{formatDateTimeDisplay(detailUser.createdAt)}</strong></span>
@@ -1136,12 +1134,29 @@ export default function DmsUsersModule({
         <Button variant={accessTab==='roles'?'primary':'secondary'} onClick={()=>setAccessTab('roles')}>Role Permissions</Button>
         <Button variant={accessTab==='modules'?'primary':'secondary'} onClick={()=>setAccessTab('modules')}>Module Access</Button>
         {(!standardRole || ['COMPANY_OWNER','COMPANY_ADMIN'].includes(standardRole)) && <Button disabled={busy} onClick={()=>{
-          setError('');pick([]);selectRetailers([]);setCustomerPage(1);setCustomerSearch('');setCustomerResult(null);setDsrSearch('');setMapping(true);
+          setError('');pick([]);selectRetailers([]);setCustomerPage(1);setCustomerSearch('');setCustomerResult(null);setDsrSearch('');setReview(null);setMapping(true);
         }}>DSR Mapping</Button>}
       </div>
       {mapping && <Modal open title="DSR Mapping" maxWidth={1140} onClose={()=>{
+        if(review){if(!busy)setReview(null);return}
         if(!busy && (!retailers.length || window.confirm('Discard retailer selection?'))) setMapping(false);
       }}>
+        {review ? <section style={{padding:12}}>
+          <h3>{review==='add'?'Confirm retailer assignment':'Confirm removal'}</h3>
+          <p><strong>{retailers.length} retailers · {picked.length} DSRs</strong> · All assigned branches</p>
+          <div style={{maxHeight:'25vh',overflow:'auto',padding:12,background:'#eff6ff',borderRadius:8}}>
+            {dsrs.filter(u=>picked.includes(u.userId)).map(u=><div key={u.userId} style={{padding:5}}>
+              <strong>{u.username}</strong> {u.profile.fullName} · {u.branchIds.map(id=>branchNameMap.get(id)||id).join(', ')}
+            </div>)}
+          </div>
+          <p>{review==='add'?'Each DSR will see only mapped retailers. Existing retailer assignments will be kept.':'Only selected links will be removed. A DSR with mapped-only access and no remaining retailers will see none.'}</p>
+          <p>Users whose access changes must sign in again.</p>
+          {error&&<ErrorState message={error}/>}
+          <div style={{display:'flex',justifyContent:'flex-end',gap:10}}>
+            <Button variant="secondary" disabled={busy} onClick={()=>{setError('');setReview(null)}}>Back to selection</Button>
+            <Button variant="primary" disabled={blocked} onClick={()=>void applyMapping(review)}>{busy?'Saving…':review==='add'?'Confirm mapping':'Confirm removal'}</Button>
+          </div>
+        </section> : <>
         <p>Each selected retailer applies to every selected DSR across all their assigned branches.</p>
         <div style={{display:'grid',gridTemplateColumns:'30% 1fr',gap:16,fontSize:13}}>
           <section>
@@ -1185,9 +1200,9 @@ export default function DmsUsersModule({
         <div style={{display:'flex',gap:10,alignItems:'center',marginTop:16}}>
           <span style={{marginRight:'auto'}}>Limit 250 retailers per DSR. Add enables mapped-only access.</span>
           <Button variant="secondary" disabled={busy} onClick={()=>{pick([]);selectRetailers([])}}>Clear selection</Button>
-          <Button variant="secondary" disabled={blocked} onClick={()=>void applyMapping('remove')}>Remove mapping</Button>
-          <Button disabled={blocked} onClick={()=>void applyMapping('add')}>Add mapping</Button>
-        </div>
+          <Button variant="secondary" disabled={blocked} onClick={()=>setReview('remove')}>Remove mapping</Button>
+          <Button variant="primary" disabled={blocked} onClick={()=>setReview('add')}>Add mapping</Button>
+        </div></>}
       </Modal>}
       {!standardRole && <p className="sv-section-sub">Five-role policy is not active yet. Existing permissions remain in effect. Complete the review in Role Permissions to activate the new templates.</p>}
       {accessTab!=='users' && <StandardAccessPanel key={accessTab} mode={accessTab} logout={onSessionInvalidated}/>}
@@ -1342,4 +1357,24 @@ export default function DmsUsersModule({
       {renderModals()}
     </PageLayout>
   );
+}
+
+function AssignedRetailers({user}:{user:DmsUserSummary}){
+  const [query,search]=useState('');
+  const rows:CustomerOption[]=user.assignedRetailers ?? user.customerCodes.map(customerCode=>({id:customerCode,customerCode,name:''}));
+  const filtered=rows.filter(r=>[r.customerCode,r.name,r.city].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  return <PageSection title={'Assigned retailers · '+rows.length}>
+    <Input placeholder="Search by retailer name, code or city" value={query} onChange={e=>search(e.target.value)}/>
+    <div style={{maxHeight:290,overflow:'auto',marginTop:10,border:'1px solid #e2e8f0',borderRadius:8}}>
+      <table style={{width:'100%',textAlign:'left',fontSize:13,borderSpacing:0}}>
+        <thead style={{position:'sticky',top:0,background:'#eff6ff'}}><tr>
+          {['Retailer code','Retailer name','City'].map(t=><th key={t} style={{padding:10}}>{t}</th>)}
+        </tr></thead>
+        <tbody>{filtered.map((r,i)=><tr key={r.id} style={{background:i%2?'#f8fafc':'white'}}>
+          <td style={{padding:10}}>{r.customerCode}</td><td style={{padding:10}}>{r.name||'—'}</td><td style={{padding:10}}>{r.city||'—'}</td>
+        </tr>)}</tbody>
+      </table>
+      {!filtered.length&&<p style={{padding:10}}>No matching retailers.</p>}
+    </div>
+  </PageSection>
 }

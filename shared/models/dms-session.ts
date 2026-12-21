@@ -34,6 +34,7 @@ export interface DmsUserSummary {
   updatedAt: string | null;
   profile: DmsUserProfile;
   branchIds: string[];
+  assignedRetailers?: {id:string;customerCode:string;name:string;city:string|null}[];
   customerCodes: string[];
   bankAccountIds: string[];
   stockLocationIds: string[];
