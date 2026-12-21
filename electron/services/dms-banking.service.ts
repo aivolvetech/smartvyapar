@@ -1,3 +1,4 @@
+import {changeDue,useAdvance} from '../database/repositories/retailer-settlement';
 import {allocate} from '../../shared/models/distributor';
 import { inventoryReadBranchIds, inventoryWriteBranchId, type InventoryBranchScope } from '../database/repositories/inventory-branch-scope';
 import { randomUUID } from 'crypto';
@@ -82,6 +83,13 @@ export class DmsBankingService {
             .get(request.invoiceId ?? null, shop.id, writeBranch, customers)) {
             throw new Error('This invoice is outside your customer access.');
           }
+          if(request.applyAdvance!==undefined){
+            if(!request.invoiceId||request.amount!==0||!Number.isSafeInteger(request.applyAdvance)||request.applyAdvance<=0)throw Error('Invalid advance allocation.');
+            const due=this.workspace(shop.id,scope,accountScope,scopeParameters,JSON.stringify([writeBranch]),customers).invoices.find(i=>i.id===request.invoiceId);
+            if(!due||!useAdvance(shop.id,writeBranch!,due.id,{actor,customerId:due.customerId,expected:request.applyAdvance}))throw Error('Advance unavailable.');
+            break;
+          }
+          if(request.tds&&(!request.invoiceId||request.order))throw Error('Use one invoice for confirmed withholding.');
           const account = db.prepare(`SELECT a.kind FROM BankAccount a WHERE a.shopId = ? AND a.id = ? AND ${accountScope}`)
             .get(shop.id, request.accountId, ...scopeParameters) as { kind: string } | undefined;
           if (!account || !BANK_MODES.includes(request.mode) || (account.kind === 'CASH') !== (request.mode === 'CASH')) {
@@ -103,10 +111,21 @@ export class DmsBankingService {
             const dues=this.workspace(shop.id,scope,accountScope,scopeParameters,JSON.stringify([writeBranch]),customers).invoices;
             const plan=allocate(dues,request.invoiceId,request.amount,request.order);
             if(!plan.length||JSON.stringify(plan)!==JSON.stringify(request.preview))throw Error('Outstanding changed. Refresh and review allocation.');
-            if(plan.reduce((s,p)=>s+p.paise,0)!==paise)throw Error('Excess payment. Record the advance separately.');
+            const extra=paise-plan.reduce((s,p)=>s+p.paise,0);
+            if(extra!==0&&(!request.excess||request.excess.paise!==extra||typeof request.excess.automatic!=='boolean'||extra<0))
+              throw Error('Confirm the excess advance amount.');
             for(const [idx,part] of plan.entries()){
               this.run({action:'payment',accountId:request.accountId,mode:request.mode,date:request.date,
                 reference:idx===0?reference:reference+' / '+(idx+1),invoiceId:part.id,amount:part.paise/100},actor,scope);
+            }
+            if(extra>0){
+              const id=randomUUID(),customerId=dues.find(i=>i.id===request.invoiceId)!.customerId;
+              const receipt=new CustomerLedgerRepository(this.branchScope).create({shopId:shop.id,customerId,entryType:'RECEIPT',
+                referenceType:'CUSTOMER_ADVANCE',referenceId:id,referenceNumber:reference,creditAmount:extra/100,
+                occurredAt:request.date,notes:'Excess invoice collection'});
+              db.prepare(`INSERT INTO BankMovement(id,accountId,mode,amountPaise,transactionDate,reference,customerReceiptId,recordedBy,branchId)
+                VALUES(?,?,?,?,?,?,?,?,?)`).run(id,request.accountId,request.mode,extra,request.date,reference+' / ADV',receipt.id,actor,writeBranch);
+              db.prepare('INSERT INTO RetailerExcess VALUES(?,?,?)').run(id,customerId,Number(request.excess!.automatic));
             }
             break;
           }
@@ -132,6 +151,20 @@ export class DmsBankingService {
             id, request.accountId, request.mode, request.invoiceId ? paise : -paise, request.date, reference,
             paymentId, request.supplierId ?? null, actor, writeBranch,
           );
+          if(request.tds&&request.invoiceId){
+            const {base,paise:tax}=request.tds;
+            const row=db.prepare(`SELECT c.tdsRate,i.customerId,i.invoiceNumber,i.grandTotal FROM SalesInvoice i JOIN Customer c ON c.id=i.customerId
+              WHERE i.shopId=? AND i.branchId=? AND i.id=? AND i.status='POSTED' AND i.invoiceDate < date(?,'+1 day')`)
+              .get(shop.id,writeBranch,request.invoiceId,request.date) as {tdsRate:number;customerId:string;invoiceNumber:string;grandTotal:number}|undefined;
+            const prior=db.prepare(`SELECT COALESCE(SUM(w.basePaise),0) n FROM RetailerWithholding w WHERE invoiceId=?
+              AND NOT EXISTS(SELECT 1 FROM BankMovement b WHERE b.reversalOf=w.movementId)`).get(request.invoiceId) as {n:number};
+            if(!row||!Number.isSafeInteger(base)||base<=0||base+prior.n>Math.round(row.grandTotal*100)||!Number.isSafeInteger(tax)||tax<=0||
+              tax!==Math.round(base*Math.round(row.tdsRate*10000)/1000000))throw Error('Check confirmed base, date and retailer TDS rate.');
+            changeDue(request.invoiceId,shop.id,writeBranch!,tax);
+            new CustomerLedgerRepository(this.branchScope).create({shopId:shop.id,customerId:row.customerId,entryType:'ADJUSTMENT',
+              referenceType:'TDS_RECEIVABLE',referenceId:id,referenceNumber:row.invoiceNumber,creditAmount:tax/100,occurredAt:request.date,notes:'Confirmed withholding'});
+            db.prepare('INSERT INTO RetailerWithholding VALUES(?,?,?,?,?)').run(id,request.invoiceId,base,row.tdsRate,tax);
+          }
           if (request.supplierId) this.assertSupplierMovement(id, shop.id, request.supplierId, writeBranch!, paise / 100, false);
           break;
         }
@@ -177,6 +210,12 @@ export class DmsBankingService {
               .get(shop.id,writeBranch,source.customerId,movement.paymentId,movement.amountPaise) as {n:number};
             if(receipt.n!==1)throw new Error('The original customer receipt ledger entry could not be verified. No reversal was recorded.');
             this.sales.reverseDmsReceipt(movement.paymentId, reason);
+            const tax=db.prepare('SELECT invoiceId,amountPaise FROM RetailerWithholding WHERE movementId=?').get(movement.id) as {invoiceId:string;amountPaise:number}|undefined;
+            if(tax){
+              changeDue(tax.invoiceId,shop.id,writeBranch!,-tax.amountPaise);
+              new CustomerLedgerRepository(this.branchScope).create({shopId:shop.id,customerId:source.customerId,entryType:'ADJUSTMENT',
+                referenceType:'TDS_REVERSAL',referenceId:reversalId,referenceNumber:movement.id,debitAmount:tax.amountPaise/100,occurredAt:now,notes:reason});
+            }
           }
           if (movement.customerReceiptId) {
             const ledger = new CustomerLedgerRepository(this.branchScope);
@@ -224,7 +263,9 @@ export class DmsBankingService {
       FROM BankAccount a LEFT JOIN BankMovement m ON m.accountId = a.id AND m.branchId IN (SELECT value FROM json_each(?))
         ${movementFilter} WHERE a.shopId = ? AND ${accountScope}
       GROUP BY a.id ORDER BY a.name`).all(...visibilityParams, branchIds, shopId, ...scopeParameters) as BankingWorkspace['accounts'];
-    const invoices = scope.accountIds !== undefined || scope.customerBalances === false ? [] : db.prepare(`SELECT i.id, i.customerId,i.invoiceDate,c.tdsRate,i.invoiceNumber, c.name AS retailer, i.outstandingAmount
+    const invoices = scope.accountIds !== undefined || scope.customerBalances === false ? [] : db.prepare(`SELECT i.id, i.customerId,i.invoiceDate,c.tdsRate,
+      (SELECT SUM(e.available) FROM OpenRetailerExcess e WHERE e.branchId=i.branchId AND e.shopId=i.shopId AND e.customerId=i.customerId AND e.transactionDate<=date('now')) availableAdvance,
+      i.invoiceNumber, c.name AS retailer, i.outstandingAmount
       FROM SalesInvoice i JOIN Customer c ON c.id = i.customerId
       WHERE i.shopId = ? AND i.branchId IN (SELECT value FROM json_each(?)) AND i.status = 'POSTED' AND i.outstandingAmount > 0 AND c.isWalkIn = 0
       AND (? IS NULL OR i.customerId IN (SELECT value FROM json_each(?)))
@@ -232,7 +273,9 @@ export class DmsBankingService {
     const suppliers = customers !== null || scope.accountIds !== undefined || scope.supplierBalances === false ? [] : db.prepare(`SELECT s.id, s.name, SUM(l.creditAmount - l.debitAmount) AS outstanding
       FROM Supplier s JOIN SupplierLedgerEntry l ON l.supplierId = s.id WHERE l.shopId = ? AND l.branchId IN (SELECT value FROM json_each(?))
       GROUP BY s.id HAVING outstanding > 0 ORDER BY s.name`).all(shopId, branchIds) as BankingWorkspace['suppliers'];
-    const movements = db.prepare(`${visible} SELECT m.id, m.transactionDate, m.mode, m.amountPaise, m.reference, m.salesReturnId,
+    const movements = db.prepare(`${visible} SELECT m.id, m.transactionDate, m.mode, m.amountPaise, m.reference,
+      (SELECT amountPaise FROM RetailerWithholding WHERE movementId=m.id) tdsPaise,
+      (SELECT available FROM OpenRetailerExcess WHERE movementId=m.id) advancePaise, m.salesReturnId,
       m.reversalOf, m.reconciledAt, m.reconciledBy, m.recordedBy, m.reason,
       r.recordedBy AS reversedBy, r.transactionDate AS reversedDate, r.reason AS reversalReason,
       COALESCE(m.reference, sr.refundReference) AS displayReference,

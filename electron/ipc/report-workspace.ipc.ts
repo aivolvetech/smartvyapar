@@ -56,7 +56,7 @@ export function registerReportWorkspaceIpc() {
     const scope=input.kind==='commission'?authorizeFinancialReport(id,'reports.viewFinancialReports').scope:branchContextService.requireInventoryScope(id);
     if(!scope.writeBranchId)throw Error('Choose a single branch in the top bar.');
     const editable=['COMPANY_ADMIN','COMPANY_OWNER'].includes(user.standardRole??user.roleTemplate);
-    return distributorRules(shopId(),scope.writeBranchId,user.username,editable,input);
+    return distributorRules(shopId(),scope.writeBranchId,user.username,editable,input,scope);
   }));
   handleBusinessIpc(IPC_CHANNELS.FINANCE_SAVE, (event, input:FinanceCommand) => result(()=>{
     const {user,scope}=authorizeFinancialReport(event.sender.id,'reports.viewFinancialReports');

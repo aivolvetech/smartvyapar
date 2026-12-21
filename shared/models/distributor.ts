@@ -14,7 +14,7 @@ export function allocate(rows:Due[],id:string,amount:number,order:'newest'|'olde
 }
 export type RuleKind='scheme'|'moq'|'commission';
 export type Rule={kind:RuleKind; target:string; threshold:number; rate:number; extra:number; start:string; end:string};
-export type RuleRequest={kind:RuleKind; branch?:string; version?:number; rules?:Rule[]};
+export type RuleRequest={approve?:{repId:string;start:string;end:string;paise:number};kind:RuleKind; branch?:string; version?:number; rules?:Rule[]};
 export type RuleSet={branch:string; version:number; rules:Rule[]; editable:boolean};
 export function validateRules(kind:RuleKind,rules:Rule[]){
   if(!Array.isArray(rules)||rules.length>2000)throw Error('Invalid rules.');

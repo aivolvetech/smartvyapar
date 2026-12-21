@@ -85,19 +85,21 @@ export function readFinancialSummary(shop:string,scope:InventoryBranchScope,star
       const reps=db.prepare(earningSource+`
         , attributed AS (
           SELECT bid, sales, returns, units, tx, pid,
-          COALESCE((SELECT NULLIF(TRIM(o.salesperson),'') FROM SalesOrder o
+          COALESCE((SELECT s.repId FROM InvoiceRepSnapshot s WHERE s.invoiceId=invoiceKey),
+          (SELECT u.userId FROM SalesOrder o JOIN DmsUser u ON u.userId=o.ownerUserId AND u.role='ORDER_CREATION'
             WHERE o.shopId=@shop AND o.branchId=bid AND o.id=COALESCE(
               (SELECT orderId FROM SalesOrderInvoiceLink WHERE invoiceId=invoiceKey),
               (SELECT MIN(old.id) FROM SalesOrder old WHERE old.invoiceId=invoiceKey AND old.shopId=@shop AND old.branchId=bid HAVING COUNT(*)=1)
-            )), 'Unassigned') rep
+            ))) repId
           FROM lines
         )
-        SELECT bid,rep,ROUND(SUM(sales-returns),2) netSales,
+        SELECT bid,repId,COALESCE((SELECT COALESCE(NULLIF(json_extract(u.profile,'$.fullName'),''),u.username)||' · @'||u.username FROM DmsUser u WHERE u.userId=repId),'Unassigned') rep,
+        ROUND(SUM(sales-returns),2) netSales,
         CASE WHEN COUNT(*)=COUNT(CASE WHEN t.unitCost>0 AND units IS NOT NULL THEN 1 END)
           THEN ROUND(SUM(sales-returns-units*t.unitCost),2) END grossProfit
         FROM attributed LEFT JOIN InventoryTransaction t ON t.id=tx AND t.shopId=@shop AND t.branchId=bid
           AND t.productId=pid AND t.transactionType='SALE_OUT'
-        GROUP BY bid,rep ORDER BY netSales DESC`).all({...params,start}) as ReportRow['values'][];
+        GROUP BY bid,repId ORDER BY netSales DESC`).all({...params,start}) as ReportRow['values'][];
       const ledger=db.prepare(`WITH versions AS (
         SELECT *,MAX(revision) OVER(PARTITION BY branchId,id) latest
         FROM FinanceRevision WHERE shopId=@shop AND branchId IN (SELECT value FROM json_each(@branches))
@@ -117,8 +119,26 @@ export function readFinancialSummary(shop:string,scope:InventoryBranchScope,star
           if(movement.amount!==null) Object.assign(b,{[category+'Estimate']:(Number(opening.amountPaise)+movement.amount)/100});
         }
       }
+      const withholding=db.prepare(`SELECT i.branchId bid,i.invoiceNumber taxInvoice,c.name taxRetailer,
+        m.transactionDate taxDay,w.basePaise,w.rate taxRate,w.amountPaise taxPaise,r.transactionDate reversedDay
+        FROM RetailerWithholding w JOIN BankMovement m ON m.id=w.movementId
+        JOIN SalesInvoice i ON i.id=w.invoiceId AND i.branchId=m.branchId JOIN Customer c ON c.id=i.customerId
+        LEFT JOIN BankMovement r ON r.reversalOf=m.id AND r.transactionDate<=@end
+        WHERE i.shopId=@shop AND i.branchId IN (SELECT value FROM json_each(@branches))
+        AND i.stockLocationId IN (SELECT value FROM json_each(@locations)) AND m.transactionDate<=@end
+        ORDER BY m.transactionDate DESC`).all(params) as ReportRow['values'][];
+      for(const b of values.filter(v=>v.branch)){
+        b.tdsReceivable=withholding.filter(t=>t.bid===b.bid&&!t.reversedDay).reduce((s,t)=>s+Number(t.taxPaise),0)/100;
+      }
+      for(const t of withholding)values.push(t);
       for(const row of ledger)values.push(row);
-      for(const rep of reps)values.push(rep);
+      const approved=db.prepare(`SELECT amountPaise FROM CommissionApproval a WHERE a.shopId=? AND a.branchId=? AND a.repId=? AND a.startDay<=? AND a.endDay>=?
+        AND NOT EXISTS (SELECT 1 FROM FinanceRevision f WHERE f.shopId=a.shopId AND f.branchId=a.branchId AND f.id=a.expenseId AND f.cancelled=1)`);
+      for(const rep of reps){
+        const prior=approved.get(shop,rep.bid,rep.repId,end,start) as {amountPaise:number}|undefined;
+        if(prior)rep.approvedPaise=prior.amountPaise;
+        values.push(rep);
+      }
     }
     return {columns:[],metrics:[],totals:{},pageSize:values.length||1,totalRows:values.length,
       rows:values.map(values=>({values}))};

@@ -56,6 +56,10 @@ export default function BankingModule({
   const [amount,setAmount]=useState('');
   const [base,setBase]=useState('');
   const chosen=data?.invoices.find(i=>i.id===anchor);
+  const [automatic,auto]=useState(false);
+  const taxBase=Math.round(Number(base)*100);
+  const tax=party==='retailer'&&order==='single'&&chosen?Math.round(taxBase*Math.round(chosen.tdsRate*10000)/1000000):0;
+  const available=Math.min(chosen?.availableAdvance??0,Math.round((chosen?.outstandingAmount??0)*100));
   const split=party==='retailer'&&order!=='single';
   const plan=order==='single'?[]:allocate(data?.invoices??[],anchor,Number(amount),order);
   const excess=Math.round(Number(amount)*100)-plan.reduce((s,r)=>s+r.paise,0);
@@ -73,12 +77,12 @@ export default function BankingModule({
       const result = await window.smartVyapar.banking(request);
       if (!result.success || !result.data) throw new Error(result.error || 'Banking action failed.');
       setData(result.data);
-      if(request.action==='payment'){setBase('');setAmount('');setAnchor('');}
+      if(request.action==='payment'){auto(false);setBase('');setAmount('');setAnchor('');}
       if (request.action === 'reverse') setReversal(undefined);
       if (request.action === 'reconcile') setReconcile(undefined);
       setConfirmed(false);
       if (request.action !== 'list') setFeedback({
-        account: 'Account created.', payment: 'Manual payment recorded.', reconcile: 'Transaction marked reconciled.',
+        account: 'Account created.', payment: request.action==='payment'&&request.applyAdvance?'Advance applied.':'Payment recorded.', reconcile: 'Transaction marked reconciled.',
         reverse: 'Reversal recorded.',
       }[request.action]);
     } catch (failure) {
@@ -94,9 +98,12 @@ export default function BankingModule({
   function payment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if(party==='retailer'&&order==='single'&&chosen?.tdsRate&&Number(base)>0&&!(tax>0)){setError('Check withholding amount.');return}
+    if(tax>0&&!window.confirm('Confirm actual receipt '+money(Number(amount))+' plus retailer withholding '+money(tax/100)+'? Only the receipt enters the bank.'))return;
+    if(split&&excess>0&&!window.confirm('Save '+money(excess/100)+' as '+(automatic?'automatically applied':'manually applied')+' advance for '+chosen?.retailer+'?'))return;
     const selected = String(form.get('party') || '');
     void send({
-      action: 'payment', ...(party==='retailer'&&order!=='single'?{order,preview:plan}:{}), invoiceId: party === 'retailer' ? selected : undefined,
+      action: 'payment', ...(tax>0?{tds:{base:taxBase,paise:tax}}:{}), ...(split&&excess>0?{excess:{paise:excess,automatic}}:{}), ...(party==='retailer'&&order!=='single'?{order,preview:plan}:{}), invoiceId: party === 'retailer' ? selected : undefined,
       supplierId: party === 'supplier' ? selected : undefined, accountId: String(form.get('account')),
       mode, date: String(form.get('date')), reference: String(form.get('reference') || ''),
       amount: Number(form.get('amount')),
@@ -131,7 +138,7 @@ export default function BankingModule({
             {canViewCustomers && <option value="retailer">Retailer Invoice</option>}
             {canViewSuppliers && <option value="supplier">Supplier Outstanding</option>}
           </Select></FormField>
-          <FormField label={party === 'retailer' ? 'Invoice' : 'Supplier'} required><Select key={party} name="party" required value={anchor} onChange={e=>{setAnchor(e.target.value);setBase('')}}>
+          <FormField label={party === 'retailer' ? 'Invoice' : 'Supplier'} required><Select key={party} name="party" required value={anchor} onChange={e=>{setAnchor(e.target.value);setBase('');auto(false)}}>
             <option value="">Select</option>
             {party === 'retailer' ? data.invoices.map(invoice => <option key={invoice.id} value={invoice.id}>
               {invoice.invoiceNumber} · {invoice.retailer} · {money(invoice.outstandingAmount)}
@@ -139,17 +146,21 @@ export default function BankingModule({
               {supplier.name} · {money(supplier.outstanding)}
             </option>)}
           </Select></FormField>
-          {party==='retailer'&&<FormField label="Allocation"><Select value={order} onChange={e=>setOrder(e.target.value as typeof order)}>
+          {party==='retailer'&&<FormField label="Allocation"><Select value={order} onChange={e=>{setOrder(e.target.value as typeof order);setBase('');auto(false)}}>
             <option value="single">Selected invoice</option><option value="newest">Retailer · Latest first</option><option value="oldest">Retailer · Oldest first</option>
           </Select></FormField>}
-          {party==='retailer'&&chosen&&chosen.tdsRate>0&&<FormField label={'TDS preview · '+chosen.tdsRate+'% · confirmed base'}>
+          {party==='retailer'&&chosen&&order==='single'&&chosen.tdsRate>0&&<FormField label={'TDS · '+chosen.tdsRate+'% · confirmed base'}>
             <Input type="number" min="0" step="0.01" value={base} onChange={e=>setBase(e.target.value)}/>
-            <small>Expected TDS {money(Math.round(Number(base)*chosen.tdsRate)/100)} · Enter actual receipt only. No TDS posted.</small>
+            <small>TDS receivable {money(tax/100)} · Leave blank unless deducted. Enter actual cash/bank receipt below.</small>
           </FormField>}
+          {party==='retailer'&&chosen&&available>0&&<Button type="button" disabled={busy} onClick={()=>{
+            if(window.confirm('Apply '+money(available/100)+' existing advance to '+chosen.invoiceNumber+'? No bank movement.'))
+              void send({action:'payment',invoiceId:chosen.id,applyAdvance:available,amount:0,accountId:'',mode:'CASH',date:new Date().toISOString().slice(0,10)});
+          }}>Apply advance {money(available/100)}</Button>}
           {split&&<div style={{gridColumn:'1 / -1',background:'#eff6ff',padding:12}}>
             <strong>{chosen?.retailer} · One movement per invoice. Unique reference required. Reverse each part separately.</strong>
             {plan.map(p=><div key={p.id}>{data.invoices.find(i=>i.id===p.id)?.invoiceNumber} · {money(p.paise/100)}</div>)}
-            {excess>0&&<p role="alert">Unallocated {money(excess/100)}. Reduce receipt and record advance separately.</p>}
+            {excess>0&&<label><input type="checkbox" checked={automatic} onChange={e=>auto(e.target.checked)}/> Excess {money(excess/100)} · Automatically apply to new invoices. Leave unchecked for manual allocation.</label>}
           </div>}
           <FormField label="Mode"><Select value={mode} onChange={e => setMode(e.target.value as BankMode)}>
             {BANK_MODES.map(value => <option key={value}>{value}</option>)}
@@ -163,7 +174,7 @@ export default function BankingModule({
           <FormField label="Transaction Date" required><Input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></FormField>
           <FormField label="Reference"><Input name="reference" required={mode !== 'CASH'} /></FormField>
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-            <Button type="submit" variant="primary" disabled={busy||(split&&(!plan.length||excess!==0))}>Submit Payment</Button>
+            <Button type="submit" variant="primary" disabled={busy||(split&&(!plan.length||excess<0))}>Submit Payment</Button>
           </div>
         </fieldset>
         </FormSection>
@@ -189,7 +200,7 @@ export default function BankingModule({
         <div className="sv-table-wrap"><table className="sv-table"><thead><tr>
           {['Date', 'Account', 'Source', 'Mode', 'Amount', 'Reference', 'Recorded By', 'Status', 'Actions'].map(heading => <th key={heading}>{heading}</th>)}
         </tr></thead><tbody>{data.movements.map(movement => <tr key={movement.id}>
-          <td>{formatDateDisplay(movement.transactionDate)}</td><td>{movement.account}</td><td>{movement.source}</td><td>{movement.mode}</td>
+          <td>{formatDateDisplay(movement.transactionDate)}</td><td>{movement.account}</td><td>{movement.source}{!!movement.tdsPaise&&<div>TDS {money(movement.tdsPaise/100)} {movement.reversed?'· reversed':''}</div>}{movement.advancePaise!=null&&<div>Advance left {money(movement.advancePaise/100)}</div>}</td><td>{movement.mode}</td>
           <td className="sv-num"><strong>{money(movement.amountPaise / 100)}</strong></td><td>{movement.displayReference ?? movement.reference}</td><td>{movement.recordedBy}</td>
           <td><StatusBadge status={movement.reversalOf ? 'REVERSAL' : movement.reversed ? 'REVERSED' : movement.reconciledAt ? 'RECONCILED' : 'RECORDED'} /></td>
           <td>{!movement.reversalOf && !movement.reversed && <div style={{ display: 'flex', gap: 6 }}>

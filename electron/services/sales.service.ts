@@ -1,3 +1,4 @@
+import {useAdvance} from '../database/repositories/retailer-settlement';
 import { calculateLineWeight, type LineWeight } from '../../shared/models/weight';
 import { calculateSalesLineDiscount } from '../../shared/models/sales-line-discount';
 import crypto from 'crypto';
@@ -1875,6 +1876,9 @@ export class SalesService {
         }
       }
 
+      if(outstandingPaise>0 && useAdvance(invoice.shopId,inventoryWriteBranchId(invoice.shopId,this.scope),invoiceId)){
+        return {invoice:this.salesInvoiceRepo.findById(invoiceId)!,lines:this.salesLineRepo.findByInvoiceId(invoiceId)};
+      }
       return {
         invoice,
         lines: this.salesLineRepo.findByInvoiceId(invoiceId)

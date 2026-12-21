@@ -116,7 +116,7 @@ export default function FinancialWorkspace({initial,company,month}:{initial:Page
   const profit=sum([current.gp,income,expenses===null?null:-expenses]);
   const auto=(name:string)=>sum(selected.map(r=>typeof r[name]==='number'?r[name] as number:null));
   const left:Line[]=[...liabilities.map((name):Line=>[name,inputTotal(name)]),['Supplier payable',auto('payable')],['Customer advances',auto('customerAdv')]];
-  const right:Line[]=[['Inventory',auto('inventory')],['Customer receivables',auto('receivable')],['Supplier advances',auto('supplierAdv')],...assets.map((name):Line=>[name,inputTotal(name)])];
+  const right:Line[]=[['Inventory',auto('inventory')],['TDS receivable',auto('tdsReceivable')],['Customer receivables',auto('receivable')],['Supplier advances',auto('supplierAdv')],...assets.map((name):Line=>[name,inputTotal(name)])];
   const total=(a:Line[])=>sum(a.map(x=>x[1]));
   const equity=total(left.slice(0,2)),debt=total(left.slice(2)),funds=total(left),owned=total(right);
   type Issue={name:string;code:string;qty:number;cost:number|null;warehouse:string};
@@ -164,6 +164,7 @@ export default function FinancialWorkspace({initial,company,month}:{initial:Page
     }catch{setExportError('Could not save Excel workbook.');}
   }
   function inspect(name:string){
+    if(name==='TDS receivable'){const el=document.getElementById('tds-register');el?.setAttribute('open','');el?.scrollIntoView({block:'nearest'});return;}
     if([...extras,...assets,...liabilities].includes(name)){setSheet(true);setDetails('');requestAnimationFrame(()=>document.querySelector('.fin-inputs')?.scrollIntoView({block:'nearest'}));}
     else {setDocuments(undefined);setDetails(old=>old===name?'':name);requestAnimationFrame(()=>document.querySelector('.fin-detail')?.scrollIntoView({block:'nearest'}));}
   }
@@ -190,7 +191,14 @@ export default function FinancialWorkspace({initial,company,month}:{initial:Page
         <button className="fin-action" onClick={()=>setSheet(!sheet)}>{sheet?'Hide register':balance?'Manage balances':'Expenses & other income'}</button>
       </div>
       {exportError&&<p role="alert">{exportError}</p>}
-      {initial==='profit'&&selected.length===1&&<Performance key={String(selected[0].bid)} bid={String(selected[0].bid)} rows={scopedRows.filter(r=>r.rep!=null)}/>}
+      {balance&&scopedRows.some(r=>r.taxInvoice)&&<details id="tds-register" style={{padding:12,background:'white'}}>
+        <summary>Retailer TDS register · through {to}</summary>
+        <div style={{maxHeight:290,overflow:'auto'}}><table style={{width:'100%',textAlign:'left'}}>
+          <thead><tr>{['Date','Invoice','Retailer','Base','Rate','TDS','Status'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+          <tbody>{scopedRows.filter(r=>r.taxInvoice).map((r,i)=><tr key={i}><td>{r.taxDay}</td><td>{r.taxInvoice}</td><td>{r.taxRetailer}</td>
+          <td>{money(Number(r.basePaise)/100)}</td><td>{r.taxRate}%</td><td>{money(Number(r.taxPaise)/100)}</td><td>{r.reversedDay?'Reversed':'Receivable'}</td></tr>)}</tbody>
+        </table></div></details>}
+      {initial==='profit'&&selected.length===1&&<Performance start={from} end={to} reload={()=>setRefresh(n=>n+1)} key={String(selected[0].bid)} bid={String(selected[0].bid)} rows={scopedRows.filter(r=>r.rep!=null)}/>}
       {sheet&&<FinanceRegister key={JSON.stringify([branch,key,balance])} rows={scopedRows} branchId={String(selected[0].bid)}
         from={from} to={to} balance={balance} editable={selected.length===1&&selected[0].editable===1}
         refresh={()=>setRefresh(v=>v+1)} />}
@@ -272,23 +280,37 @@ export default function FinancialWorkspace({initial,company,month}:{initial:Page
   </div>;
 }
 
-function Performance({bid,rows}:{bid:string;rows:Row[]}){
+function Performance({bid,rows,start,end,reload}:{bid:string;rows:Row[];start:string;end:string;reload:()=>void}){
+  const [message,notify]=useState('');
+  const [busy,wait]=useState(false);
+  async function approve(repId:string,name:string,paise:number){
+    if(!window.confirm('Post '+money(paise/100)+' commission expense for '+name+' from '+start+' to '+end+'? Check manual expenses first. No bank payment will be made.'))return;
+    wait(true);
+    try{
+      const result=await window.smartVyapar.distributorRules?.({kind:'commission',branch:bid,version:state.data?.version,approve:{repId,start,end,paise}});
+      if(!result?.success)throw Error(result?.error||'Approval failed.');
+      reload();
+    }catch(e){notify(String(e))}finally{wait(false)}
+  }
   const state=useRules('commission');
   const rules=state.data?.branch===bid?state.data.rules:[];
   return <details style={{background:'white',padding:12,borderRadius:8}}>
     <summary style={{cursor:'pointer',fontWeight:600}}>Salesperson · Targets, commission & gross profit</summary>
-    <Rules state={state} options={rows.filter(r=>r.rep!=='Unassigned').map(r=>({id:String(r.rep),label:String(r.rep)}))}/>
-    <p>Posted sales less returns, excluding GST. Grouped by saved salesperson name. Current slabs estimate commission without posting expenses.</p>
+    <Rules state={state} options={rows.filter(r=>r.repId).map(r=>({id:'user:'+r.repId,label:String(r.rep)}))}/>
+    <p>Posted sales less returns, excluding GST. Grouped by order owner ID. Recreate legacy name-based slabs before approval. Unassigned orders are excluded from commission.</p>
+    {message&&<p role="alert">{message}</p>}
     <div style={{overflow:'auto'}}><table style={{width:'100%',textAlign:'right'}}>
-      <thead><tr>{['Salesperson','Net sales','Target','Achievement','Rate','Est. commission','Est. GP','GP %'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <thead><tr>{['Salesperson','Net sales','Target','Achievement','Rate','Est. commission','Est. GP','GP %','Approval'].map(h=><th key={h}>{h}</th>)}</tr></thead>
       <tbody>{rows.map(r=>{
         const net=Number(r.netSales),name=String(r.rep),gp=typeof r.grossProfit==='number'?r.grossProfit:null;
-        const target=rules.find(s=>s.target===name)?.extra;
-        const rate=tier(rules,name,net)?.rate??(target!==undefined?0:null);
-        return <tr key={name}><td>{name}</td><td>{money(net)}</td><td>{money(target??null)}</td>
+        const id='user:'+r.repId;
+        const target=rules.find(s=>s.target===id)?.extra;
+        const rate=tier(rules,id,net)?.rate??(target!==undefined?0:null);
+        return <tr key={id}><td>{name}</td><td>{money(net)}</td><td>{money(target??null)}</td>
           <td>{target?(100*net/target).toFixed(1)+'%':'—'}</td><td>{rate===null?'—':rate+'%'}</td>
           <td>{money(rate===null?null:round(Math.max(0,net)*rate/100))}</td><td>{money(gp)}</td>
-          <td>{gp!==null&&net>0?(100*gp/net).toFixed(2)+'%':'—'}</td></tr>
+          <td>{gp!==null&&net>0?(100*gp/net).toFixed(2)+'%':'—'}</td>
+          <td>{r.approvedPaise?'Approved · overlapping period':state.data?.editable&&r.repId&&rate!==null&&net*rate>0?<button type="button" disabled={busy} onClick={()=>void approve(String(r.repId),name,Math.round(net*rate))}>Approve expense</button>:'—'}</td></tr>
       })}</tbody>
     </table></div>
   </details>

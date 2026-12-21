@@ -24,6 +24,8 @@ export function saveFinanceEntry(shop:string,branch:string,actor:string,input:Fi
   return db.transaction(()=>{
     const previous=db.prepare('SELECT * FROM FinanceRevision WHERE shopId=? AND branchId=? AND id=? ORDER BY revision DESC LIMIT 1')
       .get(shop,branch,id) as (FinanceCommand & {cancelled:number})|undefined;
+    if(previous&&!input.cancel&&db.prepare('SELECT 1 FROM CommissionApproval WHERE expenseId=? AND shopId=? AND branchId=?').get(id,shop,branch))
+      throw Error('Cancel the approved commission before recalculating it.');
     if((previous?.revision??0)!==revision||previous?.cancelled||(previous&&previous.kind!==kind))throw Error('Entry changed. Refresh and try again.');
     if(!db.prepare('SELECT 1 FROM Branch WHERE shopId=? AND id=? AND isActive=1').get(shop,branch))throw Error('Branch is inactive.');
     if(kind==='EXPENSE'||kind==='CATEGORY'){
