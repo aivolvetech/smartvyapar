@@ -5,7 +5,7 @@ import os from 'node:os';
 import {createVerifiedResetBackup} from '../electron/database/backup/transaction-reset-backup';
 import {resetPreview, executeTransactionReset} from '../electron/database/repositories/transaction-reset.repository';
 import {openingDatesForDatabase} from '../electron/database/repositories/opening-dates';
-import {readMoqReportForScope} from '../electron/database/repositories/moq-reorder.queries';
+import {readMoqReportForScope,saveBranchSupplierMapping} from '../electron/database/repositories/moq-reorder.queries';
 import type Database from 'better-sqlite3-multiple-ciphers';
 
 // Node's built-in SQLite provides a real SQL-engine fallback for Linux development
@@ -56,6 +56,23 @@ function fixture(file=':memory:',key?:string){
  assert.equal(a.stock,13);assert.equal(a.minimum,15);assert.equal(a.orderQty,25);assert.equal(a.supplierId,'s');
  assert.equal(b.stock,20);assert.equal(b.minimum,10);assert.equal(b.below,false);
  assert.throws(()=>readMoqReportForScope(db,'shop','b2',['l1']),/scope/);
+ raw.exec("INSERT INTO Supplier(id,supplierCode,normalizedSupplierCode,name,normalizedName,createdAt,updatedAt) VALUES('s2','S2','s2','Supplier Two','supplier two','2026-01-01','2026-01-01')");
+ saveBranchSupplierMapping(db,'shop','b1','u1',['p'],'BRANCH','s2');
+ const mapped=()=>readMoqReportForScope(db,'shop','b1',['l1']).products[0];
+ assert.equal(mapped().supplierId,'s2');assert.equal(mapped().supplierSource,'BRANCH');
+ assert.equal(readMoqReportForScope(db,'shop','b2',['l2']).products[0].supplierId,'s');
+ assert.throws(()=>saveBranchSupplierMapping(db,'shop','b1','u1',['p','invalid'],'BRANCH','s'),/Product unavailable/);
+ assert.equal(mapped().supplierId,'s2');
+ assert.throws(()=>saveBranchSupplierMapping(db,'other','b1','u1',['p'],'BRANCH','s'),/Invalid branch/);
+ saveBranchSupplierMapping(db,'shop','b1','u1',['p'],'BRANCH',null);
+ assert.equal(mapped().supplierId,null);assert.equal(mapped().supplierSource,'BRANCH');
+ saveBranchSupplierMapping(db,'shop','b1','u1',['p'],'DEFAULT',null);
+ assert.equal(mapped().supplierId,'s');assert.equal(mapped().supplierSource,'DEFAULT');
+ saveBranchSupplierMapping(db,'shop','b1','u1',['p'],'BRANCH','s2');
+ const opts={mode:'FULL' as const,resetInvoice:false,resetPurchase:false};
+ const preview=resetPreview(db,'shop',opts);
+ executeTransactionReset(db,'shop','u1',opts,preview.fingerprint,{path:'test',checksum:'test'});
+ assert.equal(mapped().supplierId,'s2');
  raw.close();
  console.log('PASS MOQ actual SQL: branch and warehouse isolation, supplier mapping, branch rule');
 }

@@ -14,7 +14,7 @@ const transactionTables = [
   'InventoryOpeningBalance','InventoryTransaction','FinanceRevision',
 ] as const;
 const masterTables = [
-  'AppMigration','BankAccount','Branch','Brand','Customer','DistributorRuleVersion','DmsCustomRole','DmsFeaturePolicy',
+  'AppMigration','BankAccount','Branch','BranchProductSupplier','Brand','Customer','DistributorRuleVersion','DmsCustomRole','DmsFeaturePolicy',
   'DmsSecurityEvent','DmsUser','DmsUserBankAccount','DmsUserBranch','DmsUserCustomer','DmsUserEvent','DmsUserStockLocation',
   'DocumentSequence','DocumentTemplateHistory','DocumentTemplateSettings','ImportJob','ImportJobRow','ImportTemplate',
   'NumberSeriesConfig','PriceBook','Product','ProductBarcode','ProductCategory','ProductPrice','ProductUOM','Shop',

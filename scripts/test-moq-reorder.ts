@@ -18,3 +18,12 @@ assert.deepEqual(buildMoqWorkbook(report,'1','').SheetNames,['Supplier 1']);
 assert.deepEqual(buildMoqWorkbook(report,'','').SheetNames,['Unassigned Supplier']);
 assert.throws(()=>buildMoqWorkbook(report,'unknown',''));
 console.log('PASS MOQ boundary, supplier isolation, unassigned mapping and workbook grouping');
+
+import {workspaceRoutes} from '../src/navigation/dmsNavigation';
+import type {BranchContextState} from '../shared/models/branch';
+const branch={supportsLegacyOperations:false} as BranchContextState;
+assert(workspaceRoutes(['data.export','users.manageSettings'],branch).allowed('settings-transaction-reset'));
+assert(!workspaceRoutes(['data.export'],branch).allowed('settings-transaction-reset'));
+assert(!workspaceRoutes(['users.manageSettings'],branch).allowed('settings-transaction-reset'));
+assert(!workspaceRoutes(['data.export','users.manageSettings'],branch,['data']).allowed('settings-transaction-reset'));
+console.log('PASS transaction reset navigation grants and feature denial');

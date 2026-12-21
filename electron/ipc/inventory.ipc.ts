@@ -1,5 +1,7 @@
 import { dialog } from 'electron';
 import * as XLSX from 'xlsx';
+import { getDatabaseConnection } from '../database/database-connection';
+import { saveBranchSupplierMapping } from '../database/repositories/moq-reorder.queries';
 import { readMoqReport } from '../database/repositories/moq-reorder.repository';
 import { buildMoqWorkbook } from '../services/moq-export.service';
 import { featureAccessAllowed } from '../services/feature-control.service';
@@ -64,7 +66,17 @@ export function registerInventoryIpc() {
         return {user,shop,scope};
       };
       const initial=access();
-      const read=()=>readMoqReport(initial.shop.id,initial.scope);
+      const role=initial.user.standardRole??initial.user.roleTemplate;
+      const canMap=['COMPANY_OWNER','COMPANY_ADMIN','BRANCH_MANAGER_ADMIN','BRANCH_ADMIN'].includes(role??'') &&
+        !initial.user.assignedStockLocationsOnly && featureAccessAllowed(initial.user,'products.editDraft');
+      const read=()=>({...readMoqReport(initial.shop.id,initial.scope),canMap});
+      if(request?.action==='map'){
+        if(!canMap)throw Error('Branch supplier mapping permission required.');
+        const report=read();
+        if(request.branchId!==report.branchId)throw Error('Branch changed. Refresh the report.');
+        saveBranchSupplierMapping(getDatabaseConnection(),initial.shop.id,report.branchId,initial.user.userId,request.productIds,request.mode,request.supplierId);
+        return {success:true,data:read()};
+      }
       if(request?.action==='read')return {success:true,data:read()};
       if(request?.action!=='export'||typeof request.search!=='string'||(request.supplierId!==null&&typeof request.supplierId!=='string'))throw Error('Invalid reorder request.');
       if(request.branchId!==initial.scope.writeBranchId)throw Error('Branch changed. Refresh the report.');

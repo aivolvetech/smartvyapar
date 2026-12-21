@@ -74,7 +74,8 @@ export type DmsRouteId =
   | 'settings-import'
   | 'settings-export-center'
   | 'settings-gst-preparation'
-  | 'settings-backup';
+  | 'settings-backup'
+  | 'settings-transaction-reset';
 
 export interface DmsNavEntry {
   id: DmsRouteId;
@@ -208,6 +209,7 @@ export const DMS_NAV_GROUPS: DmsNavGroup[] = [
       { id: 'settings-import', label: 'Import Master Data', group: 'Settings', description: 'Bulk import products, customers, and suppliers from CSV/Excel.' },
       { id: 'settings-export-center', label: 'Data Export Center', group: 'Settings', description: 'Export selected company business data.' },
       { id: 'settings-gst-preparation', label: 'GST Return Preparation', group: 'Settings', description: 'Prepare monthly draft working files for your CA.' },
+      { id: 'settings-transaction-reset', label: 'Transaction Data Reset', group: 'Settings', description: 'Company Owner only: preview and reset transaction data with a verified encrypted backup.' },
       { id: 'settings-backup', label: 'Backup & Restore', group: 'Settings', description: 'Full data export, re-import, and encrypted backup management.' },
     ],
   },
@@ -245,7 +247,7 @@ export function routeFeature(route: DmsRouteId): FeatureId {
   if (route === 'settings-branches') return 'branches';
   if (route === 'settings-users') return 'users';
   if (route === 'settings-import') return 'import';
-  if (['settings-backup','settings-export-center','settings-gst-preparation'].includes(route)) return 'data';
+  if (['settings-backup','settings-export-center','settings-gst-preparation','settings-transaction-reset'].includes(route)) return 'data';
   return 'documents';
 }
 
@@ -264,7 +266,7 @@ export function workspaceRoutes(grants: readonly Capability[] | undefined, branc
     if (route === 'settings-company-workspaces') return has('companyWorkspace.create');
     if (['settings-pdf','settings-invoice','settings-number-series'].includes(route)) return has('documents.manageSettings');
     if (!branch || DMS_ROUTE_META[route].statusTag) return false;
-    if (route === 'settings-export-center' || route === 'settings-gst-preparation') return has('data.export') && has('users.manageSettings');
+    if (route === 'settings-export-center' || route === 'settings-gst-preparation' || route === 'settings-transaction-reset') return has('data.export') && has('users.manageSettings');
     if (branch.supportsLegacyOperations === false && !(
       route === 'dashboard' || route.startsWith('reports-') || route.startsWith('purchases-') ||
       route.startsWith('inventory-') || route.startsWith('banking-') || route.startsWith('accounts-') ||

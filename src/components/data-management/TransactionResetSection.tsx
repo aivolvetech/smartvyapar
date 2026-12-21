@@ -1,14 +1,14 @@
 import {useEffect,useState} from 'react';
 import type {ResetOptions,ResetPreview,ResetResult,ResetHistory} from '../../../shared/models/transaction-reset';
 
-export default function TransactionResetSection(){
+export default function TransactionResetSection({standalone=false}:{standalone?:boolean}={}){
  const [history,setHistory]=useState<ResetHistory[]>([]);
- const [visible,setVisible]=useState(false),[options,setOptions]=useState<ResetOptions>({mode:'FULL',resetInvoice:false,resetPurchase:false});
+ const [visible,setVisible]=useState(false),[checked,setChecked]=useState(false),[options,setOptions]=useState<ResetOptions>({mode:'FULL',resetInvoice:false,resetPurchase:false});
  const [preview,setPreview]=useState<ResetPreview|null>(null),[result,setResult]=useState<ResetResult|null>(null);
  const [password,setPassword]=useState(''),[confirmation,setConfirmation]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  useEffect(()=>{let live=true;window.smartVyapar.dmsSession().then(res=>{
-   const u=res.data?.user;if(live&&u&&(u.standardRole??u.roleTemplate)==='COMPANY_OWNER')setVisible(true);
- }).catch(()=>{});return()=>{live=false;};},[]);
+   const u=res.data?.user;if(live){setVisible(Boolean(u&&(u.standardRole??u.roleTemplate)==='COMPANY_OWNER'));setChecked(true);}
+ }).catch(()=>{if(live)setChecked(true);});return()=>{live=false;};},[]);
  const change=(next:ResetOptions)=>{setOptions(next);setPreview(null);setPassword('');setConfirmation('');setResult(null);};
  async function run(execute:boolean){
    setBusy(true);setMessage('');
@@ -27,8 +27,8 @@ export default function TransactionResetSection(){
      setHistory(res.data);
    }catch(e){setMessage(e instanceof Error?e.message:'History unavailable.');}
  }
- if(!visible)return null;
- return <details className="sv-card"><summary>Transaction Data Reset — Company Owner Only</summary>
+ if(!visible)return standalone?<section className="sv-card"><h2>Transaction Data Reset</h2><p>{checked?'Company Owner access is required. Sign in as the Company Owner to preview or reset company transactions.':'Checking access…'}</p></section>:null;
+ return <details open={standalone||undefined} className="sv-card"><summary>Transaction Data Reset — Company Owner Only</summary>
    <p><strong>Danger:</strong> Permanently removes business transactions across the entire company. Select All Branches first. Master data stays; verified encrypted backup is mandatory. Do not use on statutory or live records requiring retention.</p>
    <fieldset disabled={busy} style={{display:'grid',gap:8}}>
      <label>Reset mode<select className="form-input" value={options.mode} onChange={e=>change({...options,mode:e.target.value as ResetOptions['mode']})}>
